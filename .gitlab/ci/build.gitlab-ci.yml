@@ -49,3 +49,26 @@ build:self-hosted-ai-gateway-latest-image:
     - if: $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   needs:
     - build-docker-model-gateway
+
+build:ai-gateway-fips-base-image:
+  stage: build
+  extends:
+    - .docker
+  variables:
+    TARGET_IMAGE: "${FIPS_TARGET_IMAGE}"
+    REGISTRY_USER: "TODO"
+    REGISTRY_PASSWORD: "TODO"
+    FIPS_REGISTRY: "$CI_REGISTRY"
+  script:
+    - docker buildx build
+        --file docker/fips/Dockerfile
+        --tag "$TARGET_IMAGE"
+        --build-context hardening=https://gitlab.com/gitlab-org/build/CNG.git
+        .
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^self-hosted-.*-fips$/
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  needs:
+    - build-docker-model-gateway
