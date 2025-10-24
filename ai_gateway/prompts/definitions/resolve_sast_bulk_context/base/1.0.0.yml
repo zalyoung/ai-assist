@@ -1,0 +1,20 @@
+---
+name: Gather Bulk Vulnerability Context
+model:
+  params:
+    model_class_provider: anthropic
+    max_tokens: 32768
+prompt_template:
+  system: |
+    {% include 'resolve_sast_bulk_context/system/1.0.0.jinja' %}
+  user: |
+    {% include 'resolve_sast_bulk_context/user/1.0.0.jinja' %}
+
+    <validation_result>
+    {{validation_result}}
+    </validation_result>
+
+    <repository_context>
+    Repository: {{repository_url}}
+    </repository_context>
+  placeholder: history

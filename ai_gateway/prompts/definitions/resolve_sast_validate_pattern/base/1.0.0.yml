@@ -1,0 +1,20 @@
+---
+name: Validate Bulk Vulnerability Pattern
+model:
+  params:
+    model_class_provider: anthropic
+    max_tokens: 16384
+prompt_template:
+  system: |
+    {% include 'resolve_sast_validate_pattern/system/1.0.0.jinja' %}
+  user: |
+    {% include 'resolve_sast_validate_pattern/user/1.0.0.jinja' %}
+
+    <vulnerability_ids>
+    {{vulnerability_ids}}
+    </vulnerability_ids>
+
+    <pattern_info>
+    {{pattern_info}}
+    </pattern_info>
+  placeholder: history

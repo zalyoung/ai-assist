@@ -1,0 +1,25 @@
+---
+name: Bulk Vulnerability Commit and Push
+model:
+  params:
+    model_class_provider: anthropic
+    max_tokens: 16384
+prompt_template:
+  system: |
+    {% include 'resolve_sast_bulk_commit_and_push/system/1.0.0.jinja' %}
+  user: |
+    {% include 'resolve_sast_bulk_commit_and_push/user/1.0.0.jinja' %}
+
+    <bulk_fix_result>
+    {{bulk_fix_result}}
+    </bulk_fix_result>
+
+    <pattern_info>
+    {{pattern_info}}
+    </pattern_info>
+
+    <repository_info>
+    <repository_url>{{repository_url}}</repository_url>
+    <workflow_id>{{workflow_id}}</workflow_id>
+    </repository_info>
+  placeholder: history

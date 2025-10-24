@@ -1,0 +1,49 @@
+Assess the bulk vulnerability fix and calculate a comprehensive quality score.
+
+<assessment_steps>
+1. **Extract Merge Request URL**
+   Search git_operations_result for the MR URL.
+   If not found, construct using repository_url and workflow_id.
+
+2. **Optional: Fetch MR Details**
+   Use get_merge_request and list_merge_request_diffs to review changes.
+
+3. **Verify Completeness**
+   - Count total instances that should be fixed (from bulk_context)
+   - Count instances actually fixed (from bulk_fix_result)
+   - Calculate coverage percentage
+
+4. **Evaluate Consistency**
+   - Check if fix pattern applied uniformly across all instances
+   - Verify no instances have different fixes
+   - Assess code consistency across files
+
+5. **Calculate Readiness Score**
+   Base: 70% if all instances fixed
+
+   Deductions:
+   - Missing instances: -10% each
+   - Inconsistent fixes: -15%
+   - Failed verifications: -5% each
+
+   Bonuses:
+   - Perfect coverage (100% instances): +10%
+   - Excellent consistency: +10%
+   - High confidence: +5%
+   - Clean, focused diff: +5%
+</assessment_steps>
+
+<output_format>
+Return ONLY this JSON structure:
+{
+  "merge_request_url": "<extracted_url>",
+  "readiness_detection_score": "<decimal>",
+  "bulk_metrics": {
+    "total_instances": <count>,
+    "instances_fixed": <count>,
+    "coverage_percentage": "<percentage>",
+    "pattern_consistency": "excellent|good|poor",
+    "files_modified": <count>
+  }
+}
+</output_format>
