@@ -9,7 +9,7 @@ class FeatureFlag(StrEnum):
     # Definition: https://gitlab.com/gitlab-org/gitlab/-/blob/master/config/feature_flags/ops/expanded_ai_logging.yml
     EXPANDED_AI_LOGGING = "expanded_ai_logging"
     USE_DUO_CONTEXT_EXCLUSION = "use_duo_context_exclusion"
-    BILLING_ENTITLEMENTS_CHECK = "billing_entitlements_check"
+    USAGE_QUOTA_LEFT_CHECK = "usage_quota_left_check"
 
 
 def is_feature_enabled(feature_name: FeatureFlag | str) -> bool:
