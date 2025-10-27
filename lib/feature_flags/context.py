@@ -11,7 +11,7 @@ class FeatureFlag(StrEnum):
     USE_DUO_CONTEXT_EXCLUSION = "use_duo_context_exclusion"
     DUO_USE_BILLING_ENDPOINT = "duo_use_billing_endpoint"
 
-    BILLING_ENTITLEMENTS_CHECK = "billing_entitlements_check"
+    USAGE_QUOTA_LEFT_CHECK = "usage_quota_left_check"
 
 
 def is_feature_enabled(feature_name: FeatureFlag | str) -> bool:
