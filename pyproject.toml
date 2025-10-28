@@ -136,6 +136,7 @@ editorconfig-checker = "^3.2.1"
 types-bleach = "^6.2.0.20250809"
 yappi = "^1.6.10"
 snakeviz = "^2.2.2"
+joblib = "^1.5.2"
 
 [tool.codespell]
 skip = """
