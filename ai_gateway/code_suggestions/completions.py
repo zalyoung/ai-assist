@@ -51,10 +51,31 @@ class CodeCompletions:
 
         self.post_processor = post_processor
         self.billing_event_client = billing_event_client
+        self.tokenization_strategy = tokenization_strategy
 
         self.prompt_builder = PromptBuilderPrefixBased(
             model.input_token_limit, tokenization_strategy
         )
+
+    def _track_billing_event(
+        self, user: Optional[CloudConnectorUser], output_tokens: int
+    ) -> None:
+        """Track billing event for code completions."""
+        if self.billing_event_client and user:
+            try:
+                self.billing_event_client.track_billing_event(
+                    user=user,
+                    event_type="code_completions",
+                    category=self.__class__.__name__,
+                    unit_of_measure="tokens",
+                    quantity=output_tokens,
+                )
+            except Exception as e:
+                log.error(
+                    "Failed to track billing event for code suggestions",
+                    error=str(e),
+                    output_tokens=output_tokens,
+                )
 
     def _get_prompt(
         self,
@@ -143,7 +164,7 @@ class CodeCompletions:
 
                 if res:
                     if isinstance(res, AsyncIterator):
-                        return self._handle_stream(res)
+                        return self._handle_stream(res, user)
 
                     return await self._handle_sync(
                         prompt, res, lang_id, watch_container, user
@@ -169,11 +190,23 @@ class CodeCompletions:
         )
 
     async def _handle_stream(
-        self, response: AsyncIterator[TextGenModelChunk]
+        self,
+        response: AsyncIterator[TextGenModelChunk],
+        user: Optional[CloudConnectorUser] = None,
     ) -> AsyncIterator[CodeSuggestionsChunk]:
-        async for chunk in response:
-            chunk_content = CodeSuggestionsChunk(text=chunk.text)
-            yield chunk_content
+        chunks = []
+        try:
+            async for chunk in response:
+                chunk_content = CodeSuggestionsChunk(text=chunk.text)
+                chunks.append(chunk.text)
+                yield chunk_content
+        finally:
+            # Track billing event for streaming response
+            if chunks:
+                estimated_tokens = sum(
+                    self.tokenization_strategy.estimate_length(chunks)
+                )
+                self._track_billing_event(user, estimated_tokens)
 
     async def _handle_sync(
         self,
@@ -191,23 +224,6 @@ class CodeCompletions:
             prompt, response
         )
 
-        # Track billing event for code suggestions
-        if self.billing_event_client and user:
-            try:
-                self.billing_event_client.track_billing_event(
-                    user=user,
-                    event_type="code_suggestions",
-                    category=self.__class__.__name__,
-                    unit_of_measure="tokens",
-                    quantity=tokens_consumption_metadata.output_tokens,
-                )
-            except Exception as e:
-                log.error(
-                    "Failed to track billing event for code suggestions",
-                    error=str(e),
-                    output_tokens=tokens_consumption_metadata.output_tokens,
-                )
-
         response_text = await self._get_response_text(
             response_text=response.text,
             prompt=prompt,
@@ -217,6 +233,8 @@ class CodeCompletions:
         )
 
         watch_container.register_model_post_processed_output_length(response_text)
+
+        self._track_billing_event(user, tokens_consumption_metadata.output_tokens)
 
         return CodeSuggestionsOutput(
             text=response_text,

@@ -53,7 +53,12 @@ class TestCodeCompletions:
         model = Mock(spec=TextGenModelBase)
         type(model).input_token_limit = PropertyMock(return_value=2_048)
 
-        use_case = CodeCompletions(model, Mock(spec=TokenStrategyBase))
+        tokenization_strategy = Mock(spec=TokenStrategyBase)
+        tokenization_strategy.estimate_length = Mock(
+            return_value=[10, 0]
+        )  # Return subscriptable list
+
+        use_case = CodeCompletions(model, tokenization_strategy)
         use_case.instrumentator = InstrumentorMock(spec=TextGenModelInstrumentator)
         use_case.prompt_builder = Mock(spec=PromptBuilderPrefixBased)
 
@@ -281,7 +286,7 @@ class TestCodeCompletions:
 
         chunks = []
         async for content in actual:
-            chunks += content
+            chunks.append(content.text)
 
         assert chunks == expected_chunks
 
@@ -696,7 +701,7 @@ class TestCodeCompletionsBillingEvents:
 
         mock_billing_client.track_billing_event.assert_called_once_with(
             user=mock_user,
-            event_type="code_suggestions",
+            event_type="code_completions",
             category="CodeCompletions",
             unit_of_measure="tokens",
             quantity=expected_output_tokens,
@@ -822,8 +827,87 @@ class TestCodeCompletionsBillingEvents:
         # Should still track billing event even with 0 tokens for consistency
         mock_billing_client.track_billing_event.assert_called_once_with(
             user=mock_user,
-            event_type="code_suggestions",
+            event_type="code_completions",
             category="CodeCompletions",
             unit_of_measure="tokens",
             quantity=0,
         )
+
+    async def test_billing_event_tracked_for_streaming(
+        self, use_case_with_billing, mock_user, mock_billing_client
+    ):
+        """Test that billing events are tracked for streaming responses."""
+
+        async def _stream_generator(_prefix, _suffix, _stream):
+            yield TextGenModelChunk(text="hello ")
+            yield TextGenModelChunk(text="world!")
+
+        use_case_with_billing.model.generate = AsyncMock(side_effect=_stream_generator)
+
+        # Mock tokenization strategy to return expected token count
+        use_case_with_billing.tokenization_strategy.estimate_length = Mock(
+            return_value=[12, 0]  # 12 tokens for "hello world!"
+        )
+
+        result = await use_case_with_billing.execute(
+            prefix="def hello",
+            suffix=":",
+            file_name="test.py",
+            editor_lang="python",
+            stream=True,
+            user=mock_user,
+        )
+
+        # Consume the stream
+        chunks = []
+        async for chunk in result:
+            chunks.append(chunk.text)
+
+        assert chunks == ["hello ", "world!"]
+
+        # Billing events should be tracked for streaming responses
+        mock_billing_client.track_billing_event.assert_called_once_with(
+            user=mock_user,
+            event_type="code_completions",
+            category="CodeCompletions",
+            unit_of_measure="tokens",
+            quantity=12,  # Estimated tokens from full response
+        )
+
+    async def test_billing_event_exception_handling_streaming(
+        self, use_case_with_billing, mock_user, mock_billing_client
+    ):
+        """Test that billing event exceptions are handled gracefully for streaming."""
+
+        async def _stream_generator(_prefix, _suffix, _stream):
+            yield TextGenModelChunk(text="hello ")
+            yield TextGenModelChunk(text="world!")
+
+        use_case_with_billing.model.generate = AsyncMock(side_effect=_stream_generator)
+
+        # Mock tokenization strategy
+        use_case_with_billing.tokenization_strategy.estimate_length = Mock(
+            return_value=[12, 0]
+        )
+
+        # Make billing client raise an exception
+        mock_billing_client.track_billing_event.side_effect = Exception(
+            "Billing service unavailable"
+        )
+
+        result = await use_case_with_billing.execute(
+            prefix="def hello",
+            suffix=":",
+            file_name="test.py",
+            editor_lang="python",
+            stream=True,
+            user=mock_user,
+        )
+
+        # Consume the stream - this should not raise an exception
+        chunks = []
+        async for chunk in result:
+            chunks.append(chunk.text)
+
+        assert chunks == ["hello ", "world!"]
+        mock_billing_client.track_billing_event.assert_called_once()
