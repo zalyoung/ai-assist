@@ -25,9 +25,9 @@ components:
         as: "issue_details"
       - from: "context:workflow_id"
         as: "workflow_id"
-      - from: "context:inputs.agent_platform_standard_context.source_branch"
+      - from: "context:inputs.agent_platform_standard_context.workload_branch"
         as: "source_branch"
-      - from: "context:inputs.agent_platform_standard_context.target_branch"
+      - from: "context:inputs.agent_platform_standard_context.primary_branch"
         as: "target_branch"
     ui_log_events:
       - "on_tool_call_input"
@@ -193,10 +193,10 @@ flow:
   inputs:
     - category: agent_platform_standard_context
       input_schema:
-        source_branch:
+        workload_branch:
           type: string
-          description: The source branch for the GitLab Merge Request
-        target_branch:
+          description: The workload branch for the GitLab Merge Request
+        primary_branch:
           type: string
           description: Merge Request target branch
         reviewer_id:

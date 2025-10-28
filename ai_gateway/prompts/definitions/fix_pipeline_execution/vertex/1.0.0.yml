@@ -1,8 +1,8 @@
-name: push_to_remote_prompt
+name: fix_pipeline_execution
 model:
   params:
     model_class_provider: litellm
-    max_tokens: 2048
+    max_tokens: 32_768
     max_retries: 3
 prompt_template:
   system: |
