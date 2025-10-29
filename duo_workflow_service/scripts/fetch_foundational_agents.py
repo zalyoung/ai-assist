@@ -18,6 +18,13 @@ import sys
 import yaml
 from requests import request
 
+from ai_gateway.prompts import ModelConfig
+from ai_gateway.prompts.config.base import InMemoryPromptConfig
+from duo_workflow_service.agent_platform.v1.flows.flow_config import (
+    FlowConfig,
+    FlowConfigMetadata,
+)
+
 OPERATION_NAME = "aiCatalogAgent"
 FETCH_AGENT_QUERY = """
 query aiCatalogAgent($id: AiCatalogItemID!) {
@@ -35,6 +42,7 @@ query aiCatalogAgent($id: AiCatalogItemID!) {
 fragment BaseAiCatalogAgentVersion on AiCatalogAgentVersion {
     versionName
     systemPrompt
+    userPrompt
     tools {
         nodes {
             name
@@ -62,17 +70,39 @@ def graphql_request(url, token, query, variables=None):
 
 
 def create_workflow_definition(agent_data):
-    """Create a workflow definition from agent data."""
+    """Create a workflow definition from agent data using FlowConfig."""
     agent_name = agent_data["name"]
     agent_id = agent_name.lower().replace(" ", "_")
     prompt_id = f"{agent_id}_prompt"
     system_prompt = agent_data["latestVersion"]["systemPrompt"]
     toolset = [t["name"] for t in agent_data["latestVersion"]["tools"]["nodes"]]
 
-    workflow_def = {
-        "version": "v1",
-        "environment": "chat-partial",
-        "components": [
+    # Create the prompt configuration using InMemoryPromptConfig
+    prompt_config = InMemoryPromptConfig(
+        name=agent_name,
+        prompt_id=prompt_id,
+        model=ModelConfig(
+            params={
+                "model_class_provider": "anthropic",
+                "max_tokens": 2000,
+                "max_retries": 3,
+            }
+        ),
+        prompt_template={
+            "system": system_prompt,
+            "user": "{{goal}}",
+            "placeholder": "history",
+        },
+    )
+
+    # Create the flow metadata
+    flow_metadata = FlowConfigMetadata(entry_point=agent_id)
+
+    # Create the FlowConfig instance
+    flow_config = FlowConfig(
+        version="v1",
+        environment="chat-partial",
+        components=[
             {
                 "name": agent_id,
                 "type": "AgentComponent",
@@ -85,24 +115,16 @@ def create_workflow_definition(agent_data):
                 "ui_log_events": [],
             }
         ],
-        "prompts": [
-            {
-                "name": agent_name,
-                "prompt_id": prompt_id,
-                "model": {
-                    "params": {"model_class_provider": "anthropic", "max_tokens": 2000}
-                },
-                "prompt_template": {
-                    "system": system_prompt,
-                    "user": "{{goal}}",
-                    "placeholder": "history",
-                },
-            }
-        ],
-        "routers": [],
-        "flow": {"entry_point": agent_id},
-        "_metadata": {"agent_id": agent_id},
-    }
+        prompts=[prompt_config],
+        routers=[],
+        flow=flow_metadata,
+        name=agent_name,
+        description=agent_data.get("description"),
+    )
+
+    # Convert to dict and add metadata for backward compatibility
+    workflow_def = flow_config.model_dump(exclude_none=True, mode="json")
+    workflow_def["_metadata"] = {"agent_id": agent_id}
 
     return workflow_def
 

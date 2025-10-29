@@ -8,6 +8,7 @@ import pytest
 import yaml
 from requests import HTTPError
 
+from ai_gateway.prompts.config import ModelClassProvider
 from duo_workflow_service.scripts.fetch_foundational_agents import (
     FETCH_AGENT_QUERY,
     OPERATION_NAME,
@@ -103,6 +104,7 @@ class TestCreateWorkflowDefinition:
         expected = {
             "version": "v1",
             "environment": "chat-partial",
+            "name": "Test Agent",
             "components": [
                 {
                     "name": "test_agent",
@@ -122,8 +124,9 @@ class TestCreateWorkflowDefinition:
                     "prompt_id": "test_agent_prompt",
                     "model": {
                         "params": {
-                            "model_class_provider": "anthropic",
+                            "model_class_provider": ModelClassProvider.ANTHROPIC,
                             "max_tokens": 2000,
+                            "max_retries": 3,
                         }
                     },
                     "prompt_template": {
@@ -131,6 +134,7 @@ class TestCreateWorkflowDefinition:
                         "user": "{{goal}}",
                         "placeholder": "history",
                     },
+                    "unit_primitives": [],
                 }
             ],
             "routers": [],
