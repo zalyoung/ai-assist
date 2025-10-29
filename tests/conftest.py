@@ -37,12 +37,7 @@ from ai_gateway.models.base_text import (
     TextGenModelOutput,
 )
 from ai_gateway.prompts import Prompt
-from ai_gateway.prompts.config.base import (
-    ModelConfig,
-    PromptCaching,
-    PromptConfig,
-    PromptParams,
-)
+from ai_gateway.prompts.config.base import ModelConfig, PromptConfig, PromptParams
 from ai_gateway.prompts.config.models import ChatLiteLLMParams, TypeModelParams
 from ai_gateway.prompts.typing import Model, TypeModelFactory, TypePromptTemplateFactory
 from ai_gateway.safety_attributes import SafetyAttributes
@@ -59,6 +54,7 @@ from duo_workflow_service.server import CONTAINER_APPLICATION_PACKAGES
 from duo_workflow_service.workflows.type_definitions import AdditionalContext
 from lib.feature_flags.context import current_feature_flag_context
 from lib.internal_events.client import InternalEventsClient
+from lib.prompts.caching import current_prompt_cache_context
 
 pytest_plugins = ("pytest_asyncio",)
 
@@ -589,11 +585,6 @@ def prompt_template_fixture():
     return {"system": "Hi, I'm {{name}}", "user": "{{content}}"}
 
 
-@pytest.fixture(name="prompt_caching")
-def prompt_caching_fixture():
-    return None
-
-
 @pytest.fixture(name="unit_primitives")
 def unit_primitives_fixture():
     return ["complete_code", "generate_code"]
@@ -615,7 +606,6 @@ def prompt_config_fixture(
     model_config: ModelConfig,
     unit_primitives: list[GitLabUnitPrimitive],
     prompt_template: dict[str, str],
-    prompt_caching: PromptCaching,
     prompt_params: PromptParams,
 ):
     return PromptConfig(
@@ -623,7 +613,6 @@ def prompt_config_fixture(
         model=model_config,
         unit_primitives=unit_primitives,
         prompt_template=prompt_template,
-        prompt_caching=prompt_caching,
         params=prompt_params,
     )
 
@@ -755,6 +744,7 @@ def reset_context_vars():
     current_model_metadata_context.set(None)
     token_usage.set(None)
     llm_operations.set(None)
+    current_prompt_cache_context.set(None)
     ModelSelectionConfig._instance = None
 
 

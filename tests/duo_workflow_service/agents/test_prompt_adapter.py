@@ -7,10 +7,6 @@ from langchain_core.prompt_values import ChatPromptValue
 
 from ai_gateway.model_metadata import ModelMetadata
 from ai_gateway.prompts import Prompt
-from ai_gateway.prompts.config.base import (
-    PromptCaching,
-    PromptCachingDefaultCacheControl,
-)
 from ai_gateway.prompts.config.models import ModelClassProvider
 from duo_workflow_service.agents.prompt_adapter import (
     ChatAgentPromptTemplate,

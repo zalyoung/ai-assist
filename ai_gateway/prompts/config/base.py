@@ -1,5 +1,3 @@
-from typing import Literal
-
 from gitlab_cloud_connector import GitLabUnitPrimitive
 from pydantic import BaseModel, ConfigDict
 
@@ -37,7 +35,6 @@ class PromptConfig(BaseModel):
     model: ModelConfig
     unit_primitives: list[GitLabUnitPrimitive] = []
     prompt_template: dict[str, str]
-    prompt_caching: PromptCaching | None = None
     params: PromptParams | None = None
 
 
