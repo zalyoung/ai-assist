@@ -1,22 +1,31 @@
 # see docs/model_selection for documentation
 models:
-  - name: "Codestral 25.01 - Fireworks"
+  - name: "Codestral 25.01"
+    provider: "Fireworks"
     gitlab_identifier: "codestral_2501_fireworks"
+    description: "Specialized code generation model optimized for programming tasks with fast inference."
+    cost: "$$"
     params:
       model: "codestral-2501"
       temperature: 0.7
       max_tokens: 64
 
-  - name: "Codestral 25.01 - Vertex"
+  - name: "Codestral 25.01"
+    provider: "Vertex"
     gitlab_identifier: "codestral_2501_vertex"
+    description: "Specialized code generation model optimized for programming tasks with fast inference."
+    cost: "$$"
     params:
       model: "codestral-2501"
       custom_llm_provider: "vertex_ai"
       temperature: 0.7
       max_tokens: 64
 
-  - name: "Gemini 1.5 Flash - Vertex"
+  - name: "Gemini 1.5 Flash"
+    provider: "Vertex"
     gitlab_identifier: "gemini_1_5_flash_vertex"
+    description: "Fast, efficient multimodal model for quick responses with deterministic output."
+    cost: "$"
     params:
       model: "vertex_ai/gemini-1.5-flash-002"
       temperature: 0.0
@@ -24,8 +33,11 @@ models:
       top_k: 1
       max_tokens: 1000
 
-  - name: "Gemini 2.0 Flash Lite - Vertex"
+  - name: "Gemini 2.0 Flash Lite"
+    provider: "Vertex"
     gitlab_identifier: "gemini_2_0_flash_lite_vertex"
+    description: "Lightweight version for simple tasks requiring minimal resources."
+    cost: "$"
     params:
       model: "vertex_ai/gemini-2.0-flash-lite"
       temperature: 0.0
@@ -33,39 +45,54 @@ models:
       top_k: 1
       max_tokens: 1000
 
-  - name: "Gemini 2.5 Flash - Vertex"
+  - name: "Gemini 2.5 Flash"
+    provider: "Vertex"
     gitlab_identifier: "gemini_2_5_flash_vertex"
+    description: "Latest Gemini with improved reasoning and longer context support."
+    cost: "$$"
     params:
       model: "gemini-2.5-flash"
       custom_llm_provider: "vertex_ai"
       temperature: 0.7
       max_tokens: 4_096
 
-  - name: "Claude Opus 4.0 - Anthropic"
+  - name: "Claude Opus 4.0"
+    provider: "Anthropic"
     gitlab_identifier: "claude_opus_4_20250514"
+    description: "Most capable Claude model for complex reasoning, analysis, and challenging tasks."
+    cost: "$$$$"
     params:
       model: "claude-opus-4-20250514"
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude Opus 4.1 - Anthropic"
+  - name: "Claude Opus 4.1"
+    provider: "Anthropic"
     gitlab_identifier: "claude_opus_4_1_20250805"
+    description: "Most capable Claude model for complex reasoning, analysis, and challenging tasks."
+    cost: "$$$$"
     params:
       model: "claude-opus-4-1-20250805"
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude Sonnet 4.5 - Anthropic"
+  - name: "Claude Sonnet 4.5"
+    provider: "Anthropic"
     gitlab_identifier: "claude_sonnet_4_5_20250929"
     family:
       - claude_4_5
+    description: "Best balance of intelligence and speed, ideal for most everyday tasks."
+    cost: "$$$"
     params:
       model: "claude-sonnet-4-5-20250929"
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude Sonnet 4.5 - Vertex"
+  - name: "Claude Sonnet 4.5"
+    provider: "Vertex"
     gitlab_identifier: "claude_sonnet_4_5_20250929_vertex"
+    description: "Best balance of intelligence and speed, ideal for most everyday tasks."
+    cost: "$$$"
     family:
       - claude_vertex_4_5
       - vertex
@@ -76,17 +103,23 @@ models:
       max_tokens: 4_096
       max_retries: 1
 
-  - name: "Claude Haiku 4.5 - Anthropic"
+  - name: "Claude Haiku 4.5"
+    provider: "Anthropic"
     gitlab_identifier: "claude_haiku_4_5_20251001"
     family:
       - claude_4_5
+    description: "Fastest Claude model for quick, cost-effective responses."
+    cost: "$"
     params:
       model: "claude-haiku-4-5-20251001"
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude Haiku 4.5 20251001 - Vertex"
+  - name: "Claude Haiku 4.5 20251001"
+    provider: "Vertex"
     gitlab_identifier: "claude_haiku_4_5_20251001_vertex"
+    description: "Fastest Claude model for quick, cost-effective responses."
+    cost: "$"
     family:
       - claude_vertex_4_5
       - vertex
@@ -97,15 +130,21 @@ models:
       max_tokens: 4_096
       max_retries: 1
 
-  - name: "Claude Sonnet 4.0 - Anthropic"
+  - name: "Claude Sonnet 4.0"
+    provider: "Anthropic"
     gitlab_identifier: "claude_sonnet_4_20250514"
+    description: "Strong reasoning capabilities with good efficiency for general use."
+    cost: "$$$"
     params:
       model: "claude-sonnet-4-20250514"
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude Sonnet 4.0 - Vertex"
+  - name: "Claude Sonnet 4.0"
+    provider: "Vertex"
     gitlab_identifier: "claude_sonnet_4_20250514_vertex"
+    description: "Strong reasoning capabilities with good efficiency for general use."
+    cost: "$$$"
     family:
       - vertex
     params:
@@ -115,15 +154,21 @@ models:
       max_tokens: 4_096
       max_retries: 1
 
-  - name: "Claude Sonnet 3.7 - Anthropic"
+  - name: "Claude Sonnet 3.7"
+    provider: "Anthropic"
     gitlab_identifier: "claude_sonnet_3_7_20250219"
+    description: "Powerful previous-generation model with strong performance across tasks."
+    cost: "$$$"
     params:
       model: "claude-3-7-sonnet-20250219"
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude Sonnet 3.7 - Vertex"
+  - name: "Claude Sonnet 3.7"
+    provider: "Vertex"
     gitlab_identifier: "claude_sonnet_3_7_20250219_vertex"
+    description: "Powerful previous-generation model with strong performance across tasks."
+    cost: "$$$"
     family:
       - vertex
     params:
@@ -132,15 +177,21 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude 3.5 Haiku - Anthropic"
+  - name: "Claude 3.5 Haiku"
+    provider: "Anthropic"
     gitlab_identifier: "claude_3_5_haiku_20241022"
+    description: "Quick and affordable for straightforward tasks."
+    cost: "$"
     params:
       model: "claude-3-5-haiku-20241022"
       temperature: 0.0
       max_tokens: 4_096
 
   - name: "General"
+    provider: "Anthropic"
     gitlab_identifier: "general" # For backwards compatibility with requests asking for [prompt_id]/general
+    description: "Highly capable model for coding, analysis, and creative tasks."
+    cost: "$$$"
     family:
       - claude_3
     params:
@@ -148,8 +199,11 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude Sonnet 3.5 20241022 - Anthropic"
+  - name: "Claude Sonnet 3.5 20241022"
+    provider: "Anthropic"
     gitlab_identifier: "claude_3" # For backwards compatibility with requests asking for [prompt_id]/claude_3
+    description: "Highly capable model for coding, analysis, and creative tasks."
+    cost: "$$$"
     family:
       - claude_3
     params:
@@ -157,8 +211,11 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude Sonnet 3.5 20241022 - Vertex"
+  - name: "Claude Sonnet 3.5 20241022"
+    provider: "Vertex"
     gitlab_identifier: "vertex" # For backwards compatibility with requests asking for [prompt_id]/vertex
+    description: "Highly capable model for coding, analysis, and creative tasks."
+    cost: "$$$"
     family:
       - vertex
     params:
@@ -167,32 +224,44 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude 3 Haiku - Anthropic"
+  - name: "Claude 3 Haiku"
+    provider: "Anthropic"
     gitlab_identifier: "claude_3_haiku_20240307"
+    description: "Budget-friendly option for simple, high-volume tasks."
+    cost: "$"
     params:
       model: "claude-3-haiku-20240307"
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Claude Sonnet 3 - Anthropic" # used by troubleshoot only
+  - name: "Claude Sonnet 3" # used by troubleshoot only
+    provider: "Anthropic"
     gitlab_identifier: "claude_3_sonnet_20240229"
+    description: "Reliable baseline model for general purposes."
+    cost: "$$$"
     params:
       model: "claude-3-sonnet-20240229"
       temperature: 0.1
       max_tokens: 2_048
 
-  - name: "OpenAI GPT-5"
+  - name: "GPT-5"
+    provider: "OpenAI"
     gitlab_identifier: "gpt_5"
+    description: "Most advanced reasoning and creative capabilities for complex problems."
+    cost: "$$$$"
     family:
       - gpt_5
     params:
       model: gpt-5-2025-08-07
       model_class_provider: "openai"
-      temperature: 1.0  # this model always requires temperature to be 1
+      temperature: 1.0 # this model always requires temperature to be 1
       max_tokens: 4_096
 
-  - name: "OpenAI GPT-5-Mini"
+  - name: "GPT-5-Mini"
+    provider: "OpenAI"
     gitlab_identifier: "gpt_5_mini"
+    description: "Efficient version balancing cost and capability."
+    cost: "$$"
     family:
       - gpt_5
     params:
@@ -200,8 +269,11 @@ models:
       model_class_provider: "openai"
       max_tokens: 4_096
 
-  - name: "OpenAI GPT-5-Codex"
+  - name: "GPT-5-Codex"
+    provider: "OpenAI"
     gitlab_identifier: "gpt_5_codex"
+    description: "Specialized for code understanding and generation."
+    cost: "$$$"
     family:
       - gpt_5
     params:
@@ -210,15 +282,21 @@ models:
       verbosity: "medium"
       max_tokens: 4_096
 
-  - name: Amazon Q
+  - name: "Amazon Q"
+    provider: "AWS"
     gitlab_identifier: amazon_q
+    description: "Enterprise-focused model integrated with AWS services."
+    cost: "$$"
     family:
       - amazon_q
     params:
       model: amazon_q
 
-  - name: Mistral
+  - name: "Mistral"
+    provider: "Mistral AI"
     gitlab_identifier: mistral
+    description: "Open-source alternative with strong multilingual support."
+    cost: "$$"
     family:
       - mistral
     params:
@@ -228,6 +306,8 @@ models:
 
   - name: Mixtral
     gitlab_identifier: mixtral
+    description: "Open-source alternative with strong multilingual support."
+    cost: "$$"
     family:
       - mixtral
       - mistral
@@ -236,8 +316,11 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: Codestral
+  - name: "Codestral"
+    provider: "Mistral AI"
     gitlab_identifier: codestral
+    description: "Code-specialized model for development tasks."
+    cost: "$$"
     family:
       - codestral
       - mistral
@@ -246,8 +329,11 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: Llama3
+  - name: "Llama 3"
+    provider: "Meta"
     gitlab_identifier: llama3
+    description: "Open-source model for general tasks."
+    cost: "$"
     family:
       - llama3
     params:
@@ -255,8 +341,11 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: Codellama
+  - name: "Code Llama"
+    provider: "Meta"
     gitlab_identifier: codellama
+    description: "Open-source model for coding tasks."
+    cost: "$"
     family:
       - codellama
     params:
@@ -264,8 +353,11 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: GPT
+  - name: "GPT"
+    provider: "OpenAI"
     gitlab_identifier: gpt
+    description: "General-purpose model for various tasks."
+    cost: "$$"
     family:
       - gpt
     params:
@@ -273,8 +365,11 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: Codegemma
+  - name: "CodeGemma"
+    provider: "Google"
     gitlab_identifier: codegemma
+    description: "Google's code-focused model for programming assistance."
+    cost: "$"
     family:
       - codegemma
     params:
@@ -282,8 +377,11 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: DeepSeekCoder
+  - name: "DeepSeek Coder"
+    provider: "DeepSeek"
     gitlab_identifier: deepseekcoder
+    description: "Specialized for complex code understanding and generation."
+    cost: "$$"
     family:
       - deepseekcoder
     params:
