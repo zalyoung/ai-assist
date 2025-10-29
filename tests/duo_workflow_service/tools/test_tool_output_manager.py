@@ -8,6 +8,7 @@ from langgraph.types import Command
 
 from duo_workflow_service.tools.tool_output_manager import (
     _add_truncation_instruction,
+    _get_limits_for_tool,
     truncate_tool_response,
 )
 
@@ -21,6 +22,21 @@ def test_add_truncation_instruction():
     assert "70.1%" in notice
     assert notice.endswith("\n</instructions>\n</truncation_notice>\n")
     assert "random ted unique" in notice
+
+
+def test_get_limits_for_tool():
+    """Test that tool-specific limits are returned when configured."""
+    # Default tool
+    max_bytes, truncated_size = _get_limits_for_tool("some_tool")
+    assert max_bytes == 100 * 1024
+    assert truncated_size == 50 * 1024
+
+    # Tool with specific limits
+    max_bytes, truncated_size = _get_limits_for_tool(
+        "build_review_merge_request_context"
+    )
+    assert max_bytes == 1 * 1024 * 1024  # 1 MiB
+    assert truncated_size == 800 * 1024  # 800 KiB
 
 
 @pytest.mark.parametrize(
@@ -67,6 +83,7 @@ def test_add_truncation_instruction():
     "duo_workflow_service.tools.tool_output_manager.TOOL_RESPONSE_TRUNCATED_SIZE",
     10,
 )
+@patch("duo_workflow_service.tools.tool_output_manager.TOOL_SPECIFIC_LIMITS", {})
 @patch("duo_workflow_service.tools.tool_output_manager.token_counter")
 @patch("duo_workflow_service.tools.tool_output_manager.logger")
 def test_truncate_tool_response(
@@ -96,6 +113,8 @@ def test_truncate_tool_response(
             tool_name="test_tool",
             original_token_size=1,
             truncated_token_size=1,
+            max_bytes=30,
+            truncated_size=10,
         )
         result = result.content if isinstance(result, ToolMessage) else result
         assert expected_json_str[:10] in result
