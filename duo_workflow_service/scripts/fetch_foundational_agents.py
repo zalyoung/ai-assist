@@ -19,6 +19,7 @@ import yaml
 from requests import request
 
 from ai_gateway.prompts import ModelConfig
+from ai_gateway.prompts.config import ChatAnthropicParams, ModelClassProvider
 from ai_gateway.prompts.config.base import InMemoryPromptConfig
 from duo_workflow_service.agent_platform.v1.flows.flow_config import (
     FlowConfig,
@@ -82,11 +83,11 @@ def create_workflow_definition(agent_data):
         name=agent_name,
         prompt_id=prompt_id,
         model=ModelConfig(
-            params={
-                "model_class_provider": "anthropic",
-                "max_tokens": 2000,
-                "max_retries": 3,
-            }
+            params=ChatAnthropicParams(
+                model_class_provider=ModelClassProvider.ANTHROPIC,
+                max_tokens=2000,
+                max_retries=3,
+            )
         ),
         prompt_template={
             "system": system_prompt,
