@@ -14,6 +14,7 @@ Arguments:
 import argparse
 import os
 import sys
+from typing import Any, Dict, List, Optional
 
 import yaml
 from requests import request
@@ -53,7 +54,9 @@ fragment BaseAiCatalogAgentVersion on AiCatalogAgentVersion {
 """
 
 
-def graphql_request(url, token, query, variables=None):
+def graphql_request(
+    url: str, token: str, query: str, variables: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
     """Make a GraphQL request to the GitLab API."""
     headers = {
         "Authorization": f"Bearer {token}",
@@ -70,13 +73,15 @@ def graphql_request(url, token, query, variables=None):
     return response.json()
 
 
-def create_workflow_definition(agent_data):
+def create_workflow_definition(agent_data: Dict[str, Any]) -> Dict[str, Any]:
     """Create a workflow definition from agent data using FlowConfig."""
-    agent_name = agent_data["name"]
-    agent_id = agent_name.lower().replace(" ", "_")
-    prompt_id = f"{agent_id}_prompt"
-    system_prompt = agent_data["latestVersion"]["systemPrompt"]
-    toolset = [t["name"] for t in agent_data["latestVersion"]["tools"]["nodes"]]
+    agent_name: str = agent_data["name"]
+    agent_id: str = agent_name.lower().replace(" ", "_")
+    prompt_id: str = f"{agent_id}_prompt"
+    system_prompt: str = agent_data["latestVersion"]["systemPrompt"]
+    toolset: List[str] = [
+        t["name"] for t in agent_data["latestVersion"]["tools"]["nodes"]
+    ]
 
     # Create the prompt configuration using InMemoryPromptConfig
     prompt_config = InMemoryPromptConfig(
@@ -124,17 +129,21 @@ def create_workflow_definition(agent_data):
     )
 
     # Convert to dict and add metadata for backward compatibility
-    workflow_def = flow_config.model_dump(exclude_none=True, mode="json")
+    workflow_def: Dict[str, Any] = flow_config.model_dump(
+        exclude_none=True, mode="json"
+    )
     workflow_def["_metadata"] = {"agent_id": agent_id}
 
     return workflow_def
 
 
-def fetch_foundational_agent(gitlab_url, gitlab_token, agent_id):
+def fetch_foundational_agent(
+    gitlab_url: str, gitlab_token: str, agent_id: int
+) -> Dict[str, Any]:
     """Sync a single foundational agent and return its workflow definition."""
-    variables = {"id": f"gid://gitlab/Ai::Catalog::Item/{agent_id}"}
+    variables: Dict[str, str] = {"id": f"gid://gitlab/Ai::Catalog::Item/{agent_id}"}
 
-    response = graphql_request(
+    response: Dict[str, Any] = graphql_request(
         f"{gitlab_url.rstrip('/')}/api/graphql",
         gitlab_token,
         FETCH_AGENT_QUERY,
@@ -144,25 +153,25 @@ def fetch_foundational_agent(gitlab_url, gitlab_token, agent_id):
     if "errors" in response:
         raise RuntimeError(response["errors"])
 
-    agent_data = response["data"]["aiCatalogItem"]
+    agent_data: Dict[str, Any] = response["data"]["aiCatalogItem"]
     return create_workflow_definition(agent_data)
 
 
-def save_workflow_to_file(workflow_def, output_path):
+def save_workflow_to_file(workflow_def: Dict[str, Any], output_path: str) -> str:
     """Save a workflow definition to a YAML file."""
     # Remove metadata before saving
-    metadata = workflow_def.pop("_metadata", {})
-    agent_id = metadata["agent_id"]
+    metadata: Dict[str, Any] = workflow_def.pop("_metadata", {})
+    agent_id: str = metadata["agent_id"]
 
-    filename = f"{agent_id}.yml"
-    filepath = os.path.join(output_path, filename)
+    filename: str = f"{agent_id}.yml"
+    filepath: str = os.path.join(output_path, filename)
 
     with open(filepath, "w") as f:
         yaml.dump(workflow_def, f, default_flow_style=False, sort_keys=False)
     return filepath
 
 
-def parse_arguments():
+def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Sync foundational agents from GitLab AI Catalog",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -182,13 +191,15 @@ def parse_arguments():
     return parser.parse_args()
 
 
-def fetch_agents():
+def fetch_agents() -> None:
     """Main function to parse arguments and sync foundational agents."""
-    args = parse_arguments()
+    args: argparse.Namespace = parse_arguments()
 
     # Parse agent IDs
     try:
-        agent_ids = [int(id.strip()) for id in args.foundational_agent_ids.split(",")]
+        agent_ids: List[int] = [
+            int(id.strip()) for id in args.foundational_agent_ids.split(",")
+        ]
     except ValueError:
         print(
             "Error: foundational_agent_ids must be comma-separated integers",
@@ -203,14 +214,14 @@ def fetch_agents():
                 f"Output path does not exist: {args.output_path}",
             )
 
-    workflow_definitions = [
+    workflow_definitions: List[Dict[str, Any]] = [
         fetch_foundational_agent(args.gitlab_url, args.gitlab_token, agent_id)
         for agent_id in agent_ids
     ]
 
     if args.output_path:
         # Save to file
-        saved_files = [
+        saved_files: List[str] = [
             save_workflow_to_file(workflow_def, args.output_path)
             for workflow_def in workflow_definitions
         ]
