@@ -45,6 +45,7 @@ on their own line and start with a backslash. Examples include /merge, /approve,
 
 DateString = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
 
+
 class HealthStatus(str, Enum):
     ON_TRACK = "onTrack"
     NEEDS_ATTENTION = "needsAttention"
@@ -274,9 +275,9 @@ class GetWorkItem(WorkItemBaseTool):
             if (work_item := await self._get_work_item_data(resolved)) is None:
                 return json.dumps({"error": "Work item not found"})
 
-
             if work_item.get("error"):
                 return json.dumps(work_item)
+
             return json.dumps({"work_item": work_item})
         except Exception as e:
             return json.dumps({"error": str(e)})
