@@ -4,10 +4,12 @@ import pytest
 from langchain_community.chat_models import ChatLiteLLM
 from pydantic import ValidationError
 
+from ai_gateway.model_metadata import ModelMetadata
 from ai_gateway.prompts.base import Prompt
 from ai_gateway.prompts.config import ModelClassProvider
 from ai_gateway.prompts.in_memory_registry import InMemoryPromptRegistry
 from ai_gateway.prompts.registry import LocalPromptRegistry
+from tests.conftest import FakeModel
 
 
 class TestInMemoryPromptRegistry:
@@ -19,10 +21,23 @@ class TestInMemoryPromptRegistry:
         registry.internal_event_client = Mock()
         registry.model_limits = Mock()
         registry.model_configs = {}
+
+        # Create callable factories that return FakeModel instances
+        def create_factory_factory(provider_name: str):
+            def factory(**kwargs):
+                return FakeModel(
+                    model_engine=provider_name,
+                    model_name=kwargs.get("model", "test-model"),
+                    responses=["test response"],
+                )
+
+            return factory
+
         registry.model_factories = {
-            ModelClassProvider.LITE_LLM: lambda model, **kwargs: ChatLiteLLM(
-                model=model, **kwargs
-            )
+            ModelClassProvider.LITE_LLM: create_factory_factory("litellm"),
+            ModelClassProvider.ANTHROPIC: create_factory_factory("anthropic"),
+            ModelClassProvider.AMAZON_Q: create_factory_factory("amazon_q"),
+            ModelClassProvider.OPENAI: create_factory_factory("openai"),
         }
         registry.disable_streaming = False
         return registry
@@ -209,3 +224,194 @@ class TestInMemoryPromptRegistry:
 
         with pytest.raises(KeyError, match="'prompt_template'"):
             in_memory_registry.get(prompt_id, prompt_version=None)
+
+    class TestModelMetadataSelection:
+        """Test model metadata-based factory selection."""
+
+        def test_model_metadata_with_explicit_model_class_provider(
+            self, in_memory_registry, sample_prompt_data
+        ):
+            """Test that explicit model_class_provider in model_metadata is used."""
+            prompt_id = "test_prompt"
+            in_memory_registry.register_prompt(prompt_id, sample_prompt_data)
+
+            model_metadata = ModelMetadata(
+                name="test_model",
+                provider="anthropic",
+                llm_definition_params={
+                    "model_class_provider": ModelClassProvider.ANTHROPIC,
+                    "model": "claude-sonnet-4-20250514",
+                    "temperature": 0.0,
+                },
+            )
+
+            result = in_memory_registry.get(
+                prompt_id, prompt_version=None, model_metadata=model_metadata
+            )
+
+            assert isinstance(result, Prompt)
+            assert result.model._llm_type == "anthropic"
+
+        def test_model_metadata_vertex_ai_infers_litellm(
+            self, in_memory_registry, sample_prompt_data
+        ):
+            """Test that custom_llm_provider='vertex_ai' infers LITE_LLM factory."""
+            prompt_id = "test_prompt"
+            in_memory_registry.register_prompt(prompt_id, sample_prompt_data)
+
+            model_metadata = ModelMetadata(
+                name="vertex_model",
+                provider="vertex_ai",
+                llm_definition_params={
+                    "model": "claude-sonnet-4@20250514",
+                    "custom_llm_provider": "vertex_ai",
+                    "temperature": 0.0,
+                    "max_tokens": 4096,
+                },
+            )
+
+            result = in_memory_registry.get(
+                prompt_id, prompt_version=None, model_metadata=model_metadata
+            )
+
+            assert isinstance(result, Prompt)
+            assert result.model._llm_type == "litellm"
+
+        def test_model_metadata_amazon_q_infers_amazon_q_factory(
+            self, in_memory_registry, sample_prompt_data
+        ):
+            """Test that model='amazon_q' infers AMAZON_Q factory."""
+            prompt_id = "test_prompt"
+            in_memory_registry.register_prompt(prompt_id, sample_prompt_data)
+
+            model_metadata = ModelMetadata(
+                name="amazon_q",
+                provider="amazon_q",
+                llm_definition_params={
+                    "model": "amazon_q",
+                },
+            )
+
+            result = in_memory_registry.get(
+                prompt_id, prompt_version=None, model_metadata=model_metadata
+            )
+
+            assert isinstance(result, Prompt)
+            assert result.model._llm_type == "amazon_q"
+
+        def test_model_metadata_fallback_to_litellm(
+            self, in_memory_registry, sample_prompt_data
+        ):
+            """Test that missing model_class_provider falls back to LITE_LLM."""
+            prompt_id = "test_prompt"
+            in_memory_registry.register_prompt(prompt_id, sample_prompt_data)
+
+            model_metadata = ModelMetadata(
+                name="generic_model",
+                provider="litellm",
+                llm_definition_params={
+                    "model": "some-model",
+                    "temperature": 0.7,
+                },
+            )
+
+            result = in_memory_registry.get(
+                prompt_id, prompt_version=None, model_metadata=model_metadata
+            )
+
+            assert isinstance(result, Prompt)
+            assert result.model._llm_type == "litellm"
+
+        def test_model_metadata_rails_params_ignored(self, in_memory_registry):
+            """Test that Rails model params are ignored when model_metadata is provided."""
+            prompt_id = "test_prompt"
+            # Rails params have different model_class_provider than model_metadata
+            rails_prompt_data = {
+                "model": {
+                    "params": {
+                        "model_class_provider": ModelClassProvider.OPENAI,
+                        "model": "gpt-4",
+                        "max_tokens": 2000,
+                    },
+                },
+                "prompt_template": {
+                    "system": "You are a helpful assistant",
+                    "user": "Task: {{goal}}",
+                },
+            }
+            in_memory_registry.register_prompt(prompt_id, rails_prompt_data)
+
+            # model_metadata specifies Anthropic
+            model_metadata = ModelMetadata(
+                name="anthropic_model",
+                provider="anthropic",
+                llm_definition_params={
+                    "model_class_provider": ModelClassProvider.ANTHROPIC,
+                    "model": "claude-sonnet-4-20250514",
+                    "temperature": 0.0,
+                },
+            )
+
+            result = in_memory_registry.get(
+                prompt_id, prompt_version=None, model_metadata=model_metadata
+            )
+
+            assert isinstance(result, Prompt)
+            assert result.model._llm_type == "anthropic"
+
+        def test_fallback_to_rails_params_when_no_model_metadata(
+            self, in_memory_registry, sample_prompt_data
+        ):
+            """Test that Rails params are used when model_metadata is not provided."""
+            prompt_id = "test_prompt"
+            in_memory_registry.register_prompt(prompt_id, sample_prompt_data)
+
+            result = in_memory_registry.get(
+                prompt_id, prompt_version=None, model_metadata=None
+            )
+
+            assert isinstance(result, Prompt)
+            assert result.model._llm_type == "litellm"
+
+        def test_model_metadata_empty_llm_definition_params(
+            self, in_memory_registry, sample_prompt_data
+        ):
+            """Test that empty llm_definition_params falls back to LITE_LLM."""
+            prompt_id = "test_prompt"
+            in_memory_registry.register_prompt(prompt_id, sample_prompt_data)
+
+            model_metadata = ModelMetadata(
+                name="test_model",
+                provider="litellm",
+                llm_definition_params={},  # Empty dict
+            )
+
+            result = in_memory_registry.get(
+                prompt_id, prompt_version=None, model_metadata=model_metadata
+            )
+
+            assert isinstance(result, Prompt)
+            assert result.model._llm_type == "litellm"
+
+        def test_model_metadata_none_custom_llm_provider_still_falls_back(
+            self, in_memory_registry, sample_prompt_data
+        ):
+            """Test that None custom_llm_provider doesn't cause issues."""
+            prompt_id = "test_prompt"
+            in_memory_registry.register_prompt(prompt_id, sample_prompt_data)
+
+            model_metadata = ModelMetadata(
+                name="test_model",
+                provider="litellm",
+                llm_definition_params={
+                    "model": "some-model",
+                    "custom_llm_provider": None,  # Explicitly None
+                },
+            )
+
+            result = in_memory_registry.get(
+                prompt_id, prompt_version=None, model_metadata=model_metadata
+            )
+
+            assert isinstance(result, Prompt)
+            assert result.model._llm_type == "litellm"

@@ -4,7 +4,7 @@ from langchain_core.tools import BaseTool
 
 from ai_gateway.model_metadata import TypeModelMetadata
 from ai_gateway.prompts.base import BasePromptRegistry, Prompt
-from ai_gateway.prompts.config import ModelConfig, PromptConfig
+from ai_gateway.prompts.config import ModelClassProvider, ModelConfig, PromptConfig
 from ai_gateway.prompts.registry import LocalPromptRegistry
 
 
@@ -70,15 +70,57 @@ class InMemoryPromptRegistry(BasePromptRegistry):
         factory.
         """
         raw_data = self._process_prompt_data(prompt_id)
+        prompt_params = raw_data.get("params")
+
+        # When model_metadata is provided, completely ignore Rails model params and use model_metadata params
+        if model_metadata:
+            llm_params = (
+                model_metadata.llm_definition_params
+                if model_metadata.llm_definition_params
+                else {}
+            )
+
+            # Determine model_class_provider from model_metadata
+            # Priority:
+            # 1. model_class_provider explicitly set in llm_definition_params
+            # 2. custom_llm_provider == "vertex_ai" → use LITE_LLM
+            # 3. model == "amazon_q" → use AMAZON_Q
+            # 4. Otherwise → fallback to LITE_LLM
+            model_class_provider = llm_params.get("model_class_provider")
+
+            if not model_class_provider:
+                custom_llm_provider = llm_params.get("custom_llm_provider")
+                model_name = llm_params.get("model")
+
+                if custom_llm_provider == "vertex_ai":
+                    model_class_provider = ModelClassProvider.LITE_LLM
+                    prompt_params = {
+                        **(prompt_params or {}),
+                        "vertex_location": "global",
+                    }
+                elif model_name == "amazon_q":
+                    model_class_provider = ModelClassProvider.AMAZON_Q
+                else:
+                    model_class_provider = ModelClassProvider.LITE_LLM
+
+            model_params = llm_params.copy()
+            model_params["model_class_provider"] = model_class_provider
+            model_config = ModelConfig(params=model_params)  # type: ignore[arg-type]
+        else:
+            # Fall back to Rails params when model_metadata is not provided
+            model_class_provider = (
+                raw_data["model"].get("params", {}).get("model_class_provider")
+            )
+            model_config = ModelConfig(**raw_data["model"])
+
         prompt_config = PromptConfig(
             name=prompt_id,
-            model=ModelConfig(**raw_data["model"]),
+            model=model_config,
             unit_primitives=raw_data.get("unit_primitives", []),
             prompt_template=raw_data["prompt_template"],
-            params=raw_data.get("params"),
+            params=prompt_params,
         )
 
-        model_class_provider = prompt_config.model.params.model_class_provider
         model_factory = self.shared_registry.model_factories.get(
             model_class_provider, None
         )
