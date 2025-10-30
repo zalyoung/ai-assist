@@ -52,7 +52,6 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!) {
                             createdAt
                             closedAt
                             webUrl
-                            reference(full: true)
                         }
                         }
                     }
@@ -118,7 +117,6 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!) {
                             createdAt
                             closedAt
                             webUrl
-                            reference(full: true)
                         }
                         }
                     }

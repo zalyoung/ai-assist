@@ -2,7 +2,6 @@ import json
 from enum import Enum
 from typing import Annotated, Any, List, Optional, Type, Union
 
-import structlog
 from pydantic import BaseModel, Field, StringConstraints
 
 from duo_workflow_service.security.quick_actions import validate_no_quick_actions
@@ -45,9 +44,6 @@ or work item note body. Quick actions are text-based shortcuts for common GitLab
 on their own line and start with a backslash. Examples include /merge, /approve, /close, etc."""
 
 DateString = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
-
-logger = structlog.get_logger(__name__)
-
 
 class HealthStatus(str, Enum):
     ON_TRACK = "onTrack"
@@ -278,11 +274,9 @@ class GetWorkItem(WorkItemBaseTool):
             if (work_item := await self._get_work_item_data(resolved)) is None:
                 return json.dumps({"error": "Work item not found"})
 
-            logger.info("Retrieved work item data", work_item=work_item, work_item_iid=resolved.work_item_iid)
 
             if work_item.get("error"):
                 return json.dumps(work_item)
-        
             return json.dumps({"work_item": work_item})
         except Exception as e:
             return json.dumps({"error": str(e)})
