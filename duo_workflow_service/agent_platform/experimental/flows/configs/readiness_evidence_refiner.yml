@@ -1,0 +1,142 @@
+name: "Readiness Evidence Refiner"
+description: |
+  Flow that identifies gaps in a readiness checklist, and iteratively collects
+  missing information in a chat with the user to fill those gaps. Expects to
+  start from a Merge Request containing completed checklists from the
+  readiness_evidence_collector flow, and refines the assessment contained in it
+  by adding a commit with the information it collects.
+product_group: agent_foundations
+version: "experimental"
+environment: chat-partial
+
+components:
+  # Component 1: Identify gaps in the checklist
+  - name: "gap_identifier"
+    type: AgentComponent
+    prompt_id: "prep_gap_identifier"
+    prompt_version: "^1.0.0"
+    inputs:
+      - from: "context:goal"
+        as: "user_request_with_source_mr_url"
+      - from: "conversation_history:gap_identifier"
+        as: "previous_conversation"
+    toolset:
+      - "get_merge_request"
+      - "list_merge_request_diffs"
+      - "get_repository_file"
+    ui_log_events:
+      - "on_agent_final_answer"
+      - "on_tool_execution_success"
+      - "on_tool_execution_failed"
+
+  # Component 2: Request missing information from user
+  - name: "information_requestor"
+    type: AgentComponent
+    prompt_id: "prep_information_requestor"
+    prompt_version: "^1.0.0"
+    inputs:
+      - from: "context:gap_identifier.final_answer"
+        as: "identified_gaps"
+      - from: "conversation_history:information_requestor"
+        as: "previous_conversation"
+    toolset: []
+    ui_log_events:
+      - "on_agent_final_answer"
+      - "on_tool_execution_success"
+      - "on_tool_execution_failed"
+
+  # Component 3: Process user's response and update checklist
+  - name: "response_processor"
+    type: AgentComponent
+    prompt_id: "prep_response_processor"
+    prompt_version: "^1.0.0"
+    inputs:
+      - from: "context:information_requestor.final_answer"
+        as: "information_request"
+      - from: "context:gap_identifier.final_answer"
+        as: "current_gaps"
+      - from: "context:goal"
+        as: "source_mr_url"
+      - from: "conversation_history:response_processor"
+        as: "user_responses"
+    toolset:
+      - "get_merge_request"
+      - "get_repository_file"
+    ui_log_events:
+      - "on_agent_final_answer"
+      - "on_tool_execution_success"
+      - "on_tool_execution_failed"
+
+  # Component 4: Check if checklist is complete
+  - name: "completion_checker"
+    type: AgentComponent
+    prompt_id: "prep_completion_checker"
+    prompt_version: "^1.0.0"
+    inputs:
+      - from: "context:response_processor.final_answer"
+        as: "update_result"
+      - from: "context:goal"
+        as: "source_mr_url"
+    toolset:
+      - "get_merge_request"
+      - "get_repository_file"
+    ui_log_events:
+      - "on_agent_final_answer"
+      - "on_tool_execution_success"
+      - "on_tool_execution_failed"
+
+  # Component 5: Parse completion_checker answer to guarantee output format
+  - name: "completion_decision_parser"
+    type: AgentComponent
+    prompt_id: "prep_completion_decision_parser"
+    prompt_version: "^1.0.0"
+    inputs:
+      - from: "context:completion_checker.final_answer"
+        as: "checker_output"
+    toolset: []
+    ui_log_events: []
+
+  # Component 6: Commit final updates to MR
+  - name: "refinement_committer"
+    type: AgentComponent
+    prompt_id: "prep_refinement_committer"
+    prompt_version: "^1.0.0"
+    inputs:
+      - from: "context:goal"
+        as: "source_mr_url"
+      - from: "context:response_processor.final_answer"
+        as: "all_updates"
+    toolset:
+      - "get_merge_request"
+      - "get_repository_file"
+      - "create_commit"
+    ui_log_events:
+      - "on_agent_final_answer"
+      - "on_tool_execution_success"
+      - "on_tool_execution_failed"
+
+routers:
+  - from: "gap_identifier"
+    condition:
+      input: "context:gap_identifier.final_answer"
+      routes:
+        "No gaps found. Terminating analysis.": "end"
+        "default_route": "information_requestor"
+  - from: "information_requestor"
+    to: "response_processor"
+  - from: "response_processor"
+    to: "completion_checker"
+  - from: "completion_checker"
+    to: "completion_decision_parser"
+  - from: "completion_decision_parser"
+    condition:
+      input: "context:completion_decision_parser.final_answer"
+      routes:
+        "has_remaining_gaps": "gap_identifier"
+        "complete": "refinement_committer"
+        "default_route": "refinement_committer"
+  - from: "final_committer"
+    to: "end"
+
+flow:
+  entry_point: "gap_identifier"
