@@ -101,6 +101,9 @@ def save_workflow_to_file(agent_id: str, flow_def: str, output_path: str) -> str
     filename: str = f"{agent_id}.yml"
     filepath: str = os.path.join(output_path, filename)
 
+    if os.path.exists(filepath):
+        raise FileExistsError(f"File {filepath} already exists")
+
     with open(filepath, "w") as f:
         f.write(flow_def)
     return filepath

@@ -268,6 +268,21 @@ class TestSaveWorkflowToFile:
 
             assert saved_content == flow_def
 
+    def test_save_workflow_to_file_if_file_exists(self):
+        """Test saving workflow definition when file already exists."""
+        agent_id = "test_agent"
+        flow_def = "version: v1\ncomponents:\n  - name: test_agent"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            filepath = os.path.join(temp_dir, "test_agent.yml")
+            with open(filepath, "w") as f:
+                f.write("existing content")
+
+            with pytest.raises(
+                FileExistsError, match=f"File {filepath} already exists"
+            ):
+                save_workflow_to_file(agent_id, flow_def, temp_dir)
+
 
 class TestParseArguments:
     """Test cases for parse_arguments function."""
