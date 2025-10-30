@@ -465,7 +465,9 @@ async def test_workflow_is_cancelled_on_parent_task_cancellation(
         assert real_workflow_task is not None
         assert real_workflow_task.cancelled()
 
-        mock_context.set_code.assert_called_once_with(grpc.StatusCode.CANCELLED)
+        assert (
+            mock_context.set_code.call_args_list[-1][0][0] == grpc.StatusCode.CANCELLED
+        )
 
 
 @pytest.mark.asyncio
@@ -533,8 +535,11 @@ async def test_execute_workflow_status_codes(
     with pytest.raises(StopAsyncIteration):
         await anext(result)
 
-    mock_context.set_code.assert_called_once_with(expected_status)
-    actual_detail = mock_context.set_details.call_args[0][0]
+    # The code may be set multiple times but only the last call
+    # matters. Also the test setup here guarantees we always call it
+    # due to the mock_request_iterator only returning a static list
+    assert mock_context.set_code.call_args_list[-1][0][0] == expected_status
+    actual_detail = mock_context.set_details.call_args_list[-1][0][0]
     assert actual_detail.startswith(expected_detail_prefix)
 
 
@@ -926,10 +931,9 @@ async def test_execute_workflow_missing_workflow_metadata(
         preapproved_tools=[],
     )
 
-    mock_context.set_code.assert_called_once_with(grpc.StatusCode.INTERNAL)
-    mock_context.set_details.assert_called_once_with(
-        "workflow execution failure: ValueError: validation error"
-    )
+    assert mock_context.set_code.call_args_list[-1][0][0] == grpc.StatusCode.INTERNAL
+    actual_detail = mock_context.set_details.call_args_list[-1][0][0]
+    assert actual_detail == "workflow execution failure: ValueError: validation error"
 
 
 @pytest.mark.asyncio
@@ -994,7 +998,7 @@ async def test_execute_workflow_valid_workflow_metadata(
         preapproved_tools=preapproved_tools,
     )
 
-    mock_context.set_code.assert_called_once_with(grpc.StatusCode.OK)
+    assert mock_context.set_code.call_args_list[-1][0][0] == grpc.StatusCode.OK
 
 
 def test_clean_start_request():

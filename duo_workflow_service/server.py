@@ -399,7 +399,12 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
                 event = await next_client_event(request_iterator)
 
                 if event is None:
-                    log.info("Skipping ClientEvent None")
+                    # At times we end up here and then later we raise further
+                    # exceptions and we want to ensure that we at least set
+                    # CANCELLED here in case we end up exiting before setting
+                    # it elsewhere
+                    context.set_code(grpc.StatusCode.CANCELLED)
+                    context.set_details("Client-side streaming has been closed.")
                     workflow_task.cancel("Client-side streaming has been closed.")
                     break
 
@@ -491,6 +496,14 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
             await abort_workflow(workflow_task, err)
             await context.abort(grpc.StatusCode.INTERNAL, "Something went wrong")
         finally:
+            if not context.code():
+                # At least always set some gRPC status as the cleanup may end up raising again.
+                context.set_code(grpc.StatusCode.INTERNAL)
+
+            if not context.details():
+                context.set_details("Workflow ended with no context details")
+
+            cleanup_task = asyncio.create_task(workflow.cleanup(workflow_id))
             await workflow.cleanup(workflow_id)
             receive_events_task.cancel()
             monitoring_context.workflow_last_gitlab_status = workflow.last_gitlab_status
@@ -632,7 +645,7 @@ async def next_client_event(
     try:
         log.info("Waiting for next ClientEvent")
         event = await anext(aiter(request_iterator))
-    except StopAsyncIteration:
+    except StopAsyncIteration as e:
         log.info("Client-side streaming has been closed.")
         return None
 
