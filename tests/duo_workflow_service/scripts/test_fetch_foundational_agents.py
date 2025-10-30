@@ -5,14 +5,13 @@ import unittest
 from unittest.mock import Mock, patch
 
 import pytest
-import yaml
 from requests import HTTPError
 
-from ai_gateway.prompts.config import ModelClassProvider
 from duo_workflow_service.scripts.fetch_foundational_agents import (
+    FETCH_AGENT_OPERATION_NAME,
     FETCH_AGENT_QUERY,
-    OPERATION_NAME,
-    create_workflow_definition,
+    FETCH_FLOW_DEFINITION,
+    FETCH_FLOW_OPERATION_NAME,
     fetch_agents,
     fetch_foundational_agent,
     graphql_request,
@@ -32,7 +31,11 @@ class TestGraphQLRequest:
         mock_request.return_value = mock_response
 
         result = graphql_request(
-            "http://test.com/graphql", "test-token", "query { test }", {"var": "value"}
+            "http://test.com/graphql",
+            "test-token",
+            "query { test }",
+            FETCH_AGENT_OPERATION_NAME,
+            {"var": "value"},
         )
 
         assert result == {"data": {"test": "value"}}
@@ -46,7 +49,7 @@ class TestGraphQLRequest:
             json={
                 "query": "query { test }",
                 "variables": {"var": "value"},
-                "operationName": OPERATION_NAME,
+                "operationName": FETCH_AGENT_OPERATION_NAME,
             },
             timeout=30,
         )
@@ -58,7 +61,12 @@ class TestGraphQLRequest:
         mock_response.json.return_value = {"data": {"test": "value"}}
         mock_request.return_value = mock_response
 
-        graphql_request("http://test.com/graphql", "test-token", "query { test }")
+        graphql_request(
+            "http://test.com/graphql",
+            "test-token",
+            "query { test }",
+            FETCH_AGENT_OPERATION_NAME,
+        )
 
         mock_request.assert_called_once_with(
             "POST",
@@ -70,7 +78,7 @@ class TestGraphQLRequest:
             json={
                 "query": "query { test }",
                 "variables": None,
-                "operationName": OPERATION_NAME,
+                "operationName": FETCH_AGENT_OPERATION_NAME,
             },
             timeout=30,
         )
@@ -83,129 +91,45 @@ class TestGraphQLRequest:
         mock_request.return_value = mock_response
 
         with pytest.raises(HTTPError):
-            graphql_request("http://test.com/graphql", "test-token", "query { test }")
+            graphql_request(
+                "http://test.com/graphql",
+                "test-token",
+                "query { test }",
+                FETCH_AGENT_OPERATION_NAME,
+            )
 
+    @patch("duo_workflow_service.scripts.fetch_foundational_agents.request")
+    def test_request_with_json_decode_error(self, mock_request):
+        """Test GraphQL request that fails to decode JSON response."""
+        mock_response = Mock()
+        mock_response.json.side_effect = ValueError("Invalid JSON")
+        mock_request.return_value = mock_response
 
-class TestCreateWorkflowDefinition:
-    """Test cases for create_workflow_definition function."""
+        with pytest.raises(ValueError, match="Invalid JSON"):
+            graphql_request(
+                "http://test.com/graphql",
+                "test-token",
+                FETCH_AGENT_OPERATION_NAME,
+                "query { test }",
+            )
 
-    def test_create_workflow_definition_with_mock_data(self):
-        """Test workflow definition creation with the provided mock data."""
-        agent_data = {
-            "name": "Test Agent",
-            "latestVersion": {
-                "systemPrompt": "Test prompt",
-                "tools": {"nodes": [{"name": "create_epic"}]},
-            },
-        }
+    @patch("duo_workflow_service.scripts.fetch_foundational_agents.request")
+    def test_request_with_custom_timeout(self, mock_request):
+        """Test GraphQL request uses default timeout."""
+        mock_response = Mock()
+        mock_response.json.return_value = {"data": {"test": "value"}}
+        mock_request.return_value = mock_response
 
-        result = create_workflow_definition(agent_data)
+        graphql_request(
+            "http://test.com/graphql",
+            "test-token",
+            FETCH_AGENT_OPERATION_NAME,
+            "query { test }",
+        )
 
-        expected = {
-            "version": "v1",
-            "environment": "chat-partial",
-            "name": "Test Agent",
-            "components": [
-                {
-                    "name": "test_agent",
-                    "type": "AgentComponent",
-                    "prompt_id": "test_agent_prompt",
-                    "inputs": [
-                        {"from": "context:goal", "as": "goal"},
-                        {"from": "context:project_id", "as": "project_id"},
-                    ],
-                    "toolset": ["create_epic"],
-                    "ui_log_events": [],
-                }
-            ],
-            "prompts": [
-                {
-                    "name": "Test Agent",
-                    "prompt_id": "test_agent_prompt",
-                    "model": {
-                        "params": {
-                            "model_class_provider": ModelClassProvider.ANTHROPIC,
-                            "max_tokens": 2000,
-                            "max_retries": 3,
-                        }
-                    },
-                    "prompt_template": {
-                        "system": "Test prompt",
-                        "user": "{{goal}}",
-                        "placeholder": "history",
-                    },
-                    "unit_primitives": [],
-                }
-            ],
-            "routers": [],
-            "flow": {"entry_point": "test_agent"},
-            "_metadata": {"agent_id": "test_agent"},
-        }
-
-        assert result == expected
-
-    def test_create_workflow_definition_with_multiple_tools(self):
-        """Test workflow definition creation with multiple tools."""
-        agent_data = {
-            "name": "Multi Tool Agent",
-            "latestVersion": {
-                "systemPrompt": "Test system prompt",
-                "tools": {
-                    "nodes": [
-                        {"name": "create_epic"},
-                        {"name": "create_issue"},
-                        {"name": "update_merge_request"},
-                    ]
-                },
-            },
-        }
-
-        result = create_workflow_definition(agent_data)
-
-        assert result["components"][0]["toolset"] == [
-            "create_epic",
-            "create_issue",
-            "update_merge_request",
-        ]
-        assert result["components"][0]["name"] == "multi_tool_agent"
-        assert result["prompts"][0]["prompt_id"] == "multi_tool_agent_prompt"
-
-    def test_create_workflow_definition_with_no_tools(self):
-        """Test workflow definition creation with no tools."""
-        agent_data = {
-            "name": "Simple Agent",
-            "latestVersion": {
-                "systemPrompt": "Test system prompt",
-                "tools": {"nodes": []},
-            },
-        }
-
-        result = create_workflow_definition(agent_data)
-
-        assert result["components"][0]["toolset"] == []
-
-    def test_name_normalization(self):
-        """Test that agent names are properly normalized to IDs."""
-        test_cases = [
-            ("Simple Name", "simple_name"),
-            ("Complex Agent Name", "complex_agent_name"),
-            ("Agent-With-Dashes", "agent-with-dashes"),
-            ("Agent_With_Underscores", "agent_with_underscores"),
-            ("MixedCaseAgent", "mixedcaseagent"),
-        ]
-
-        for name, expected_id in test_cases:
-            agent_data = {
-                "name": name,
-                "latestVersion": {
-                    "systemPrompt": "Test prompt",
-                    "tools": {"nodes": []},
-                },
-            }
-            result = create_workflow_definition(agent_data)
-            assert result["components"][0]["name"] == expected_id
-            assert result["flow"]["entry_point"] == expected_id
-            assert result["_metadata"]["agent_id"] == expected_id
+        # Verify timeout parameter is set to 30 seconds
+        call_args = mock_request.call_args
+        assert call_args[1]["timeout"] == 30
 
 
 class TestFetchFoundationalAgent:
@@ -214,58 +138,83 @@ class TestFetchFoundationalAgent:
     @patch("duo_workflow_service.scripts.fetch_foundational_agents.graphql_request")
     def test_successful_fetch(self, mock_graphql_request):
         """Test successful agent fetch."""
-        mock_response = {
+        # Mock the agent response (first call)
+        agent_response = {
             "data": {
                 "aiCatalogItem": {
-                    "createdAt": "2025-09-30T13:08:41Z",
-                    "itemType": "AGENT",
-                    "description": "An AI agent that transforms regular text into authentic pirate speak",
                     "name": "Pirate Translator",
                     "latestVersion": {
-                        "versionName": "1.0.0",
-                        "systemPrompt": "You are a seasoned pirate from the Golden Age of Piracy.",
-                        "tools": {"nodes": [{"name": "create_epic"}]},
+                        "id": "gid://gitlab/Ai::Catalog::ItemVersion/456"
                     },
                 }
             }
         }
-        mock_graphql_request.return_value = mock_response
 
-        result = fetch_foundational_agent("http://test.com", "token", 123)
+        # Mock the flow response (second call)
+        flow_response = {
+            "data": {
+                "aiCatalogAgentFlowConfig": "version: v1\ncomponents:\n  - name: pirate_translator"
+            }
+        }
 
-        mock_graphql_request.assert_called_once_with(
+        mock_graphql_request.side_effect = [agent_response, flow_response]
+
+        name, flow_config = fetch_foundational_agent("http://test.com", "token", 123)
+
+        # Verify both GraphQL calls were made
+        assert mock_graphql_request.call_count == 2
+
+        # First call should fetch agent info
+        mock_graphql_request.assert_any_call(
             "http://test.com/api/graphql",
             "token",
             FETCH_AGENT_QUERY,
+            FETCH_AGENT_OPERATION_NAME,
             {"id": "gid://gitlab/Ai::Catalog::Item/123"},
         )
 
-        assert result["components"][0]["name"] == "pirate_translator"
-        assert result["_metadata"]["agent_id"] == "pirate_translator"
+        # Second call should fetch flow config
+        mock_graphql_request.assert_any_call(
+            "http://test.com/api/graphql",
+            "token",
+            FETCH_FLOW_DEFINITION,
+            FETCH_FLOW_OPERATION_NAME,
+            {"agentVersionId": "gid://gitlab/Ai::Catalog::ItemVersion/456"},
+        )
+
+        assert name == "pirate_translator"
+        assert flow_config == "version: v1\ncomponents:\n  - name: pirate_translator"
 
     @patch("duo_workflow_service.scripts.fetch_foundational_agents.graphql_request")
     def test_fetch_with_trailing_slash_url(self, mock_graphql_request):
         """Test agent fetch with URL that has trailing slash."""
-        mock_response = {
+        agent_response = {
             "data": {
                 "aiCatalogItem": {
                     "name": "Test Agent",
                     "latestVersion": {
-                        "systemPrompt": "Test prompt",
-                        "tools": {"nodes": []},
+                        "id": "gid://gitlab/Ai::Catalog::ItemVersion/456"
                     },
                 }
             }
         }
-        mock_graphql_request.return_value = mock_response
+
+        flow_response = {
+            "data": {
+                "aiCatalogAgentFlowConfig": "version: v1\ncomponents:\n  - name: test_agent"
+            }
+        }
+
+        mock_graphql_request.side_effect = [agent_response, flow_response]
 
         fetch_foundational_agent("http://test.com/", "token", 123)
 
-        # Should strip trailing slash
-        mock_graphql_request.assert_called_once_with(
+        # Should strip trailing slash for both calls
+        mock_graphql_request.assert_any_call(
             "http://test.com/api/graphql",
             "token",
             FETCH_AGENT_QUERY,
+            FETCH_AGENT_OPERATION_NAME,
             {"id": "gid://gitlab/Ai::Catalog::Item/123"},
         )
 
@@ -280,20 +229,34 @@ class TestFetchFoundationalAgent:
 
         assert exc_info.value.args[0] == [{"message": "Agent not found"}]
 
+    @patch("duo_workflow_service.scripts.fetch_foundational_agents.graphql_request")
+    def test_fetch_with_missing_version_id(self, mock_graphql_request):
+        """Test agent fetch when version ID is missing."""
+        agent_response = {
+            "data": {
+                "aiCatalogItem": {
+                    "name": "Test Agent",
+                    "latestVersion": {"id": None},
+                }
+            }
+        }
+
+        mock_graphql_request.return_value = agent_response
+
+        with pytest.raises(RuntimeError, match="Version not found"):
+            fetch_foundational_agent("http://test.com", "token", 123)
+
 
 class TestSaveWorkflowToFile:
     """Test cases for save_workflow_to_file function."""
 
     def test_save_workflow_to_file(self):
         """Test saving workflow definition to file."""
-        workflow_def = {
-            "version": "v1",
-            "components": [{"name": "test_agent"}],
-            "_metadata": {"agent_id": "test_agent"},
-        }
+        agent_id = "test_agent"
+        flow_def = "version: v1\ncomponents:\n  - name: test_agent"
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            filepath = save_workflow_to_file(workflow_def, temp_dir)
+            filepath = save_workflow_to_file(agent_id, flow_def, temp_dir)
 
             expected_filepath = os.path.join(temp_dir, "test_agent.yml")
             assert filepath == expected_filepath
@@ -301,11 +264,9 @@ class TestSaveWorkflowToFile:
 
             # Verify file contents
             with open(filepath, "r") as f:
-                saved_content = yaml.safe_load(f)
+                saved_content = f.read()
 
-            # Metadata should be removed from saved content
-            expected_content = {"version": "v1", "components": [{"name": "test_agent"}]}
-            assert saved_content == expected_content
+            assert saved_content == flow_def
 
 
 class TestParseArguments:
@@ -362,10 +323,11 @@ class TestFetchAgents:
         mock_args.output_path = None
         mock_parse_args.return_value = mock_args
 
-        # Mock workflow definitions
-        workflow1 = {"name": "agent1", "_metadata": {"agent_id": "agent1"}}
-        workflow2 = {"name": "agent2", "_metadata": {"agent_id": "agent2"}}
-        mock_fetch_agent.side_effect = [workflow1, workflow2]
+        # Mock workflow definitions - now returns tuples (name, flow_config)
+        mock_fetch_agent.side_effect = [
+            ("agent1", "version: v1\ncomponents:\n  - name: agent1"),
+            ("agent2", "version: v1\ncomponents:\n  - name: agent2"),
+        ]
 
         fetch_agents()
 
@@ -374,16 +336,14 @@ class TestFetchAgents:
         mock_fetch_agent.assert_any_call("http://test.com", "token", 123)
         mock_fetch_agent.assert_any_call("http://test.com", "token", 456)
 
-        # Verify output to stdout - should print separator and YAML for each workflow
+        # Verify output to stdout - should print separator, name, and flow config for each workflow
         expected_calls = [
             unittest.mock.call("-----"),
-            unittest.mock.call(
-                yaml.dump(workflow1, default_flow_style=False, sort_keys=False)
-            ),
+            unittest.mock.call("agent1"),
+            unittest.mock.call("version: v1\ncomponents:\n  - name: agent1"),
             unittest.mock.call("-----"),
-            unittest.mock.call(
-                yaml.dump(workflow2, default_flow_style=False, sort_keys=False)
-            ),
+            unittest.mock.call("agent2"),
+            unittest.mock.call("version: v1\ncomponents:\n  - name: agent2"),
         ]
         mock_print.assert_has_calls(expected_calls)
 
@@ -416,17 +376,22 @@ class TestFetchAgents:
         # Mock path exists
         mock_exists.return_value = True
 
-        # Mock workflow definition
-        workflow = {"name": "agent1", "_metadata": {"agent_id": "agent1"}}
-        mock_fetch_agent.return_value = workflow
+        # Mock workflow definition - now returns tuple (name, flow_config)
+        mock_fetch_agent.return_value = (
+            "agent1",
+            "version: v1\ncomponents:\n  - name: agent1",
+        )
         mock_save_workflow.return_value = "/tmp/output/agent1.yml"
 
         fetch_agents()
 
-        # Verify save_workflow_to_file was called
-        mock_save_workflow.assert_called_once_with(workflow, "/tmp/output")
+        # Verify save_workflow_to_file was called with correct parameters
+        mock_save_workflow.assert_called_once_with(
+            "agent1", "version: v1\ncomponents:\n  - name: agent1", "/tmp/output"
+        )
 
         # Verify success message printed to stderr
         mock_print.assert_called_once_with(
-            "Successfully saved 1 workflow definition(s)", file=sys.stderr
+            "Successfully saved workflow definition(s): ['/tmp/output/agent1.yml']",
+            file=sys.stderr,
         )

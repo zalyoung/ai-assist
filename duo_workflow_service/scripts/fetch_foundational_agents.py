@@ -14,48 +14,36 @@ Arguments:
 import argparse
 import os
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-import yaml
 from requests import request
 
-from ai_gateway.prompts import ModelConfig
-from ai_gateway.prompts.config import ChatAnthropicParams, ModelClassProvider
-from ai_gateway.prompts.config.base import InMemoryPromptConfig
-from duo_workflow_service.agent_platform.v1.flows.flow_config import (
-    FlowConfig,
-    FlowConfigMetadata,
-)
-
-OPERATION_NAME = "aiCatalogAgent"
+FETCH_AGENT_OPERATION_NAME = "aiCatalogAgent"
 FETCH_AGENT_QUERY = """
 query aiCatalogAgent($id: AiCatalogItemID!) {
     aiCatalogItem(id: $id) {
-        createdAt
-        itemType
-        description
         name
         latestVersion {
-            ...BaseAiCatalogAgentVersion
-        }
-    }
-}
-
-fragment BaseAiCatalogAgentVersion on AiCatalogAgentVersion {
-    versionName
-    systemPrompt
-    userPrompt
-    tools {
-        nodes {
-            name
+            id
         }
     }
 }
 """
 
+FETCH_FLOW_OPERATION_NAME = "agentFlowConfig"
+FETCH_FLOW_DEFINITION = """
+query agentFlowConfig($agentVersionId: AiCatalogItemVersionID!) {
+    aiCatalogAgentFlowConfig(agentVersionId: $agentVersionId, flowConfigType: CHAT)
+}
+"""
+
 
 def graphql_request(
-    url: str, token: str, query: str, variables: Optional[Dict[str, Any]] = None
+    url: str,
+    token: str,
+    query: str,
+    operation_name: str,
+    variables: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Make a GraphQL request to the GitLab API."""
     headers = {
@@ -65,7 +53,7 @@ def graphql_request(
     data = {
         "query": query,
         "variables": variables,
-        "operationName": OPERATION_NAME,
+        "operationName": operation_name,
     }
 
     response = request("POST", url, headers=headers, json=data, timeout=30)
@@ -73,101 +61,48 @@ def graphql_request(
     return response.json()
 
 
-def create_workflow_definition(agent_data: Dict[str, Any]) -> Dict[str, Any]:
-    """Create a workflow definition from agent data using FlowConfig."""
-    agent_name: str = agent_data["name"]
-    agent_id: str = agent_name.lower().replace(" ", "_")
-    prompt_id: str = f"{agent_id}_prompt"
-    system_prompt: str = agent_data["latestVersion"]["systemPrompt"]
-    toolset: List[str] = [
-        t["name"] for t in agent_data["latestVersion"]["tools"]["nodes"]
-    ]
-
-    # Create the prompt configuration using InMemoryPromptConfig
-    prompt_config = InMemoryPromptConfig(
-        name=agent_name,
-        prompt_id=prompt_id,
-        model=ModelConfig(
-            params=ChatAnthropicParams(
-                model_class_provider=ModelClassProvider.ANTHROPIC,
-                max_tokens=2000,
-                max_retries=3,
-            )
-        ),
-        prompt_template={
-            "system": system_prompt,
-            "user": "{{goal}}",
-            "placeholder": "history",
-        },
-    )
-
-    # Create the flow metadata
-    flow_metadata = FlowConfigMetadata(entry_point=agent_id)
-
-    # Create the FlowConfig instance
-    flow_config = FlowConfig(
-        version="v1",
-        environment="chat-partial",
-        components=[
-            {
-                "name": agent_id,
-                "type": "AgentComponent",
-                "prompt_id": prompt_id,
-                "inputs": [
-                    {"from": "context:goal", "as": "goal"},
-                    {"from": "context:project_id", "as": "project_id"},
-                ],
-                "toolset": toolset,
-                "ui_log_events": [],
-            }
-        ],
-        prompts=[prompt_config],
-        routers=[],
-        flow=flow_metadata,
-        name=agent_name,
-        description=agent_data.get("description"),
-    )
-
-    # Convert to dict and add metadata for backward compatibility
-    workflow_def: Dict[str, Any] = flow_config.model_dump(
-        exclude_none=True, mode="json"
-    )
-    workflow_def["_metadata"] = {"agent_id": agent_id}
-
-    return workflow_def
-
-
 def fetch_foundational_agent(
     gitlab_url: str, gitlab_token: str, agent_id: int
-) -> Dict[str, Any]:
+) -> Tuple[str, str]:
     """Sync a single foundational agent and return its workflow definition."""
-    variables: Dict[str, str] = {"id": f"gid://gitlab/Ai::Catalog::Item/{agent_id}"}
 
-    response: Dict[str, Any] = graphql_request(
+    agent_response: Dict[str, Any] = graphql_request(
         f"{gitlab_url.rstrip('/')}/api/graphql",
         gitlab_token,
         FETCH_AGENT_QUERY,
-        variables,
+        FETCH_AGENT_OPERATION_NAME,
+        {"id": f"gid://gitlab/Ai::Catalog::Item/{agent_id}"},
     )
 
-    if "errors" in response:
-        raise RuntimeError(response["errors"])
+    if "errors" in agent_response:
+        raise RuntimeError(agent_response["errors"])
 
-    agent_data: Dict[str, Any] = response["data"]["aiCatalogItem"]
-    return create_workflow_definition(agent_data)
+    version_id: str = agent_response["data"]["aiCatalogItem"]["latestVersion"]["id"]
+    name: str = agent_response["data"]["aiCatalogItem"]["name"]
+
+    if not version_id:
+        raise RuntimeError("Version not found")
+
+    flow_response: Dict[str, Any] = graphql_request(
+        f"{gitlab_url.rstrip('/')}/api/graphql",
+        gitlab_token,
+        FETCH_FLOW_DEFINITION,
+        FETCH_FLOW_OPERATION_NAME,
+        {"agentVersionId": version_id},
+    )
+
+    flow_config: str = flow_response["data"]["aiCatalogAgentFlowConfig"]
+
+    return name.replace(" ", "_").lower(), flow_config
 
 
-def save_workflow_to_file(workflow_def: Dict[str, Any], output_path: str) -> str:
+def save_workflow_to_file(agent_id: str, flow_def: str, output_path: str) -> str:
     """Save a workflow definition to a YAML file."""
-    # Remove metadata before saving
-    metadata: Dict[str, Any] = workflow_def.pop("_metadata", {})
-    agent_id: str = metadata["agent_id"]
-
     filename: str = f"{agent_id}.yml"
     filepath: str = os.path.join(output_path, filename)
 
     with open(filepath, "w") as f:
-        yaml.dump(workflow_def, f, default_flow_style=False, sort_keys=False)
+        f.write(flow_def)
     return filepath
 
 
@@ -214,7 +149,7 @@ def fetch_agents() -> None:
                 f"Output path does not exist: {args.output_path}",
             )
 
-    workflow_definitions: List[Dict[str, Any]] = [
+    workflow_definitions: list[tuple[str, str]] = [
         fetch_foundational_agent(args.gitlab_url, args.gitlab_token, agent_id)
         for agent_id in agent_ids
     ]
@@ -222,15 +157,20 @@ def fetch_agents() -> None:
     if args.output_path:
         # Save to file
         saved_files: List[str] = [
-            save_workflow_to_file(workflow_def, args.output_path)
-            for workflow_def in workflow_definitions
+            save_workflow_to_file(file_name, flow_definition, args.output_path)
+            for (file_name, flow_definition) in workflow_definitions
         ]
 
         print(
-            f"Successfully saved {len(saved_files)} workflow definition(s)",
+            f"Successfully saved workflow definition(s): {saved_files}",
             file=sys.stderr,
         )
     else:
-        for workflow_def in workflow_definitions:
+        for flow_name, flow_def in workflow_definitions:
             print("-----")
-            print(yaml.dump(workflow_def, default_flow_style=False, sort_keys=False))
+            print(flow_name)
+            print(flow_def)
+
+
+if __name__ == "__main__":
+    fetch_agents()
