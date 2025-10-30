@@ -49,6 +49,14 @@ class TestCodeGeneration:
         yield
         Snowplow.reset()
 
+    @pytest.fixture(name="mock_user")
+    def mock_user_fixture(self):
+        return Mock(spec=CloudConnectorUser)
+
+    @pytest.fixture(name="mock_billing_client")
+    def mock_billing_client_fixture(self):
+        return Mock(spec=BillingEventsClient)
+
     @pytest.fixture(name="use_case", scope="class")
     def use_case_fixture(self):
         model = Mock(spec=TextGenModelBase)
@@ -414,22 +422,13 @@ class TestCodeGeneration:
                 prefix, suffix, file_name, expected_lang, stream, **additional_kwargs
             )
 
-
-@pytest.mark.asyncio
-class TestCodeGenerationsBillingEvents:
-    @pytest.fixture(name="mock_user")
-    def mock_user_fixture(self):
-        return Mock(spec=CloudConnectorUser)
-
-    @pytest.fixture(name="mock_billing_client")
-    def mock_billing_client_fixture(self):
-        return Mock(spec=BillingEventsClient)
-
     @pytest.fixture(name="use_case_with_billing")
     def use_case_with_billing_fixture(self, mock_billing_client):
         model = Mock(spec=TextGenModelBase)
         type(model).input_token_limit = PropertyMock(return_value=2_048)
         model.metadata = Mock(name="test-model", engine="test-engine")
+        model.metadata.name = "test-model"
+        model.metadata.engine = "test-engine"
 
         tokenization_strategy_mock = Mock(spec=TokenStrategyBase)
         tokenization_strategy_mock.estimate_length = Mock(return_value=[25, 30])
@@ -486,8 +485,13 @@ class TestCodeGenerationsBillingEvents:
             user=mock_user,
             event_type="code_generations",
             category="CodeGenerations",
-            unit_of_measure="tokens",
-            quantity=25,  # First value from estimate_length mock, sync case
+            unit_of_measure="request",
+            quantity=1,
+            metadata={
+                "model_engine": "test-engine",
+                "model_name": "test-model",
+                "output_tokens": 25,  # First value from estimate_length mock, sync case
+            },
         )
 
     async def test_no_billing_event_when_no_user_provided(
@@ -517,6 +521,8 @@ class TestCodeGenerationsBillingEvents:
         model = Mock(spec=TextGenModelBase)
         type(model).input_token_limit = PropertyMock(return_value=2_048)
         model.metadata = Mock(name="test-model", engine="test-engine")
+        model.metadata.name = "test-model"
+        model.metadata.engine = "test-engine"
 
         tokenization_strategy_mock = Mock(spec=TokenStrategyBase)
         tokenization_strategy_mock.estimate_length = Mock(return_value=[25, 30])
@@ -659,8 +665,13 @@ class TestCodeGenerationsBillingEvents:
             user=mock_user,
             event_type="code_generations",
             category="CodeGenerations",
-            unit_of_measure="tokens",
-            quantity=0,
+            unit_of_measure="request",
+            quantity=1,
+            metadata={
+                "model_engine": "test-engine",
+                "model_name": "test-model",
+                "output_tokens": 0,
+            },
         )
 
     async def test_billing_event_with_anthropic_provider(
@@ -693,8 +704,13 @@ class TestCodeGenerationsBillingEvents:
             user=mock_user,
             event_type="code_generations",
             category="CodeGenerations",
-            unit_of_measure="tokens",
-            quantity=25,  # First value from estimate_length mock
+            unit_of_measure="request",
+            quantity=1,
+            metadata={
+                "model_engine": "test-engine",
+                "model_name": "test-model",
+                "output_tokens": 25,  # First value from estimate_length mock
+            },
         )
 
     async def test_billing_event_tracked_for_streaming(
@@ -731,6 +747,11 @@ class TestCodeGenerationsBillingEvents:
             user=mock_user,
             event_type="code_generations",
             category="CodeGenerations",
-            unit_of_measure="tokens",
-            quantity=55,  # sum of all chunks, stream case
+            unit_of_measure="request",
+            quantity=1,
+            metadata={
+                "model_engine": "test-engine",
+                "model_name": "test-model",
+                "output_tokens": 55,  # sum of all chunks, stream case
+            },
         )

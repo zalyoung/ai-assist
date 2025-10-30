@@ -98,12 +98,19 @@ class CodeGenerations:
         """Track billing event for code generations."""
         if self.billing_event_client and user:
             try:
+                billing_metadata = {
+                    "model_engine": self.model.metadata.engine,
+                    "model_name": self.model.metadata.name,
+                    "output_tokens": output_tokens,
+                }
+
                 self.billing_event_client.track_billing_event(
                     user=user,
                     event_type="code_generations",
                     category=self.__class__.__name__,
-                    unit_of_measure="tokens",
-                    quantity=output_tokens,
+                    unit_of_measure="request",
+                    quantity=1,
+                    metadata=billing_metadata,
                 )
             except Exception as e:
                 log.error(
