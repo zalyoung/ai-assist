@@ -359,7 +359,7 @@ class WorkItemBaseTool(DuoBaseTool):
             return None
 
         # Validate and normalize the parent_id to proper GitLab GID format
-        if not re.match(r"^gid://gitlab/(WorkItem|Issue|Epic)/\d+$", parent_id):
+        if not re.match(r"^gid://gitlab/WorkItem/\d+$", parent_id):
             warnings.append(
                 f"Invalid parent_id format: {parent_id}. Expected GitLab GID."
             )
