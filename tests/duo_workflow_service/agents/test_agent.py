@@ -76,7 +76,7 @@ class TestAgent:
         assert result["conversation_history"][prompt_name] == [
             SystemMessage(content="You are AGI entity capable of anything"),
             HumanMessage(content=f"Your goal is: {goal}"),
-            AIMessage.model_construct(content=model_response, id=ANY),
+            AIMessage(content=model_response),
         ]
 
     @pytest.mark.asyncio
