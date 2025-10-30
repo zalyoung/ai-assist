@@ -63,10 +63,10 @@ build:ai-gateway-fips-base-image:
     - docker buildx build
         --file docker/fips/Dockerfile
         --tag "$TARGET_IMAGE"
-        --build-context hardening=https://gitlab.com/gitlab-org/build/CNG.git
+        --build-context hardening=https://gitlab.com/gitlab-org/build/CNG.git#master:hardening
         .
   rules:
-    - if: $CI_COMMIT_TAG =~ /^self-hosted-.*-fips$/
+    - if: $CI_COMMIT_TAG =~ /-fips$/
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: manual
       allow_failure: true
