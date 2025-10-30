@@ -406,7 +406,7 @@ class CreateWorkItemInput(ParentResourceInput):
     )
     hierarchy_widget: Optional[Dict[Literal["parent_id"], str]] = Field(
         default=None,
-        description="""Hierarchy widget configuration. Must contain 'parent_id' with
+        description="""Creates a parent–child relationship by setting parent_id. Must contain 'parent_id' with
         work item global ID in the format: gid://gitlab/WorkItem/<id>""",
     )
 
