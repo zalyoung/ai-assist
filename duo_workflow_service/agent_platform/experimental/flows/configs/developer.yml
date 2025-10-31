@@ -163,7 +163,7 @@ components:
         as: "programming_agent_handover"
       - from: "context:draft_merge_request_creator.tool_responses"
         as: "merge_request_details"
-      - from: "context:inputs.agent_platform_standard_context.reviewer_id"
+      - from: "context:inputs.agent_platform_standard_context.session_owner_id"
         as: "reviewer_id"
       - from: "context:goal"
         as: "issue_url"
@@ -199,6 +199,6 @@ flow:
         primary_branch:
           type: string
           description: Merge Request target branch
-        reviewer_id:
+        session_owner_id:
           type: string
           description: Human user's ID that initiated the flow
