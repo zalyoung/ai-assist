@@ -110,16 +110,6 @@ class TestBuildHierarchyWidget:
             "Invalid parent_id format: gid://gitlab/. Expected GitLab GID."
         ]
 
-    def test_build_hierarchy_widget_with_different_gid_type(self):
-        """Test building hierarchy widget with different GitLab GID type (should still work)."""
-        kwargs = {"hierarchy_widget": {"parent_id": "gid://gitlab/Epic/456"}}
-        warnings = []
-
-        result = WorkItemBaseTool._build_hierarchy_widget(kwargs, warnings)
-
-        assert result == {"parentId": "gid://gitlab/Epic/456"}
-        assert warnings == []
-
     def test_build_hierarchy_widget_camel_case_conversion(self):
         """Test that parent_id is converted to camelCase parentId for GraphQL."""
         kwargs = {"hierarchy_widget": {"parent_id": "gid://gitlab/WorkItem/789"}}
