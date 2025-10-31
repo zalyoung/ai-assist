@@ -361,11 +361,11 @@ class BlobSearch(GitLabSearchBase):
 
         Syntax for `search` parameter: keyword [filename:pattern] [path:dir/] [extension:type]
         - keyword: required, case-insensitive
-        - filters: optional, space-separated, support * wildcards and - prefix to exclude
+        - filters: optional, space-separated, support `-` prefix to exclude
 
         Examples:
         - rails filename:gemfile.lock
-        - request filename:*server* -extension:rb path:src/core
+        - request filename:server -extension:rb path:src/core
         """
     )
     args_schema: Type[BaseModel] = RefSearchInput
