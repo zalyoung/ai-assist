@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import yaml
 from joblib import Memory
@@ -9,7 +9,7 @@ from langsmith import Client
 from structlog import get_logger
 
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
-from eval.routing.schema import ToolRoutingEval
+from eval.routing.schema import ToolRoutingEvaluation
 
 CHAT = ChatAnthropic(
     model_name="claude-sonnet-4-20250514",
@@ -37,10 +37,10 @@ def get_all_subclasses(cls):
     return all_subclasses
 
 
-def get_all_ops_tools() -> List[Dict[str, Any]]:
+def get_all_ops_tools(tool_class: type = DuoBaseTool) -> List[Dict[str, Any]]:
     tool_sepcs = []
 
-    for subclass in get_all_subclasses(DuoBaseTool):
+    for subclass in get_all_subclasses(tool_class):
         # Check if the subclass has _execute method
         if hasattr(subclass, "_execute"):
             method = getattr(subclass, "_execute")
@@ -52,18 +52,35 @@ def get_all_ops_tools() -> List[Dict[str, Any]]:
     return sorted(tool_sepcs, key=lambda x: x["function"]["name"])
 
 
-def load_routing_configs(base_dir: str = "config/routing") -> List[ToolRoutingEval]:
-    config_path = Path(base_dir)
-    configs = []
-    yaml_files = list(config_path.glob("*.yaml")) + list(config_path.glob("*.yml"))
+def load_yamls(base_dir: str) -> List[Tuple[str, Dict[str, Any]]]:
+    yaml_base_path = Path(base_dir)
+    results = []
+    yaml_files = list(yaml_base_path.rglob("*.yaml")) + list(
+        yaml_base_path.rglob("*.yml")
+    )
 
     for yaml_file in yaml_files:
         try:
+            relative_path = str(yaml_file.relative_to(yaml_base_path))
             with open(yaml_file, "r", encoding="utf-8") as f:
                 data = yaml.safe_load(f)
-                configs.append(ToolRoutingEval(**data))
-                logger.debug(f"Successfully loaded: {yaml_file.name}")
+                results.append((relative_path, data))
         except Exception:
-            logger.error(f"Failed to load file: {yaml_file.name}!")
+            logger.error(f"Failed to load yaml: {relative_path}!")
             raise
+    return results
+
+
+def load_routing_configs(
+    base_dir: str = "config/routing",
+) -> List[ToolRoutingEvaluation]:
+    configs = []
+    for yaml_file, data in load_yamls(base_dir):
+        try:
+            tool_evaluation = ToolRoutingEvaluation(**data)
+            configs.append(tool_evaluation)
+            logger.debug(f"Successfully loaded routing config: {yaml_file}")
+        except Exception as e:
+            logger.error(f"Failed to load routing config: {yaml_file}!: {str(e)}")
+            raise e
     return sorted(configs, key=lambda x: x.tool_name)

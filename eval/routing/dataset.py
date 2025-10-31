@@ -1,5 +1,6 @@
 from typing import Any, Dict, List
 
+from langchain_core.messages import SystemMessage, convert_to_openai_messages
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langsmith import Client as LangSmithClient
 from langsmith.schemas import ExampleCreate
@@ -9,7 +10,7 @@ from eval.routing.common import memory
 from eval.routing.schema import (
     DEFAULT_LS_DATASET_INPUTS_SCHEMA,
     DEFAULT_LS_DATASET_OUTPUTS_SCHEMA,
-    ToolRoutingEval,
+    ToolRoutingEvaluation,
 )
 
 logger = get_logger("eval.routing.dataset")
@@ -25,39 +26,32 @@ def create_ls_dataset(ls_client: LangSmithClient, dataset_name: str):
 
 def create_ls_examples(
     tool_specs: List[Dict[str, Any]],
-    eval_samples: List[ToolRoutingEval],
-    split: str = "codebase",
+    eval_samples: List[ToolRoutingEvaluation],
 ) -> List[ExampleCreate]:
-    logger.info(f"Generate examples from tool specs from {split}...")
+    logger.info("Generate examples from tool specs...")
     examples = []
     input_tools = [convert_to_openai_tool(spec) for spec in tool_specs]
+    default_system_message = SystemMessage(content="You are a helpful assistant!")
     for sample in eval_samples:
-        for config in sample.configs:
+        for case in sample.cases:
+            messages = (
+                case.messages
+                if isinstance(case.messages[0], SystemMessage)
+                else [default_system_message] + case.messages
+            )
             example = ExampleCreate(
                 inputs={
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "You are a helpful assistant!",
-                        },
-                        {"role": "user", "content": config.user_prompt},
-                    ],
+                    "messages": convert_to_openai_messages(messages=messages),
                     "tools": input_tools,
                 },
                 outputs={
                     "tool": {
                         "name": sample.tool_name,
-                        "input_rules": (
-                            [item.model_dump() for item in config.input_rules]
-                            if config.input_rules
-                            else config.input_rules
-                        ),
+                        "args": case.expected_tool_input,
                     },
                 },
-                split=split,
                 metadata={
                     "tool_name": sample.tool_name,
-                    "prompt": config.user_prompt,
                 },
             )
             examples.append(example)
@@ -82,7 +76,7 @@ def tag_new_version(
 def generate_dataset(
     ls_client: LangSmithClient,
     tool_specs: List[Dict[str, Any]],
-    eval_samples: List[ToolRoutingEval],
+    eval_samples: List[ToolRoutingEvaluation],
     dataset_name: str,
     tag_prefix: str,
 ) -> str:
