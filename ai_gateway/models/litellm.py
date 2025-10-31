@@ -279,6 +279,8 @@ class LiteLlmChatModel(ChatModelBase):
         provider_endpoints: Optional[dict] = None,
         async_fireworks_client: Optional[AsyncOpenAI] = None,
     ):
+        if not provider:
+            provider = KindModelProvider.LITELLM
         if not custom_models_enabled:
             if endpoint is not None or api_key is not None:
                 raise ValueError("specifying custom models endpoint is disabled")
@@ -329,6 +331,8 @@ class LiteLlmTextGenModel(TextGenModelBase):
         disable_streaming: bool = False,
         async_fireworks_client: Optional[AsyncOpenAI] = None,
     ):
+        if not provider:
+            provider = KindModelProvider.LITELLM
         self.provider = provider
         self.model_name = model_name
         self._metadata = _init_litellm_model_metadata(metadata, model_name, provider)
@@ -526,21 +530,23 @@ class LiteLlmTextGenModel(TextGenModelBase):
         if not custom_models_enabled:
             if endpoint is not None or api_key is not None:
                 raise ValueError("specifying custom models endpoint is disabled")
+        # fallback if provider is none
+        resolved_provider = provider or KindModelProvider.LITELLM
 
-        if provider == KindModelProvider.MISTRALAI:
+        if resolved_provider == KindModelProvider.MISTRALAI:
             api_key = (provider_keys or {}).get("mistral_api_key")
 
-        if provider == KindModelProvider.FIREWORKS:
+        if resolved_provider == KindModelProvider.FIREWORKS:
             api_key = (provider_keys or {}).get("mistral_api_key")
 
             if not api_key:
                 raise ValueError("Fireworks API key is missing from configuration.")
 
-            endpoint, identifier = _get_fireworks_config(provider_endpoints, name)
+            endpoint, identifier = _get_fireworks_config(provider_endpoints or {}, name)
             identifier = f"text-completion-openai/{identifier}"
 
         try:
-            if provider == KindModelProvider.VERTEX_AI:
+            if resolved_provider == KindModelProvider.VERTEX_AI:
                 kind_model = KindVertexTextModel(name)
             else:
                 kind_model = KindLiteLlmModel(name)
@@ -548,8 +554,8 @@ class LiteLlmTextGenModel(TextGenModelBase):
             raise ValueError(f"no model found by the name '{name}'")
 
         metadata = ModelMetadata(
-            name=kind_model.text_model(provider),
-            engine=provider.value,
+            name=kind_model.text_model(resolved_provider),
+            engine=resolved_provider.value,
             endpoint=endpoint,
             api_key=api_key,
             identifier=identifier,
@@ -557,7 +563,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
 
         return cls(
             model_name=kind_model,
-            provider=provider,
+            provider=resolved_provider,
             metadata=metadata,
             disable_streaming=disable_streaming,
             async_fireworks_client=async_fireworks_client,
@@ -609,9 +615,10 @@ def _init_litellm_model_metadata(
         return ModelMetadata(
             **(metadata._asdict() | {"api_key": metadata.api_key or STUBBED_API_KEY})
         )
-
+    # fallback if provider is none
+    resolved_provider = provider or KindModelProvider.LITELLM
     return ModelMetadata(
         name=model_name.chat_model(provider),
         api_key=STUBBED_API_KEY,
-        engine=provider.value(),
+        engine=resolved_provider.value(),
     )
