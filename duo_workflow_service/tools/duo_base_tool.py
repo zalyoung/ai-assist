@@ -10,6 +10,7 @@ from duo_workflow_service.gitlab.http_client import GitlabHttpClient, GitLabHttp
 from duo_workflow_service.gitlab.url_parser import GitLabUrlParseError, GitLabUrlParser
 from duo_workflow_service.tools.tool_output_manager import (
     TruncationConfig,
+    truncate_string,
     truncate_tool_response,
 )
 
@@ -95,7 +96,16 @@ class DuoBaseTool(BaseTool):
 
         This method should NOT be overridden by subclasses.
         """
-        tool_result = await self._execute(*args, **kwargs)
+        try:
+            tool_result = await self._execute(*args, **kwargs)
+        except ToolException as e:
+            truncated_exception = truncate_string(
+                text=str(e),
+                tool_name=self.name,
+                truncation_config=self.truncation_config,
+            )
+            raise ToolException(truncated_exception)
+
         tool_response = truncate_tool_response(
             tool_response=tool_result,
             tool_name=self.name,

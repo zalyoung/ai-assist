@@ -66,7 +66,7 @@ async def _execute_action_and_get_action_response(
                 action_class=action_class,
             )
             raise ToolException(
-                f"Action error: {event.actionResponse.plainTextResponse.error}"
+                f"Action error: {event.actionResponse.plainTextResponse.error} {event.actionResponse.plainTextResponse.response}"
             )
 
         if not event.actionResponse.response:
