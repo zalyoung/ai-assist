@@ -196,6 +196,7 @@ class LiteLlmChatModel(ChatModelBase):
         temperature: float = 0.2,
         max_output_tokens: int = 2048,
         top_p: float = 0.95,
+        top_k: Optional[int] = None,
         code_context: Optional[Sequence[str]] = None,  # pylint: disable=unused-argument
     ) -> Union[TextGenModelOutput, AsyncIterator[TextGenModelChunk]]:
         should_stream = not self.disable_streaming and stream
@@ -210,6 +211,7 @@ class LiteLlmChatModel(ChatModelBase):
             "stream": should_stream,
             "temperature": temperature,
             "top_p": top_p,
+            "top_k": top_k,
             "max_tokens": max_output_tokens,
             "timeout": 30.0,
             "stop": self.stop_tokens,
@@ -353,6 +355,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
         temperature: float = 0.95,
         max_output_tokens: int = 16,
         top_p: float = 0.95,
+        top_k: Optional[int] = None,
         code_context: Optional[Sequence[str]] = None,  # pylint: disable=unused-argument
         snowplow_event_context: Optional[SnowplowEventContext] = None,
     ) -> Union[TextGenModelOutput, AsyncIterator[TextGenModelChunk]]:
@@ -419,6 +422,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
         temperature: float,
         max_output_tokens: int,
         top_p: float,
+        top_k: Optional[int] = None,
         suffix: Optional[str] = "",
         snowplow_event_context: Optional[SnowplowEventContext] = None,
     ) -> Union[ModelResponse, CustomStreamWrapper]:
@@ -433,6 +437,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
             "max_tokens": max_output_tokens,
             "temperature": temperature,
             "top_p": top_p,
+            "top_k": top_k,
             "stream": stream,
             "timeout": self.specifications.get("timeout", 30.0),
             "stop": self._get_stop_tokens(suffix),
