@@ -349,7 +349,10 @@ class LiteLlmTextGenModel(TextGenModelBase):
 
     @property
     def specifications(self):
-        return MODEL_SPECIFICATIONS.get(self.provider, {}).get(self.model_name, {})
+        provider_spec = MODEL_SPECIFICATIONS.get(self.provider, {})
+        # assert type
+        assert isinstance(provider_spec, dict)
+        return provider_spec.get(self.model_name, {})
 
     async def generate(
         self,
@@ -382,6 +385,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
                 raise LiteLlmInternalServerError.from_exception(ex)
 
             if should_stream:
+                assert isinstance(suggestion, CustomStreamWrapper)
                 return self._handle_stream(
                     suggestion,
                     watcher.finish,
