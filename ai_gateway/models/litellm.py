@@ -624,5 +624,5 @@ def _init_litellm_model_metadata(
     return ModelMetadata(
         name=model_name.chat_model(provider),
         api_key=STUBBED_API_KEY,
-        engine=resolved_provider.value(),
+        engine=resolved_provider.value,
     )
