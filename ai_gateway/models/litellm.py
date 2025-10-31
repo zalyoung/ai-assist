@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import AsyncIterator, Callable, Optional, Sequence, Union
+from typing import Any, AsyncIterator, Callable, Optional, Sequence, Union
 
 from litellm import CustomStreamWrapper, ModelResponse, acompletion
 from litellm.exceptions import APIConnectionError, InternalServerError
@@ -206,7 +206,7 @@ class LiteLlmChatModel(ChatModelBase):
 
         litellm_messages = [message.model_dump(mode="json") for message in messages]
 
-        completion_args = {
+        completion_args: dict[str, Any] = {
             "messages": litellm_messages,
             "stream": should_stream,
             "temperature": temperature,
