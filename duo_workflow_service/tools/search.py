@@ -354,18 +354,20 @@ class RefSearchInput(BaseSearchInput):
 
 class BlobSearch(GitLabSearchBase):
     name: str = "gitlab_blob_search"
-
     description: str = dedent(
         """
         Search file content in remote GitLab projects.
 
         Syntax for `search` parameter: keyword [filename:pattern] [path:dir/] [extension:type]
         - keyword: required, case-insensitive
-        - filters: optional, space-separated, support `-` prefix to exclude
+        - filters: optional, space-separated, support `-` prefix excludes, exact literal matching only
 
-        Examples:
+        Valid examples:
         - rails filename:gemfile.lock
         - request filename:server -extension:rb path:src/core
+
+        Invalid examples (DO NOT USE):
+        - await run filename:*server* (WRONG - contains wildcards)
         """
     )
     args_schema: Type[BaseModel] = RefSearchInput
