@@ -11,6 +11,7 @@ from .filesystem import *
 from .findings import *
 from .git import *
 from .handover import *
+from .run_glql_query import *
 from .issue import *
 from .job import *
 from .mcp_tools import *
