@@ -1,8 +1,10 @@
 import asyncio
 import json
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
+from gitlab_cloud_connector import CloudConnectorUser
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from duo_workflow_service.components.tools_registry import (
@@ -10,27 +12,21 @@ from duo_workflow_service.components.tools_registry import (
     ToolsRegistry,
 )
 from duo_workflow_service.entities import (
-    MAX_CONTEXT_TOKENS,
+    MAX_SINGLE_MESSAGE_TOKENS,
     Plan,
     WorkflowState,
     WorkflowStatusEnum,
 )
+from duo_workflow_service.gitlab.gitlab_api import Project
+from duo_workflow_service.gitlab.http_client import GitlabHttpClient
 from duo_workflow_service.workflows.convert_to_gitlab_ci import Workflow
-from duo_workflow_service.workflows.convert_to_gitlab_ci.prompts import (
-    CI_PIPELINES_MANAGER_FILE_USER_MESSAGE,
-    CI_PIPELINES_MANAGER_SYSTEM_MESSAGE,
-    CI_PIPELINES_MANAGER_USER_GUIDELINES,
-)
-from duo_workflow_service.workflows.convert_to_gitlab_ci.workflow import (
-    Routes,
-    _load_file_contents,
-    _router,
-)
+from duo_workflow_service.workflows.convert_to_gitlab_ci.workflow import Routes, _router
+from duo_workflow_service.workflows.type_definitions import AdditionalContext
 from lib.internal_events.event_enum import CategoryEnum
 
 
-@pytest.fixture
-def tools_registry_with_all_privileges(tool_metadata):
+@pytest.fixture(name="tools_registry_with_all_privileges")
+def tools_registry_with_all_privileges_fixture(tool_metadata):
     return ToolsRegistry(
         enabled_tools=list(_AGENT_PRIVILEGES.keys()),
         preapproved_tools=list(_AGENT_PRIVILEGES.keys()),
@@ -38,23 +34,61 @@ def tools_registry_with_all_privileges(tool_metadata):
     )
 
 
-@pytest.fixture
-def mock_checkpointer():
+@pytest.fixture(name="mock_checkpointer")
+def mock_checkpointer_fixture():
     """Create a mock checkpointer."""
     return Mock()
 
 
-@pytest.fixture
-def workflow():
-    return Workflow(
-        workflow_id="test_id",
-        workflow_metadata={},
-        workflow_type=CategoryEnum.WORKFLOW_CONVERT_TO_GITLAB_CI,
-    )
+@pytest.fixture(name="mock_build_agent")
+def mock_build_agent():
+    with patch(
+        "duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.build_agent"
+    ) as mock:
+        yield mock
 
 
-@pytest.fixture
-def mock_agent_response():
+@pytest.fixture(name="workflow_type")
+def workflow_type_fixture() -> CategoryEnum:
+    return CategoryEnum.WORKFLOW_CONVERT_TO_GITLAB_CI
+
+
+@pytest.fixture(name="workflow")
+def workflow_fixture(
+    mock_duo_workflow_service_container: Mock,
+    workflow_type: CategoryEnum,
+    user: CloudConnectorUser,
+    gl_http_client: GitlabHttpClient,
+    project: Project,
+):
+    with patch(
+        "duo_workflow_service.workflows.abstract_workflow.get_http_client",
+        return_value=gl_http_client,
+    ):
+        workflow = Workflow(
+            workflow_id="test_id",
+            workflow_metadata={},
+            workflow_type=workflow_type,
+            user=user,
+        )
+        workflow._project = project
+        return workflow
+
+
+@pytest.fixture(name="workflow_with_source_branch")
+def workflow_with_source_branch_fixture(workflow):
+    """Create a workflow instance with source branch in additional context."""
+    workflow._additional_context = [
+        AdditionalContext(
+            category="agent_user_environment",
+            content='{"source_branch": "feature-branch"}',
+        )
+    ]
+    return workflow
+
+
+@pytest.fixture(name="mock_agent_response")
+def mock_agent_response_fixture():
     return {
         "plan": Plan(steps=[]),
         "status": WorkflowStatusEnum.EXECUTION,
@@ -80,10 +114,147 @@ def mock_agent_response():
     }
 
 
+@pytest.fixture(name="mock_agent")
+def mock_agent_fixture(mock_agent_response: dict[str, Any]):
+    with patch("duo_workflow_service.agents.agent.Agent") as mock:
+        mock.return_value.run.return_value = mock_agent_response
+        yield mock
+
+
+@pytest.fixture(name="mock_run_tool_node_class")
+def mock_run_tool_node_class_fixture():
+    with patch(
+        "duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.RunToolNode"
+    ) as mock:
+        yield mock.__getitem__.return_value
+
+
+@pytest.fixture(name="mock_log_exception")
+def mock_log_exception_fixture():
+    with patch(
+        "duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.log_exception"
+    ) as mock:
+        yield mock
+
+
+@pytest.fixture(name="anthropic_env")
+def setup_anthropic_env(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+
+
+def test_get_source_branch_with_context(workflow_with_source_branch):
+    """Test get_source_branch returns correct branch when context is present."""
+    assert workflow_with_source_branch.get_source_branch() == "feature-branch"
+
+
+def test_get_source_branch_without_context(workflow):
+    """Test get_source_branch returns None when no additional context."""
+
+    assert workflow.get_source_branch() is None
+
+
+def test_get_source_branch_with_different_category(workflow):
+    """Test get_source_branch returns None when context has different category."""
+    workflow._additional_context = [
+        AdditionalContext(
+            category="other_category", content='{"source_branch": "main"}'
+        )
+    ]
+
+    assert workflow.get_source_branch() is None
+
+
 @pytest.mark.asyncio
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.create_chat_model")
+async def test_git_push_with_source_branch(
+    mock_run_tool_node_class,
+    mock_agent,
+    mock_tools_registry,
+    mock_checkpointer,
+    workflow_with_source_branch,
+):
+    """Test git push command with merge request target when source branch exists."""
+    push_command = _get_push_command(
+        mock_run_tool_node_class,
+        mock_tools_registry,
+        mock_checkpointer,
+        workflow_with_source_branch,
+    )
+
+    expected_args = (
+        "-o merge_request.create "
+        "-o merge_request.title='Duo Agent: Convert to GitLab CI' "
+        "-o merge_request.description='Created by Duo Agent, session: test_id' "
+        "-o merge_request.target=feature-branch"
+    )
+    assert push_command["command"] == "push"
+    assert push_command["args"].strip() == expected_args
+
+
+@pytest.mark.asyncio
+async def test_git_push_without_source_branch(
+    mock_run_tool_node_class,
+    mock_agent,
+    mock_tools_registry,
+    mock_checkpointer,
+    workflow,
+):
+    """Test git push command without merge request target when no source branch."""
+    push_command = _get_push_command(
+        mock_run_tool_node_class,
+        mock_tools_registry,
+        mock_checkpointer,
+        workflow,
+    )
+
+    expected_args = (
+        "-o merge_request.create "
+        "-o merge_request.title='Duo Agent: Convert to GitLab CI' "
+        "-o merge_request.description='Created by Duo Agent, session: test_id'"
+    )
+    assert push_command["command"] == "push"
+    assert push_command["args"].strip() == expected_args
+
+
+def _get_push_command(
+    mock_run_tool_node_class,
+    mock_tools_registry,
+    mock_checkpointer,
+    workflow,
+):
+    """Helper function to extract push command from workflow compilation."""
+    mock_node = Mock(run=Mock(return_value={}))
+    mock_run_tool_node_class.return_value = mock_node
+
+    workflow._compile(
+        goal="/test/path",
+        tools_registry=mock_tools_registry,
+        checkpointer=mock_checkpointer,
+    )
+
+    git_call = next(
+        (
+            call
+            for call in mock_run_tool_node_class.call_args_list
+            if "_git_output" in str(call.kwargs.get("output_parser", ""))
+        ),
+        None,
+    )
+
+    if git_call is None:
+        raise ValueError("No git call found in mock calls")
+
+    git_commands = git_call.kwargs["input_parser"](None)
+
+    push_cmd = next((cmd for cmd in git_commands if cmd["command"] == "push"), None)
+    if push_cmd is None:
+        raise ValueError("No push command found in git commands")
+
+    return push_cmd
+
+
+@pytest.mark.asyncio
 async def test_translation_tools(
-    tools_registry_with_all_privileges, mock_checkpointer, workflow
+    anthropic_env, tools_registry_with_all_privileges, mock_checkpointer, workflow
 ):
     """Test that all tools used by the gitlab ci translator agent are available in the tools registry."""
 
@@ -115,25 +286,20 @@ async def test_translation_tools(
     "duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.ApproximateTokenCounter"
 )
 @pytest.mark.asyncio
-async def test_file_content_too_large(mock_token_counter, workflow_state):
-    workflow_state["conversation_history"] = {"ci_pipelines_manager_agent": []}
-    mock_token_counter.return_value.count_tokens.return_value = MAX_CONTEXT_TOKENS + 1
-
-    result = _load_file_contents(["large file content"], workflow_state)
-
-    human_prompt = CI_PIPELINES_MANAGER_FILE_USER_MESSAGE.format(
-        file_content="large file content"
+async def test_file_content_too_large(mock_token_counter, workflow_state, workflow):
+    mock_token_counter.return_value.count_string_content.return_value = (
+        MAX_SINGLE_MESSAGE_TOKENS + 1
     )
+
+    result = workflow._load_file_contents(["large file content"], workflow_state)
+
     mock_token_counter.assert_called_once_with("ci_pipelines_manager_agent")
-    mock_token_counter.return_value.count_tokens.assert_called_once_with(
-        [
-            SystemMessage(content=CI_PIPELINES_MANAGER_SYSTEM_MESSAGE),
-            HumanMessage(content=CI_PIPELINES_MANAGER_USER_GUIDELINES),
-            HumanMessage(content=human_prompt),
-        ]
+    mock_token_counter.return_value.count_string_content.assert_called_once_with(
+        "large file content"
     )
     assert "File too large" in result["ui_chat_log"][0]["content"]
-    assert result["conversation_history"].get("ci_pipelines_manager_agent") == []
+    assert "conversation_history" not in result
+    assert "additional_context" not in result
 
 
 @pytest.mark.asyncio
@@ -146,10 +312,12 @@ async def test_workflow_initialization(workflow):
 
 
 @pytest.mark.asyncio
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.create_chat_model")
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.Agent")
 async def test_workflow_compilation(
-    mock_agent, mock_new_chat_client, mock_tools_registry, mock_checkpointer, workflow
+    mock_build_agent,
+    mock_tools_registry,
+    mock_checkpointer,
+    workflow_type,
+    workflow,
 ):
     """Test workflow compilation process."""
     # Compile the workflow graph
@@ -160,15 +328,16 @@ async def test_workflow_compilation(
     )
 
     assert compiled_graph is not None
-    mock_agent.assert_called_with(
-        goal="N/A",
-        system_prompt="N/A",
-        name="ci_pipelines_manager_agent",
-        toolset=mock_tools_registry.toolset.return_value,
-        model=mock_new_chat_client.return_value,
-        workflow_id="test_id",
+    mock_build_agent.assert_called_with(
+        "ci_pipelines_manager_agent",
+        workflow._prompt_registry,
+        workflow._user,
+        "workflow/convert_to_gitlab_ci",
+        "^1.0.0",
+        tools=mock_tools_registry.toolset.return_value.bindable,
+        workflow_id=workflow._workflow_id,
+        workflow_type=workflow_type,
         http_client=workflow._http_client,
-        workflow_type=CategoryEnum.WORKFLOW_CONVERT_TO_GITLAB_CI.value,
     )
     mock_tools_registry.get.assert_called()  # Should call get() for tools
     mock_tools_registry.toolset.assert_called()
@@ -176,21 +345,16 @@ async def test_workflow_compilation(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures(
-    "mock_tools_registry_cls", "mock_fetch_workflow_and_project_data"
+    "mock_tools_registry_cls", "mock_fetch_workflow_and_container_data"
 )
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.Agent")
 @patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.HandoverAgent")
 @patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.ToolsExecutor")
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.RunToolNode")
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.create_chat_model")
 async def test_workflow_run(
-    mock_chat_client,
-    mock_run_tool_node_generic_class,
     mock_tools_executor,
     mock_handover_agent,
+    mock_run_tool_node_class,
     mock_agent,
     mock_checkpoint_notifier,
-    mock_agent_response,
     workflow_state,
     mock_git_lab_workflow_instance,
     workflow,
@@ -203,7 +367,6 @@ async def test_workflow_run(
         "conversation_history": {},
     }
 
-    mock_run_tool_node_class = mock_run_tool_node_generic_class.__getitem__.return_value
     mock_run_tool_node_class.return_value.run.side_effect = [
         {
             "file_contents": ["test string"],
@@ -222,8 +385,6 @@ async def test_workflow_run(
         "status": WorkflowStatusEnum.COMPLETED,
         "conversation_history": {},
     }
-
-    mock_agent.return_value.run.return_value = mock_agent_response
 
     await workflow.run("test-file-path")
 
@@ -249,16 +410,11 @@ async def test_workflow_run(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures(
-    "mock_tools_registry_cls", "mock_fetch_workflow_and_project_data"
+    "mock_tools_registry_cls", "mock_fetch_workflow_and_container_data"
 )
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.Agent")
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.RunToolNode")
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.create_chat_model")
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.log_exception")
 async def test_workflow_run_with_file_not_found(
     mock_log_exception,
-    mock_chat_client,
-    mock_run_tool_node_generic_class,
+    mock_run_tool_node_class,
     mock_agent,
     mock_checkpoint_notifier,
     mock_git_lab_workflow_instance,
@@ -266,7 +422,6 @@ async def test_workflow_run_with_file_not_found(
 ):
     mock_checkpoint_notifier_instance = mock_checkpoint_notifier.return_value
 
-    mock_run_tool_node_class = mock_run_tool_node_generic_class.__getitem__.return_value
     mock_run_tool_node_class.return_value.run = MagicMock(
         side_effect=RuntimeError(
             "Failed to load file contents, ensure that file is present"
@@ -290,11 +445,10 @@ async def test_workflow_run_with_file_not_found(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures(
     "mock_tools_registry_cls",
-    "mock_fetch_workflow_and_project_data",
+    "mock_fetch_workflow_and_container_data",
     "mock_git_lab_workflow_instance",
 )
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.create_chat_model")
-async def test_workflow_run_with_exception(mock_chat_client, workflow):
+async def test_workflow_run_with_exception(workflow):
 
     class AsyncIterator:
         def __init__(self):
@@ -436,7 +590,6 @@ def test_router_create_file_returns_to_agent():
     assert _router(state) == Routes.AGENT
 
 
-@patch("duo_workflow_service.workflows.convert_to_gitlab_ci.workflow.log_exception")
 def test_router_ci_linter_json_parsing_error(mock_log_exception):
     """Test router handles JSON parsing errors in ci_linter responses."""
     state = WorkflowState(

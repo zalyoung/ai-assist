@@ -636,6 +636,79 @@ class TestGitLabUrlParser:
             GitLabUrlParser.parse_job_url(url, gitlab_host)
 
     @pytest.mark.parametrize(
+        "url, gitlab_host, expected_project_path, expected_pipeline_id",
+        [
+            # Test standard pipeline URL
+            (
+                "https://gitlab.com/namespace/project/-/pipelines/123",
+                "gitlab.com",
+                quote("namespace/project", safe=""),
+                123,
+            ),
+            # Test pipeline URL with custom GitLab instance
+            (
+                "https://gitlab.example.com/namespace/project/-/pipelines/123",
+                "gitlab.example.com",
+                quote("namespace/project", safe=""),
+                123,
+            ),
+            # Test pipeline URL with encoded characters in path
+            (
+                "https://gitlab.com/namespace/project-with-dashes/-/pipelines/123",
+                "gitlab.com",
+                quote("namespace/project-with-dashes", safe=""),
+                123,
+            ),
+            # Test pipeline URL with subgroups
+            (
+                "https://gitlab.com/group/subgroup/project/-/pipelines/123",
+                "gitlab.com",
+                quote("group/subgroup/project", safe=""),
+                123,
+            ),
+        ],
+    )
+    def test_parse_pipeline_url(
+        self, url, gitlab_host, expected_project_path, expected_pipeline_id
+    ):
+        project_path, pipeline_id = GitLabUrlParser.parse_pipeline_url(url, gitlab_host)
+        assert project_path == expected_project_path
+        assert pipeline_id == expected_pipeline_id
+
+    @pytest.mark.parametrize(
+        "url, gitlab_host, error_message",
+        [
+            # Test invalid URL (no pipeline ID)
+            (
+                "https://gitlab.com/namespace/project/-/pipelines",
+                "gitlab.com",
+                "Could not parse pipeline URL",
+            ),
+            # Test invalid URL (pipeline ID not a number)
+            (
+                "https://gitlab.com/namespace/project/-/pipelines/abc",
+                "gitlab.com",
+                "Could not parse pipeline URL",
+            ),
+            # Test invalid URL (not a pipeline URL)
+            (
+                "https://gitlab.com/namespace/project",
+                "gitlab.com",
+                "Could not parse pipeline URL",
+            ),
+            # Test URL with non-matching netloc
+            (
+                "https://gitlab.example.com/namespace/project/-/pipelines/123",
+                "gitlab.com",
+                "URL netloc 'gitlab.example.com' does not match gitlab_host 'gitlab.com'",
+            ),
+        ],
+    )
+    def test_parse_pipeline_url_error(self, url, gitlab_host, error_message):
+        with pytest.raises(GitLabUrlParseError, match=error_message):
+            GitLabUrlParser.parse_pipeline_url(url, gitlab_host)
+
+    @pytest.mark.parametrize(
         "url, gitlab_host, expected_project_path, expected_ref, expected_file_path",
         [
             (
@@ -945,6 +1018,86 @@ class TestGitLabUrlParser:
                 "org/my-project-with-dash",
                 55,
             ),
+            # Issues URL - project level
+            (
+                "https://gitlab.com/namespace/project/-/issues/42",
+                "gitlab.com",
+                "project",
+                "namespace/project",
+                42,
+            ),
+            # Issues URL - with subgroups
+            (
+                "https://gitlab.com/parent/subgroup/project/-/issues/99",
+                "gitlab.com",
+                "project",
+                "parent/subgroup/project",
+                99,
+            ),
+            # Issues URL - project with dashes
+            (
+                "https://gitlab.com/org/my-project-with-dash/-/issues/123",
+                "gitlab.com",
+                "project",
+                "org/my-project-with-dash",
+                123,
+            ),
+            # Epics URL - group level
+            (
+                "https://gitlab.com/groups/namespace/group/-/epics/42",
+                "gitlab.com",
+                "group",
+                "namespace/group",
+                42,
+            ),
+            # Epics URL - without explicit groups prefix
+            (
+                "https://gitlab.com/groups/namespace/group/-/epics/99",
+                "gitlab.com",
+                "group",
+                "namespace/group",
+                99,
+            ),
+            # Epics URL - with subgroups
+            (
+                "https://gitlab.com/groups/parent/subgroup/-/epics/123",
+                "gitlab.com",
+                "group",
+                "parent/subgroup",
+                123,
+            ),
+            # Epics URL - multiple nested subgroups
+            (
+                "https://gitlab.com/groups/parent/subgroup1/subgroup2/-/epics/7",
+                "gitlab.com",
+                "group",
+                "parent/subgroup1/subgroup2",
+                7,
+            ),
+            # Custom GitLab instance - work_items
+            (
+                "https://gitlab.example.com/namespace/project/-/work_items/42",
+                "gitlab.example.com",
+                "project",
+                "namespace/project",
+                42,
+            ),
+            # Custom GitLab instance - issues
+            (
+                "https://gitlab.example.com/namespace/project/-/issues/99",
+                "gitlab.example.com",
+                "project",
+                "namespace/project",
+                99,
+            ),
+            # Custom GitLab instance - epics
+            (
+                "https://gitlab.example.com/groups/namespace/group/-/epics/123",
+                "gitlab.example.com",
+                "group",
+                "namespace/group",
+                123,
+            ),
         ],
         ids=[
             "group_work_item",
@@ -952,6 +1105,16 @@ class TestGitLabUrlParser:
             "subgroup_work_item",
             "nested_project_work_item",
             "project_with_dashes_work_item",
+            "project_issue",
+            "project_issue_with_subgroups",
+            "project_issue_with_dashes",
+            "group_epic",
+            "group_epic_without_groups_prefix",
+            "group_epic_with_subgroups",
+            "group_epic_nested_subgroups",
+            "custom_instance_work_item",
+            "custom_instance_issue",
+            "custom_instance_epic",
         ],
     )
     def test_parse_work_item_url_success(
@@ -1008,3 +1171,28 @@ class TestGitLabUrlParser:
     def test_parse_work_item_url_errors(self, url, gitlab_host, error_message):
         with pytest.raises(GitLabUrlParseError, match=error_message):
             GitLabUrlParser.parse_work_item_url(url, gitlab_host)
+
+    @pytest.mark.parametrize(
+        "url, expected_parent_type",
+        [
+            # Explicit group path
+            ("https://gitlab.com/groups/mygroup", "group"),
+            ("https://gitlab.com/groups/mygroup/-/work_items/1", "group"),
+            # Explicit project path
+            ("https://gitlab.com/projects/mygroup/myproject", "project"),
+            ("https://gitlab.com/projects/mygroup/myproject/-/work_items/1", "project"),
+            # Ambiguous: one segment, should default to group
+            ("https://gitlab.com/mygroup", "group"),
+            # Ambiguous: two or more segments, should default to project
+            ("https://gitlab.com/mygroup/myproject", "project"),
+            ("https://gitlab.com/parent/subgroup/myproject", "project"),
+            # Paths with trailing slashes
+            ("https://gitlab.com/groups/mygroup/", "group"),
+            ("https://gitlab.com/mygroup/myproject/", "project"),
+            # Mixed casing
+            ("https://gitlab.com/GROUPS/MyGroup", "group"),
+            ("https://gitlab.com/PROJECTS/MyGroup/MyProject", "project"),
+        ],
+    )
+    def test_detect_parent_type(self, url, expected_parent_type):
+        assert GitLabUrlParser.detect_parent_type(url) == expected_parent_type

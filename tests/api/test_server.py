@@ -62,32 +62,27 @@ def unused_port():
     return port
 
 
-@pytest.fixture
-def vertex_project():
-    return "vertex-project"
-
-
-@pytest.fixture
-def config(vertex_project: str):
+@pytest.fixture(name="config")
+def config_fixture(vertex_project: str):
     return Config(
         google_cloud_platform=ConfigGoogleCloudPlatform(project=vertex_project)
     )
 
 
-@pytest.fixture
-def app():
+@pytest.fixture(name="app")
+def app_fixture():
     return FastAPI()
 
 
-@pytest.fixture(scope="session")
-def auth_enabled():
+@pytest.fixture(name="auth_enabled", scope="session")
+def auth_enabled_fixture():
     # pylint: disable=direct-environment-variable-reference
     return os.environ.get("AIGW_AUTH__BYPASS_EXTERNAL", "False") == "False"
     # pylint: enable=direct-environment-variable-reference
 
 
-@pytest.fixture(scope="session")
-def fastapi_server_app(auth_enabled) -> FastAPI:
+@pytest.fixture(name="fastapi_server_app", scope="session")
+def fastapi_server_app_fixture(auth_enabled) -> FastAPI:
     config = Config(_env_file=None, auth=ConfigAuth(bypass_external=not auth_enabled))
     fast_api_container = ContainerApplication()
     fast_api_container.wire(
@@ -162,6 +157,7 @@ def test_setup_router():
 
     assert any(route.path == "/v1/chat/{chat_invokable}" for route in app.routes)
     assert any(route.path == "/v2/code/completions" for route in app.routes)
+    assert any(route.path == "/v1/models/definitions" for route in app.routes)
     assert any(route.path == "/v3/code/completions" for route in app.routes)
     assert any(route.path == "/v4/code/suggestions" for route in app.routes)
     assert any(route.path == "/monitoring/healthz" for route in app.routes)
@@ -230,6 +226,9 @@ def test_middleware_authentication(fastapi_server_app: FastAPI, auth_enabled: bo
     response = client.get("/monitoring/healthz")
     assert response.status_code == 200
 
+    response = client.get("/v1/models/definitions")
+    assert response.status_code == 200
+
 
 def test_middleware_log_request(fastapi_server_app: FastAPI):
     client = TestClient(fastapi_server_app)
@@ -250,8 +249,8 @@ def test_middleware_internal_event(test_path, expected):
         auth=ConfigAuth(bypass_external=True),
         internal_event=ConfigInternalEvent(enabled=True),
     )
-    server = create_fast_api_server(config)
-    client = TestClient(server)
+    app = create_fast_api_server(config)
+    client = TestClient(app)
 
     with patch(
         "ai_gateway.api.middleware.internal_event.current_event_context"
@@ -267,28 +266,93 @@ def test_middleware_internal_event(test_path, expected):
 @pytest.mark.parametrize(
     "test_path,expected", [("/v2/chat/agent", True), ("/monitoring/healthz", False)]
 )
-def test_middleware_distributed_trace(test_path, expected):
+def test_middleware_distributed_trace_in_development(test_path, expected):
+    """Test that distributed tracing works in development environment with langsmith-trace header."""
     config = Config(
         _env_file=None,
         auth=ConfigAuth(bypass_external=True),
         environment="development",
     )
-    server = create_fast_api_server(config)
-    client = TestClient(server)
+    # pylint: disable=direct-environment-variable-reference
+    with patch.dict(os.environ, {"LANGCHAIN_TRACING_V2": "true"}):
+        app = create_fast_api_server(config)
+        client = TestClient(app)
+        with patch(
+            "ai_gateway.api.middleware.distributed_trace.tracing_context"
+        ) as mock_tracing_context:
+            client.post(
+                test_path,
+                headers={
+                    "langsmith-trace": "20240808T090953171943Z18dfa1db-1dfc-4a48-aaf8-a139960955ce"
+                },
+            )
+            # pylint: enable=direct-environment-variable-reference
+            if expected:
+                # Should be called with enabled=True in development
+                mock_tracing_context.assert_called_once()
+                call_args = mock_tracing_context.call_args
+                assert call_args.kwargs["enabled"] is True
+            else:
+                mock_tracing_context.assert_not_called()
 
-    with patch(
-        "ai_gateway.api.middleware.base.tracing_context"
-    ) as mock_tracing_context:
-        client.post(
-            test_path,
-            headers={
-                "langsmith-trace": "20240808T090953171943Z18dfa1db-1dfc-4a48-aaf8-a139960955ce"
-            },
-        )
-        if expected:
-            mock_tracing_context.assert_called_once()
-        else:
-            mock_tracing_context.assert_not_called()
+
+@pytest.mark.usefixtures("fastapi_server_app")
+@pytest.mark.parametrize("test_path", ["/v2/chat/agent", "/monitoring/healthz"])
+def test_middleware_distributed_trace_disabled_in_non_development(test_path):
+    """Test that distributed tracing is disabled in non-development environments."""
+    config = Config(
+        _env_file=None,
+        auth=ConfigAuth(bypass_external=True),
+        environment="production",
+    )
+    # pylint: disable=direct-environment-variable-reference
+    with patch.dict(os.environ, {"LANGCHAIN_TRACING_V2": "true"}):
+        app = create_fast_api_server(config)
+        client = TestClient(app)
+        with patch(
+            "ai_gateway.api.middleware.distributed_trace.tracing_context"
+        ) as mock_tracing_context:
+            client.post(
+                test_path,
+                headers={
+                    "langsmith-trace": "20240808T090953171943Z18dfa1db-1dfc-4a48-aaf8-a139960955ce"
+                },
+            )
+            # pylint: enable=direct-environment-variable-reference
+            if test_path == "/v2/chat/agent":
+                # tracing_context should be called but with enabled=False in non-development environments
+                mock_tracing_context.assert_called_once()
+                call_args = mock_tracing_context.call_args
+                assert call_args.kwargs["enabled"] is False
+            else:
+                # Health endpoint should skip tracing entirely
+                mock_tracing_context.assert_not_called()
+
+
+@pytest.mark.usefixtures("fastapi_server_app")
+@pytest.mark.parametrize("test_path", ["/v2/chat/agent", "/monitoring/healthz"])
+def test_middleware_distributed_trace_disabled_without_header(test_path):
+    """Test that distributed tracing is disabled without langsmith-trace header."""
+    config = Config(
+        _env_file=None,
+        auth=ConfigAuth(bypass_external=True),
+        environment="development",
+    )
+    # pylint: disable=direct-environment-variable-reference
+    with patch.dict(os.environ, {"LANGCHAIN_TRACING_V2": "true"}):
+        app = create_fast_api_server(config)
+        client = TestClient(app)
+        with patch(
+            "ai_gateway.api.middleware.distributed_trace.tracing_context"
+        ) as mock_tracing_context:
+            client.post(test_path)  # No langsmith-trace header
+            # pylint: enable=direct-environment-variable-reference
+            if test_path == "/v2/chat/agent":
+                # tracing_context should be called but with enabled=True and parent=None in development
+                mock_tracing_context.assert_called_once_with(parent=None, enabled=True)
+            else:
+                # Health endpoint should skip tracing entirely
+                mock_tracing_context.assert_not_called()
 
 
 @pytest.mark.usefixtures("fastapi_server_app")
@@ -297,8 +361,8 @@ def test_middleware_feature_flag():
         _env_file=None,
         auth=ConfigAuth(bypass_external=True),
     )
-    server = create_fast_api_server(config)
-    client = TestClient(server)
+    app = create_fast_api_server(config)
+    client = TestClient(app)
 
     with patch(
         "ai_gateway.api.middleware.feature_flag.current_feature_flag_context"

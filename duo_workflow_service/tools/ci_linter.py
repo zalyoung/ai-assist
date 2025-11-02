@@ -31,7 +31,7 @@ class CiLinter(DuoBaseTool):
 
     args_schema: Type[BaseModel] = CiLinterInput
 
-    async def _arun(self, content: str, **kwargs: Any) -> str:
+    async def _execute(self, content: str, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         ref = kwargs.pop("ref", "")
         project_id = kwargs.pop("project_id", None)
@@ -50,11 +50,18 @@ class CiLinter(DuoBaseTool):
                 path=f"/api/v4/projects/{project_id}/ci/lint",
                 body=json.dumps(body),
             )
+
+            response = self._process_http_response(
+                identifier=f"/api/v4/projects/{project_id}/ci/lint", response=response
+            )
+
             return json.dumps(response)
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: CiLinterInput) -> str:
+    def format_display_message(
+        self, args: CiLinterInput, _tool_response: Any = None
+    ) -> str:
         message = f"Validate CI/CD YAML configuration in context of project: {args.project_id}"
         if args.ref:
             message += f" (ref: {args.ref})"

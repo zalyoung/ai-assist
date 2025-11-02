@@ -1,6 +1,7 @@
 import os
 from typing import Annotated, Optional, Set, TypedDict
 
+import litellm
 from dotenv import find_dotenv
 from pydantic import BaseModel, Field, RootModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -74,6 +75,15 @@ class ConfigInternalEvent(BaseModel):
     thread_count: Optional[int] = 1
 
 
+class ConfigBillingEvent(BaseModel):
+    enabled: bool = False
+    app_id: str = "gitlab_ai_gateway-billing"
+    namespace: str = "gl"
+    endpoint: Optional[str] = None
+    batch_size: Optional[int] = 1
+    thread_count: Optional[int] = 1
+
+
 # TODO: Migrate to InternalEvent
 # See https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/issues/698
 class ConfigSnowplow(ConfigInternalEvent):
@@ -118,8 +128,8 @@ def _build_endpoint() -> str:
 
 
 class ConfigModelEndpoints(BaseModel):
-    def update_fireworks_current_region_endpoint(self, location):
-        regional_endpoints = self.fireworks_regional_endpoints
+    def update_fireworks_current_region_endpoint(self, location: str):
+        regional_endpoints = self.fireworks_regional_endpoints or {}
 
         matching_regions = [
             region for region in regional_endpoints if location.startswith(region)
@@ -177,10 +187,6 @@ class ConfigModelLimits(RootModel):
         return self.root.get(engine, {}).get(name, None)
 
 
-class ConfigDefaultPrompts(RootModel):
-    root: dict[str, str] = {}
-
-
 class Config(BaseSettings):
     model_config = SettingsConfigDict(
         env_nested_delimiter="__",
@@ -198,6 +204,7 @@ class Config(BaseSettings):
     glgo_base_url: str = "http://auth.token.gitlab.com"
     cloud_connector_service_name: str = "gitlab-ai-gateway"
     mock_model_responses: bool = False
+    use_agentic_mock: bool = False
 
     logging: Annotated[ConfigLogging, Field(default_factory=ConfigLogging)] = (
         ConfigLogging()
@@ -221,6 +228,9 @@ class Config(BaseSettings):
     internal_event: Annotated[
         ConfigInternalEvent, Field(default_factory=ConfigInternalEvent)
     ] = ConfigInternalEvent()
+    billing_event: Annotated[
+        ConfigBillingEvent, Field(default_factory=ConfigBillingEvent)
+    ] = ConfigBillingEvent()
     google_cloud_platform: Annotated[
         ConfigGoogleCloudPlatform, Field(default_factory=ConfigGoogleCloudPlatform)
     ] = ConfigGoogleCloudPlatform()
@@ -245,9 +255,6 @@ class Config(BaseSettings):
     model_engine_limits: Annotated[
         ConfigModelLimits, Field(default_factory=ConfigModelLimits)
     ] = ConfigModelLimits()
-    default_prompts: Annotated[
-        ConfigDefaultPrompts, Field(default_factory=ConfigDefaultPrompts)
-    ] = ConfigDefaultPrompts()
     abuse_detection: Annotated[
         ConfigAbuseDetection, Field(default_factory=ConfigAbuseDetection)
     ] = ConfigAbuseDetection()
@@ -284,3 +291,7 @@ class Config(BaseSettings):
                     continue
 
                 setattr(child, field, parent_value)
+
+
+def setup_litellm(config: Config):
+    litellm.vertex_project = config.google_cloud_platform.project

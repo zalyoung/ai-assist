@@ -1,4 +1,3 @@
-import shlex
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Annotated, Any
@@ -9,13 +8,12 @@ from langgraph.constants import END
 from langgraph.graph import StateGraph
 
 from duo_workflow_service.agents import (
-    Agent,
     HandoverAgent,
     PlanTerminatorAgent,
     RunToolNode,
     ToolsExecutor,
 )
-from duo_workflow_service.agents.prompts import HANDOVER_TOOL_NAME
+from duo_workflow_service.agents.agent import build_agent
 from duo_workflow_service.components import ToolsApprovalComponent, ToolsRegistry
 from duo_workflow_service.components.executor import ExecutorComponent
 from duo_workflow_service.components.planner import PlannerComponent
@@ -28,15 +26,9 @@ from duo_workflow_service.entities import (
     WorkflowStatusEnum,
 )
 from duo_workflow_service.gitlab.url_parser import GitLabUrlParseError, GitLabUrlParser
-from duo_workflow_service.llm_factory import create_chat_model
+from duo_workflow_service.tools.handover import HandoverTool
 from duo_workflow_service.tracking import log_exception
-from duo_workflow_service.workflows.abstract_workflow import (
-    MAX_TOKENS_TO_SAMPLE,
-    AbstractWorkflow,
-)
-from duo_workflow_service.workflows.issue_to_merge_request.prompts import (
-    BUILD_CONTEXT_SYSTEM_MESSAGE,
-)
+from duo_workflow_service.workflows.abstract_workflow import AbstractWorkflow
 
 CONTEXT_BUILDER_TOOLS = [
     "list_issues",
@@ -68,6 +60,7 @@ CONTEXT_BUILDER_TOOLS = [
     "get_work_item",
     "list_work_items",
     "get_work_item_notes",
+    "create_merge_request",
 ]
 
 PLANNER_TOOLS = [
@@ -127,7 +120,7 @@ def _router(
 
     last_message = state["conversation_history"]["context_builder"][-1]
     if isinstance(last_message, AIMessage) and len(last_message.tool_calls) > 0:
-        if last_message.tool_calls[0]["name"] == HANDOVER_TOOL_NAME:
+        if last_message.tool_calls[0]["name"] == HandoverTool.tool_title:
             return Routes.HANDOVER
         return Routes.CALL_TOOL
 
@@ -168,7 +161,9 @@ class Workflow(AbstractWorkflow):
     async def _handle_workflow_failure(
         self, error: BaseException, compiled_graph: Any, graph_config: Any
     ):
-        log_exception(error, extra={"workflow_id": self._workflow_id})
+        log_exception(
+            error, extra={"workflow_id": self._workflow_id, "source": __name__}
+        )
 
     def _compile(
         self,
@@ -204,14 +199,16 @@ class Workflow(AbstractWorkflow):
         )
 
         planner_component = PlannerComponent(
+            user=self._user,
             workflow_id=self._workflow_id,
             workflow_type=self._workflow_type,
             planner_toolset=tools_registry.toolset(PLANNER_TOOLS),
             executor_toolset=tools_registry.toolset(EXECUTOR_TOOLS),
             tools_registry=tools_registry,
             model_config=self._model_config,
-            goal=goal,
-            project=self._project,
+            goal=f"Consider the following issue url: {goal}. Create an implementation plan to address the issue "
+            f"requirements.",
+            project=self._project,  # type: ignore[arg-type]
             http_client=self._http_client,
         )
 
@@ -249,8 +246,8 @@ class Workflow(AbstractWorkflow):
             executor_toolset=tools_registry.toolset(EXECUTOR_TOOLS),
             tools_registry=tools_registry,
             model_config=self._model_config,
-            goal=goal,
-            project=self._project,
+            goal=f"Consider the following issue url: {goal}. Implement changes to meet issue requirements.",
+            project=self._project,  # type: ignore[arg-type]
             http_client=self._http_client,
             user=self._user,
         )
@@ -264,8 +261,6 @@ class Workflow(AbstractWorkflow):
         graph.add_edge("set_status_to_execution", executor_entry_node)
 
         issue_iid = self._fetch_issue_iid(goal)
-        merge_request_title = f"Draft: Resolve #{issue_iid}"
-
         # deterministic git actions
         graph.add_node(
             "git_actions",
@@ -273,32 +268,25 @@ class Workflow(AbstractWorkflow):
                 tool=tools_registry.get("run_git_command"),  # type: ignore
                 input_parser=lambda _: [
                     {
-                        "repository_url": self._project["http_url_to_repo"],
+                        "repository_url": self._project["http_url_to_repo"],  # type: ignore[index]
                         "command": "add",
                         "args": "-A",
                     },
                     {
-                        "repository_url": self._project["http_url_to_repo"],
+                        "repository_url": self._project["http_url_to_repo"],  # type: ignore[index]
                         "command": "commit",
                         "args": f"-m 'Duo Workflow: Resolve issue #{issue_iid}'",
                     },
                     {
-                        "repository_url": self._project["http_url_to_repo"],
+                        "repository_url": self._project["http_url_to_repo"],  # type: ignore[index]
                         "command": "push",
-                        "args": f"-o merge_request.create -o merge_request.title={shlex.quote(merge_request_title)}",
                     },
                 ],
                 output_parser=_git_output,  # type: ignore
+                flow_type=self._workflow_type,
             ).run,
         )
-        graph.add_node(
-            "complete",
-            HandoverAgent(
-                new_status=WorkflowStatusEnum.COMPLETED, handover_from="executor"
-            ).run,
-        )
-        graph.add_edge("git_actions", "complete")
-        graph.add_edge("complete", END)
+        graph.add_edge("git_actions", END)
         return graph
 
     def _add_context_builder_nodes(
@@ -340,21 +328,23 @@ class Workflow(AbstractWorkflow):
         tools_registry: ToolsRegistry,
     ):
         context_builder_toolset = tools_registry.toolset(CONTEXT_BUILDER_TOOLS)
-        context_builder = Agent(
-            goal=goal,
-            model=create_chat_model(
-                max_tokens=MAX_TOKENS_TO_SAMPLE,
-                config=self._model_config,
-            ),  # type: ignore
-            name="context_builder",
-            system_prompt=BUILD_CONTEXT_SYSTEM_MESSAGE.format(
-                handover_tool_name=HANDOVER_TOOL_NAME,
-                issue_url=goal,
-            ),
-            toolset=context_builder_toolset,
+        context_builder = build_agent(
+            "context_builder",
+            self._prompt_registry,
+            self._user,
+            "workflow/issue_to_merge_request",
+            "^1.0.0",
+            tools=context_builder_toolset.bindable,  # type: ignore[arg-type]
             workflow_id=self._workflow_id,
-            http_client=self._http_client,
             workflow_type=self._workflow_type,
+            http_client=self._http_client,
+            prompt_template_inputs={
+                "issue_url": goal,
+                "current_branch": self._workflow_metadata["git_branch"],
+                "default_branch": self._project["default_branch"],  # type: ignore[index]
+                "workflow_id": self._workflow_id,
+                "session_url": self._session_url,
+            },
         )
 
         return {
@@ -389,7 +379,7 @@ class Workflow(AbstractWorkflow):
     def _fetch_issue_iid(self, issue_url: str):
         try:
             gitlab_host = GitLabUrlParser.extract_host_from_url(
-                self._project["web_url"]
+                self._project["web_url"]  # type: ignore[index]
             )
             _, issue_iid = GitLabUrlParser.parse_issue_url(issue_url, gitlab_host)
             return issue_iid

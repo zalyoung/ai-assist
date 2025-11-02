@@ -7,21 +7,18 @@ import structlog
 from langchain.tools import BaseTool
 
 from duo_workflow_service.entities import MessageTypeEnum, ToolStatus, UiChatLog
-from duo_workflow_service.entities.state import (
-    SearchAndReplaceWorkflowState,
-    ToolInfo,
-    WorkflowState,
-)
+from duo_workflow_service.entities.state import ToolInfo, WorkflowState
 from duo_workflow_service.monitoring import duo_workflow_metrics
 from duo_workflow_service.security.prompt_security import (
     PromptSecurity,
     SecurityException,
 )
+from duo_workflow_service.tracking.errors import log_exception
+from lib.internal_events.event_enum import CategoryEnum
 
 WorkflowStateT_contra = TypeVar(
     "WorkflowStateT_contra",
-    SearchAndReplaceWorkflowState,
-    WorkflowState,
+    bound=WorkflowState,
     contravariant=True,
 )
 
@@ -40,7 +37,7 @@ class OutputParserProtocol(Protocol[WorkflowStateT_contra]):
     ) -> dict[str, Any]: ...
 
 
-WorkflowStateT = TypeVar("WorkflowStateT", SearchAndReplaceWorkflowState, WorkflowState)
+WorkflowStateT = TypeVar("WorkflowStateT", bound=WorkflowState)
 
 
 class RunToolNode(Generic[WorkflowStateT]):
@@ -55,6 +52,7 @@ class RunToolNode(Generic[WorkflowStateT]):
         tool: BaseTool,
         input_parser: InputParserProtocol[WorkflowStateT],
         output_parser: OutputParserProtocol[WorkflowStateT],
+        flow_type: CategoryEnum,
     ):
         """Initialize the RunToolNode.
 
@@ -67,6 +65,7 @@ class RunToolNode(Generic[WorkflowStateT]):
         self._input_parser = input_parser
         self._output_parser = output_parser
         self._logger = structlog.stdlib.get_logger("workflow")
+        self._flow_type = flow_type
 
     async def run(self, state: WorkflowStateT) -> dict[str, Any]:
         """Execute the tool with given state.
@@ -81,17 +80,23 @@ class RunToolNode(Generic[WorkflowStateT]):
         logs = []
 
         for tool_params in self._input_parser(state):
-            with duo_workflow_metrics.time_tool_call(tool_name=self._tool.name):
+            with duo_workflow_metrics.time_tool_call(
+                tool_name=self._tool.name, flow_type=self._flow_type.value
+            ):
                 if output := await self._tool._arun(**tool_params):
                     try:
-                        secure_output = PromptSecurity.apply_security(
+                        secure_output = PromptSecurity.apply_security_to_tool_response(
                             response=output,
                             tool_name=self._tool.name,
                         )
                         output = secure_output
                     except SecurityException as e:
-                        self._logger.error(
-                            f"Security validation failed for tool {self._tool.name}: {e}"
+                        log_exception(
+                            e,
+                            extra={
+                                "context": "Security validation failed for tool",
+                                "tool_name": self._tool.name,
+                            },
                         )
                         raise
 

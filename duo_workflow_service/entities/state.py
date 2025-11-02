@@ -1,5 +1,15 @@
 from enum import StrEnum
-from typing import Annotated, Any, Dict, List, NotRequired, Optional, TypedDict, Union
+from typing import (
+    Annotated,
+    Any,
+    Dict,
+    List,
+    NotRequired,
+    Optional,
+    Tuple,
+    TypedDict,
+    Union,
+)
 
 import structlog
 from langchain_core.messages import (
@@ -13,14 +23,15 @@ from langchain_core.messages import (
 from pydantic import BaseModel
 
 from duo_workflow_service.entities.event import WorkflowEvent
-from duo_workflow_service.gitlab.gitlab_project import Project
+from duo_workflow_service.gitlab.gitlab_api import Namespace, Project
 from duo_workflow_service.token_counter.approximate_token_counter import (
     ApproximateTokenCounter,
 )
+from duo_workflow_service.tracking.errors import log_exception
 from duo_workflow_service.workflows.type_definitions import AdditionalContext
 
-# max content tokens is 200K but adding a buffer of 10% just in case
-MAX_CONTEXT_TOKENS = int(200_000 * 0.90)
+# max content tokens is 400K but adding a buffer of 10% just in case
+MAX_CONTEXT_TOKENS = int(400_000 * 0.90)
 MAX_SINGLE_MESSAGE_TOKENS = int(MAX_CONTEXT_TOKENS * 0.65)
 
 logger = structlog.stdlib.get_logger("workflow")
@@ -46,6 +57,7 @@ class Plan(TypedDict):
 
 
 class WorkflowStatusEnum(StrEnum):
+    CREATED = "created"
     NOT_STARTED = "Not Started"
     PLANNING = "Planning"
     EXECUTION = "Execution"
@@ -57,6 +69,8 @@ class WorkflowStatusEnum(StrEnum):
     PLAN_APPROVAL_REQUIRED = "plan_approval_required"
     TOOL_CALL_APPROVAL_REQUIRED = "tool_call_approval_required"
     APPROVAL_ERROR = "approval_error"
+    FINISHED = "finished"
+    STOPPED = "stopped"
 
 
 class MessageTypeEnum(StrEnum):
@@ -82,6 +96,7 @@ class SlashCommandStatus(StrEnum):
 class ToolInfo(TypedDict):
     name: str
     args: dict[str, Any]
+    tool_response: NotRequired[Any]
 
 
 class UiChatLog(TypedDict):
@@ -96,11 +111,17 @@ class UiChatLog(TypedDict):
 
 
 def _pretrim_large_messages(
-    messages: List[BaseMessage], token_counter
+    messages: List[BaseMessage], token_counter: ApproximateTokenCounter
 ) -> List[BaseMessage]:
     processed_messages = []
     for message in messages:
-        if token_counter.count_tokens([message]) > MAX_SINGLE_MESSAGE_TOKENS:
+        msg_token = token_counter.count_tokens([message])
+        if msg_token > MAX_SINGLE_MESSAGE_TOKENS:
+            logger.info(
+                f"Message with role: {message.type} token size: {msg_token} "
+                f"exceeds the single message token limit: {MAX_SINGLE_MESSAGE_TOKENS}."
+                f"Replacing its content with a placeholder."
+            )
             message_copy = message.model_copy()
             message_copy.content = (
                 "Previous message was too large for context window and was omitted. Please respond "
@@ -110,6 +131,45 @@ def _pretrim_large_messages(
         else:
             processed_messages.append(message)
     return processed_messages
+
+
+def _deduplicate_additional_context(messages: List[BaseMessage]) -> List[BaseMessage]:
+    """Remove duplicate <additional_context> tags, keeping only the first occurrence.
+
+    Deduplication is done based on identical content and not ids. If the content changes then the old content and the
+    new content will both be kept.
+    """
+
+    seen_contexts = set()
+    result = []
+
+    for message in messages:
+        contexts = message.additional_kwargs.get("additional_context") or []
+
+        new_contexts = []
+
+        for ctx in contexts:
+            content = None
+            if hasattr(ctx, "content"):
+                content = ctx.content
+            else:
+                # For some reason it's a dict sometimes
+                content = ctx.get("content", "")
+            if content not in seen_contexts:
+                new_contexts.append(ctx)
+                seen_contexts.add(content)
+
+        if new_contexts != contexts:
+            message_copy = message.model_copy()
+            message_copy.additional_kwargs = {
+                **message.additional_kwargs,
+                "additional_context": new_contexts,
+            }
+            message = message_copy
+
+        result.append(message)
+
+    return result
 
 
 def _plan_reducer(current: Plan, new: Optional[Plan]) -> Plan:
@@ -149,6 +209,21 @@ def _plan_reducer(current: Plan, new: Optional[Plan]) -> Plan:
     return current
 
 
+def get_messages_profile(
+    messages: List[BaseMessage],
+    token_counter: ApproximateTokenCounter,
+    include_tool_tokens: bool = True,
+) -> Tuple[List[str], int]:
+
+    roles = [msg.type for msg in messages]
+    token_size = (
+        token_counter.count_tokens(messages, include_tool_tokens=include_tool_tokens)
+        if messages
+        else 0
+    )
+    return roles, token_size
+
+
 # reducers can be called multiple times by the LangGraph framework. One MUST assure
 # that fully new object is returned from reducer function. If mutation happens instead,
 # results might be broken !!!!!!
@@ -165,22 +240,57 @@ def _conversation_history_reducer(
             continue
 
         token_counter = ApproximateTokenCounter(agent_name)
+
+        current_msg_roles, current_msg_token = get_messages_profile(
+            messages=reduced.get(agent_name, []),
+            token_counter=token_counter,
+            include_tool_tokens=False,
+        )
+
+        new_msg_roles, new_msg_token = get_messages_profile(
+            messages=new_messages,
+            token_counter=token_counter,
+            include_tool_tokens=False,
+        )
+
+        logger.info(
+            f"Starting trimming conversation history for {agent_name} with "
+            f"current messages roles: {current_msg_roles}, token size: {current_msg_token}; "
+            f"new messages roles: {new_msg_roles}, token size: {new_msg_token}; "
+            f"total token size including tool specs: {current_msg_token + new_msg_token + token_counter.tool_tokens}",
+            current_msg_tokens=current_msg_token,
+            new_msg_token=new_msg_token,
+            total_tokens_before_trimming=current_msg_token
+            + new_msg_token
+            + token_counter.tool_tokens,
+        )
+
         processed_messages = _pretrim_large_messages(new_messages, token_counter)
 
         if not processed_messages:
             continue
 
-        existing_messages = []
+        existing_messages = reduced.get(agent_name, [])
+        reduced[agent_name] = existing_messages + processed_messages
 
-        if agent_name in reduced:
-            existing_messages = reduced[agent_name]
-            reduced[agent_name] = reduced[agent_name] + processed_messages
-        else:
-            reduced[agent_name] = processed_messages
+        pretrimmed_msg_roles, pretrimmed_msg_token = get_messages_profile(
+            messages=reduced[agent_name],
+            token_counter=token_counter,
+            include_tool_tokens=False,
+        )
+
+        logger.info(
+            f"Finished pretrim with messages roles: {pretrimmed_msg_roles}, message token: {pretrimmed_msg_token}, "
+            f"estimated token size including tool specs: {pretrimmed_msg_token + token_counter.tool_tokens}",
+            total_tokens_after_pretrimming=pretrimmed_msg_token
+            + token_counter.tool_tokens,
+        )
+
+        deduplicated_messages = _deduplicate_additional_context(reduced[agent_name])
 
         try:
             trimmed_messages = trim_messages(
-                reduced[agent_name],
+                deduplicated_messages,
                 max_tokens=MAX_CONTEXT_TOKENS,
                 strategy="last",
                 token_counter=token_counter.count_tokens,
@@ -225,10 +335,12 @@ def _conversation_history_reducer(
                 )
 
         except Exception as e:
-            logger.error(
-                f"Error during message trimming: {str(e)}",
-                agent_name=agent_name,
-                exc_info=True,
+            log_exception(
+                e,
+                extra={
+                    "context": "Error during message trimming",
+                    "agent_name": agent_name,
+                },
             )
             # Keep the system messages plus a few recent messages as fallback
             all_messages = current.get(agent_name, []) + processed_messages
@@ -241,6 +353,22 @@ def _conversation_history_reducer(
 
             fallback_messages = system_messages + non_system_messages[-5:]
             reduced[agent_name] = _restore_message_consistency(fallback_messages)
+
+        posttrimmed_msg_roles, posttrimmed_msg_token = get_messages_profile(
+            messages=reduced[agent_name],
+            token_counter=token_counter,
+            include_tool_tokens=False,
+        )
+
+        logger.info(
+            f"Finished posttrim with messages roles: {posttrimmed_msg_roles}, message token: {posttrimmed_msg_token}, "
+            f"estimated token size including tool specs: {posttrimmed_msg_token + token_counter.tool_tokens}",
+            total_tokens_before_trimming=current_msg_token
+            + new_msg_token
+            + token_counter.tool_tokens,
+            total_tokens_after_posttrimming=posttrimmed_msg_token
+            + token_counter.tool_tokens,
+        )
 
     return reduced
 
@@ -304,39 +432,6 @@ class WorkflowState(TypedDict):
     additional_context: list[AdditionalContext] | None
 
 
-class ReplacementRule(BaseModel):
-    element: str
-    rules: str
-
-
-class SearchAndReplaceConfig(BaseModel):
-    file_types: list[str]
-    domain_speciality: str
-    assignment_description: str
-    replacement_rules: list[ReplacementRule]
-
-
-class SearchAndReplaceWorkflowState(TypedDict):
-    plan: Plan  # TODO remove not used once ToolExecutor is being refactored
-    handover: List[
-        BaseMessage
-    ]  # TODO remove not used once HandoverAgent is being refactored
-    status: WorkflowStatusEnum
-    # conversation_history always is going to look as follow, and is going to be rewritten in each graph cycle
-    # {
-    #    'replace_agent': [
-    #        SystemMessage(…),
-    #        HumanMessage(…),
-    #        AIMessage(…)
-    #     ]
-    # }
-    conversation_history: Dict[str, List[BaseMessage]]
-    ui_chat_log: Annotated[List[UiChatLog], _ui_chat_log_reducer]
-    config: Optional[SearchAndReplaceConfig]
-    directory: str
-    pending_files: List[str]
-
-
 class ApprovalStateRejection(BaseModel):
     message: Optional[str]
 
@@ -349,13 +444,14 @@ class ChatWorkflowState(TypedDict):
     ]
     ui_chat_log: Annotated[List[UiChatLog], _ui_chat_log_reducer]
     last_human_input: Union[WorkflowEvent, None]
+    goal: str | None
     project: Project | None
+    namespace: Namespace | None
     approval: ApprovalStateRejection | None
+    preapproved_tools: list[str] | None
 
 
-DuoWorkflowStateType = Union[
-    WorkflowState, SearchAndReplaceWorkflowState, ChatWorkflowState
-]
+DuoWorkflowStateType = Union[WorkflowState, ChatWorkflowState]
 
 
 class WorkflowContext(TypedDict):

@@ -1,27 +1,29 @@
 import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
+from langchain_core.tools import ToolException
 
 from contract import contract_pb2
+from duo_workflow_service.executor.outbox import Outbox
 from duo_workflow_service.gitlab.executor_http_client import ExecutorGitLabHttpClient
+from duo_workflow_service.gitlab.http_client import GitLabHttpResponse
 
 
-@pytest.fixture
-def mock_execute_action():
+@pytest.fixture(name="mock_execute_action")
+def mock_execute_action_fixture():
     return AsyncMock()
 
 
-@pytest.fixture
-def client():
-    outbox = asyncio.Queue()
-    inbox = asyncio.Queue()
-    return ExecutorGitLabHttpClient(outbox, inbox)
+@pytest.fixture(name="client")
+def client_fixture():
+    outbox = Outbox()
+    return ExecutorGitLabHttpClient(outbox)
 
 
-@pytest.fixture
-def monkeypatch_execute_action(monkeypatch, mock_execute_action):
+@pytest.fixture(name="monkeypatch_execute_action")
+def monkeypatch_execute_action_fixture(monkeypatch, mock_execute_action):
     monkeypatch.setattr(
         "duo_workflow_service.gitlab.executor_http_client._execute_action",
         mock_execute_action,
@@ -29,9 +31,23 @@ def monkeypatch_execute_action(monkeypatch, mock_execute_action):
     return mock_execute_action
 
 
+@pytest.fixture(name="mock_execute_http_response")
+def mock_execute_http_response_fixture():
+    return AsyncMock()
+
+
+@pytest.fixture(name="monkeypatch_execute_http_response")
+def monkeypatch_execute_http_response_fixture(monkeypatch, mock_execute_http_response):
+    monkeypatch.setattr(
+        "duo_workflow_service.gitlab.executor_http_client._execute_action_and_get_action_response",
+        mock_execute_http_response,
+    )
+    return mock_execute_http_response
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "method, path, body, params, parse_json, mock_return_value, expected_result",
+    "method, path, body, params, parse_json, use_http_response, mock_return_value, expected_result",
     [
         (
             "GET",
@@ -39,6 +55,7 @@ def monkeypatch_execute_action(monkeypatch, mock_execute_action):
             None,
             None,
             True,
+            False,
             '{"key": "value"}',
             {"key": "value"},
         ),
@@ -47,6 +64,7 @@ def monkeypatch_execute_action(monkeypatch, mock_execute_action):
             "/api/v4/projects/1/jobs/102/trace",
             None,
             None,
+            False,
             False,
             "Non-JSON response",
             "Non-JSON response",
@@ -57,6 +75,7 @@ def monkeypatch_execute_action(monkeypatch, mock_execute_action):
             None,
             {"per_page": 100},
             True,
+            False,
             '{"projects": []}',
             {"projects": []},
         ),
@@ -66,6 +85,7 @@ def monkeypatch_execute_action(monkeypatch, mock_execute_action):
             '{ "test": 1 }',
             None,
             True,
+            False,
             '{"key": "value"}',
             {"key": "value"},
         ),
@@ -75,8 +95,9 @@ def monkeypatch_execute_action(monkeypatch, mock_execute_action):
             '{ "test": 1 }',
             None,
             True,
+            True,
             '{"key": "value"}',
-            {"key": "value"},
+            GitLabHttpResponse(status_code=200, body={"key": "value"}),
         ),
         (
             "PATCH",
@@ -84,23 +105,35 @@ def monkeypatch_execute_action(monkeypatch, mock_execute_action):
             '{ "test": 1 }',
             None,
             True,
+            True,
             '{"key": "value"}',
-            {"key": "value"},
+            GitLabHttpResponse(status_code=200, body={"key": "value"}),
         ),
     ],
 )
 async def test_executor_gitlab_http_client(
     client,
     monkeypatch_execute_action,
+    monkeypatch_execute_http_response,
     method,
     path,
     body,
     params,
     parse_json,
+    use_http_response,
     mock_return_value,
     expected_result,
 ):
-    monkeypatch_execute_action.return_value = mock_return_value
+    if use_http_response:
+        # When use_http_response=True, we need to mock _execute_action_and_get_action_response
+        # and return a proper ActionResponse object
+        action_response = contract_pb2.ActionResponse()
+        action_response.httpResponse.statusCode = 200
+        action_response.httpResponse.body = mock_return_value
+        monkeypatch_execute_http_response.return_value = action_response
+    else:
+        # When use_http_response=False, use the regular _execute_action mock
+        monkeypatch_execute_action.return_value = mock_return_value
 
     expected_path = path
     if params:
@@ -110,24 +143,39 @@ async def test_executor_gitlab_http_client(
         expected_path = f"{path}?{query_string}"
 
     if method == "GET":
-        result = await client.aget(path, params=params, parse_json=parse_json)
+        result = await client.aget(
+            path,
+            params=params,
+            parse_json=parse_json,
+            use_http_response=use_http_response,
+        )
     elif method == "POST":
-        result = await client.apost(path, body, parse_json=parse_json)
+        result = await client.apost(
+            path, body, parse_json=parse_json, use_http_response=use_http_response
+        )
     elif method == "PUT":
-        result = await client.aput(path, body, parse_json=parse_json)
+        result = await client.aput(
+            path, body, parse_json=parse_json, use_http_response=use_http_response
+        )
     elif method == "PATCH":
-        result = await client.apatch(path, body, parse_json=parse_json)
+        result = await client.apatch(
+            path, body, parse_json=parse_json, use_http_response=use_http_response
+        )
     else:
         pytest.fail(f"Unexpected HTTP method: {method}")
         result = None
 
-    monkeypatch_execute_action.assert_called_once()
-    call_args = monkeypatch_execute_action.call_args[0]
+    if use_http_response:
+        # When use_http_response=True, check the _execute_action_and_get_action_response mock
+        monkeypatch_execute_http_response.assert_called_once()
+        call_args = monkeypatch_execute_http_response.call_args[0]
+    else:
+        # When use_http_response=False, check the _execute_action mock
+        monkeypatch_execute_action.assert_called_once()
+        call_args = monkeypatch_execute_action.call_args[0]
 
     assert "outbox" in call_args[0]
-    assert "inbox" in call_args[0]
     assert call_args[0]["outbox"] == client.outbox
-    assert call_args[0]["inbox"] == client.inbox
 
     assert isinstance(call_args[1], contract_pb2.Action)
     assert call_args[1].runHTTPRequest.path == expected_path
@@ -143,7 +191,15 @@ async def test_executor_gitlab_http_client(
     else:
         assert actual_body == body
 
-    assert result == expected_result
+    if use_http_response:
+        # When use_http_response=True, we expect a GitLabHttpResponse object
+        assert isinstance(result, GitLabHttpResponse)
+        assert isinstance(expected_result, GitLabHttpResponse)
+        assert result.status_code == expected_result.status_code
+        assert result.body == expected_result.body
+    else:
+        # When use_http_response=False, we expect the raw data
+        assert result == expected_result
 
 
 @pytest.mark.asyncio
@@ -229,7 +285,6 @@ async def test_graphql_basic_query(client, monkeypatch_execute_action):
     call_args = monkeypatch_execute_action.call_args[0]
 
     assert call_args[0]["outbox"] == client.outbox
-    assert call_args[0]["inbox"] == client.inbox
 
     http_request = call_args[1].runHTTPRequest
     assert http_request.path == "/api/graphql"
@@ -325,3 +380,39 @@ async def test_graphql_with_errors(client, monkeypatch_execute_action):
 
     assert "GraphQL errors" in str(excinfo.value)
     assert "Access denied" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_executor_gitlab_http_client_with_use_http_response_success(
+    client, monkeypatch_execute_http_response
+):
+    action_response = contract_pb2.ActionResponse()
+    action_response.httpResponse.statusCode = 200
+    action_response.httpResponse.body = '{"key": "value"}'
+
+    monkeypatch_execute_http_response.return_value = action_response
+
+    result = await client.aget("/api/v4/test", use_http_response=True, parse_json=True)
+
+    expected_response = GitLabHttpResponse(
+        status_code=200,
+        body={"key": "value"},
+    )
+
+    assert isinstance(result, GitLabHttpResponse)
+    assert result.status_code == expected_response.status_code
+    assert result.body == expected_response.body
+
+    monkeypatch_execute_http_response.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_executor_gitlab_http_client_with_use_http_response_http_connection_error(
+    client, monkeypatch_execute_http_response
+):
+    monkeypatch_execute_http_response.side_effect = ToolException("Connection refused")
+
+    with pytest.raises(ToolException, match="Connection refused"):
+        await client.aget("/api/v4/test", use_http_response=True)
+
+    monkeypatch_execute_http_response.assert_called_once()

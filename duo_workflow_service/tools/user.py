@@ -1,9 +1,12 @@
 import json
-from typing import Type
+from typing import Any, Type
 
+import structlog
 from pydantic import BaseModel
 
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
+
+log = structlog.stdlib.get_logger(__name__)
 
 
 class GetCurrentUserInput(BaseModel):
@@ -22,21 +25,30 @@ class GetCurrentUser(DuoBaseTool):
     """
     args_schema: Type[BaseModel] = GetCurrentUserInput
 
-    async def _arun(self) -> str:
+    async def _execute(self) -> str:
         try:
             response = await self.gitlab_client.aget(
-                path="/api/v4/user", parse_json=True
+                path="/api/v4/user", parse_json=True, use_http_response=True
             )
 
+            if not response.is_success():
+                log.error(
+                    "Get current user request failed with status %s: %s",
+                    response.status_code,
+                    response.body,
+                )
+
             formatted_response = {
-                "user_name": response.get("username"),
-                "job_title": response.get("job_title"),
-                "preferred_language": response.get("preferred_language"),
+                "user_name": response.body.get("username"),
+                "job_title": response.body.get("job_title"),
+                "preferred_language": response.body.get("preferred_language"),
             }
 
             return json.dumps({"user": formatted_response})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: GetCurrentUserInput) -> str:
+    def format_display_message(
+        self, args: GetCurrentUserInput, _tool_response: Any = None
+    ) -> str:
         return "Get current user information"

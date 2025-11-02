@@ -1,4 +1,5 @@
 from dependency_injector import containers, providers
+from langchain_openai import ChatOpenAI
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 
 from ai_gateway.integrations.amazon_q.chat import ChatAmazonQ
@@ -21,6 +22,16 @@ def _litellm_factory(*args, **kwargs) -> Model:
     return ChatLiteLLM(*args, **kwargs)
 
 
+def _mock_selector(mock_model_responses: bool, use_agentic_mock: bool) -> str:
+    if mock_model_responses and use_agentic_mock:
+        return "agentic"
+
+    if mock_model_responses:
+        return "mocked"
+
+    return "original"
+
+
 class ContainerModels(containers.DeclarativeContainer):
     # We need to resolve the model based on the model name provided by the upstream container.
     # Hence, `ChatAnthropic` etc. are only partially applied here.
@@ -29,26 +40,37 @@ class ContainerModels(containers.DeclarativeContainer):
     integrations = providers.DependenciesContainer()
 
     _mock_selector = providers.Callable(
-        lambda mock_model_responses: "mocked" if mock_model_responses else "original",
+        _mock_selector,
         config.mock_model_responses,
+        config.use_agentic_mock,
     )
 
-    http_async_client_anthropic = providers.Singleton(
-        init_anthropic_client,
-        mock_model_responses=config.mock_model_responses,
-    )
+    http_async_client_anthropic = providers.Singleton(init_anthropic_client)
 
     anthropic_claude_chat_fn = providers.Selector(
         _mock_selector,
         original=providers.Factory(
             ChatAnthropic,
             async_client=http_async_client_anthropic,
-            betas=["extended-cache-ttl-2025-04-11"],
+            betas=[
+                "extended-cache-ttl-2025-04-11",
+                "context-1m-2025-08-07",
+                "fine-grained-tool-streaming-2025-05-14",
+            ],
         ),
         mocked=providers.Factory(mock.FakeModel),
+        agentic=providers.Factory(mock.AgenticFakeModel),
     )
 
-    lite_llm_chat_fn = providers.Factory(_litellm_factory)
+    openai_chat_fn = providers.Factory(ChatOpenAI, output_version="responses/v1")
+
+    lite_llm_chat_fn = providers.Selector(
+        _mock_selector,
+        original=providers.Factory(_litellm_factory),
+        mocked=providers.Factory(mock.FakeModel),
+        agentic=providers.Factory(mock.AgenticFakeModel),
+    )
+
     amazon_q_chat_fn = providers.Factory(
         ChatAmazonQ,
         amazon_q_client_factory=integrations.amazon_q_client_factory,

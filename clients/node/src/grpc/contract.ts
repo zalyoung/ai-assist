@@ -20,6 +20,7 @@ import {
   type ServiceError,
   type UntypedServiceImplementation,
 } from "@grpc/grpc-js";
+import { Struct } from "./google/protobuf/struct";
 
 export const protobufPackage = "";
 
@@ -27,6 +28,7 @@ export interface ClientEvent {
   startRequest?: StartWorkflowRequest | undefined;
   actionResponse?: ActionResponse | undefined;
   heartbeat?: HeartbeatRequest | undefined;
+  stopWorkflow?: StopWorkflowRequest | undefined;
 }
 
 export interface StartWorkflowRequest {
@@ -39,17 +41,24 @@ export interface StartWorkflowRequest {
   mcpTools: McpTool[];
   additionalContext: AdditionalContext[];
   approval?: Approval | undefined;
+  flowConfig?: { [key: string]: any } | undefined;
+  flowConfigSchemaVersion?: string | undefined;
+  preapprovedTools: string[];
 }
 
 export interface ActionResponse {
   requestID: string;
-  response: string;
+  response?: string | undefined;
   plainTextResponse?: PlainTextResponse | undefined;
   httpResponse?: HttpResponse | undefined;
 }
 
 export interface HeartbeatRequest {
   timestamp: number;
+}
+
+export interface StopWorkflowRequest {
+  reason: string;
 }
 
 export interface PlainTextResponse {
@@ -83,6 +92,7 @@ export interface Action {
   findFiles?: FindFiles | undefined;
   runMCPTool?: RunMCPTool | undefined;
   mkdir?: Mkdir | undefined;
+  runReadFiles?: ReadFiles | undefined;
 }
 
 export interface RunCommandAction {
@@ -93,6 +103,12 @@ export interface RunCommandAction {
 
 export interface ReadFile {
   filepath: string;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+export interface ReadFiles {
+  filepaths: string[];
 }
 
 export interface WriteFile {
@@ -125,6 +141,29 @@ export interface GenerateTokenRequest {
 export interface GenerateTokenResponse {
   token: string;
   expiresAt: number;
+}
+
+/** Intentionally empty */
+export interface ListToolsRequest {
+}
+
+export interface ListToolsResponse {
+  tools: { [key: string]: any }[];
+  evalDataset: { [key: string]: any }[];
+}
+
+export interface ListFlowsRequest {
+  filters?: ListFlowsRequestFilter | undefined;
+}
+
+export interface ListFlowsRequestFilter {
+  flowIdentifier: string[];
+  environment: string[];
+  version: string[];
+}
+
+export interface ListFlowsResponse {
+  configs: { [key: string]: any }[];
 }
 
 export interface NewCheckpoint {
@@ -182,8 +221,22 @@ export interface Mkdir {
   directoryPath: string;
 }
 
+export interface OsInformationContext {
+  platform: string;
+  architecture: string;
+}
+
+export interface ShellInformationContext {
+  shellName: string;
+  shellType: string;
+  shellVariant?: string | undefined;
+  shellEnvironment?: string | undefined;
+  sshSession?: boolean | undefined;
+  cwd?: string | undefined;
+}
+
 function createBaseClientEvent(): ClientEvent {
-  return { startRequest: undefined, actionResponse: undefined, heartbeat: undefined };
+  return { startRequest: undefined, actionResponse: undefined, heartbeat: undefined, stopWorkflow: undefined };
 }
 
 export const ClientEvent: MessageFns<ClientEvent> = {
@@ -196,6 +249,9 @@ export const ClientEvent: MessageFns<ClientEvent> = {
     }
     if (message.heartbeat !== undefined) {
       HeartbeatRequest.encode(message.heartbeat, writer.uint32(26).fork()).join();
+    }
+    if (message.stopWorkflow !== undefined) {
+      StopWorkflowRequest.encode(message.stopWorkflow, writer.uint32(34).fork()).join();
     }
     return writer;
   },
@@ -231,6 +287,14 @@ export const ClientEvent: MessageFns<ClientEvent> = {
           message.heartbeat = HeartbeatRequest.decode(reader, reader.uint32());
           continue;
         }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.stopWorkflow = StopWorkflowRequest.decode(reader, reader.uint32());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -245,6 +309,7 @@ export const ClientEvent: MessageFns<ClientEvent> = {
       startRequest: isSet(object.startRequest) ? StartWorkflowRequest.fromJSON(object.startRequest) : undefined,
       actionResponse: isSet(object.actionResponse) ? ActionResponse.fromJSON(object.actionResponse) : undefined,
       heartbeat: isSet(object.heartbeat) ? HeartbeatRequest.fromJSON(object.heartbeat) : undefined,
+      stopWorkflow: isSet(object.stopWorkflow) ? StopWorkflowRequest.fromJSON(object.stopWorkflow) : undefined,
     };
   },
 
@@ -258,6 +323,9 @@ export const ClientEvent: MessageFns<ClientEvent> = {
     }
     if (message.heartbeat !== undefined) {
       obj.heartbeat = HeartbeatRequest.toJSON(message.heartbeat);
+    }
+    if (message.stopWorkflow !== undefined) {
+      obj.stopWorkflow = StopWorkflowRequest.toJSON(message.stopWorkflow);
     }
     return obj;
   },
@@ -276,6 +344,9 @@ export const ClientEvent: MessageFns<ClientEvent> = {
     message.heartbeat = (object.heartbeat !== undefined && object.heartbeat !== null)
       ? HeartbeatRequest.fromPartial(object.heartbeat)
       : undefined;
+    message.stopWorkflow = (object.stopWorkflow !== undefined && object.stopWorkflow !== null)
+      ? StopWorkflowRequest.fromPartial(object.stopWorkflow)
+      : undefined;
     return message;
   },
 };
@@ -291,6 +362,9 @@ function createBaseStartWorkflowRequest(): StartWorkflowRequest {
     mcpTools: [],
     additionalContext: [],
     approval: undefined,
+    flowConfig: undefined,
+    flowConfigSchemaVersion: undefined,
+    preapprovedTools: [],
   };
 }
 
@@ -322,6 +396,15 @@ export const StartWorkflowRequest: MessageFns<StartWorkflowRequest> = {
     }
     if (message.approval !== undefined) {
       Approval.encode(message.approval, writer.uint32(82).fork()).join();
+    }
+    if (message.flowConfig !== undefined) {
+      Struct.encode(Struct.wrap(message.flowConfig), writer.uint32(90).fork()).join();
+    }
+    if (message.flowConfigSchemaVersion !== undefined) {
+      writer.uint32(98).string(message.flowConfigSchemaVersion);
+    }
+    for (const v of message.preapprovedTools) {
+      writer.uint32(106).string(v!);
     }
     return writer;
   },
@@ -405,6 +488,30 @@ export const StartWorkflowRequest: MessageFns<StartWorkflowRequest> = {
           message.approval = Approval.decode(reader, reader.uint32());
           continue;
         }
+        case 11: {
+          if (tag !== 90) {
+            break;
+          }
+
+          message.flowConfig = Struct.unwrap(Struct.decode(reader, reader.uint32()));
+          continue;
+        }
+        case 12: {
+          if (tag !== 98) {
+            break;
+          }
+
+          message.flowConfigSchemaVersion = reader.string();
+          continue;
+        }
+        case 13: {
+          if (tag !== 106) {
+            break;
+          }
+
+          message.preapprovedTools.push(reader.string());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -429,6 +536,13 @@ export const StartWorkflowRequest: MessageFns<StartWorkflowRequest> = {
         ? object.additionalContext.map((e: any) => AdditionalContext.fromJSON(e))
         : [],
       approval: isSet(object.approval) ? Approval.fromJSON(object.approval) : undefined,
+      flowConfig: isObject(object.flowConfig) ? object.flowConfig : undefined,
+      flowConfigSchemaVersion: isSet(object.flowConfigSchemaVersion)
+        ? globalThis.String(object.flowConfigSchemaVersion)
+        : undefined,
+      preapprovedTools: globalThis.Array.isArray(object?.preapprovedTools)
+        ? object.preapprovedTools.map((e: any) => globalThis.String(e))
+        : [],
     };
   },
 
@@ -461,6 +575,15 @@ export const StartWorkflowRequest: MessageFns<StartWorkflowRequest> = {
     if (message.approval !== undefined) {
       obj.approval = Approval.toJSON(message.approval);
     }
+    if (message.flowConfig !== undefined) {
+      obj.flowConfig = message.flowConfig;
+    }
+    if (message.flowConfigSchemaVersion !== undefined) {
+      obj.flowConfigSchemaVersion = message.flowConfigSchemaVersion;
+    }
+    if (message.preapprovedTools?.length) {
+      obj.preapprovedTools = message.preapprovedTools;
+    }
     return obj;
   },
 
@@ -480,12 +603,15 @@ export const StartWorkflowRequest: MessageFns<StartWorkflowRequest> = {
     message.approval = (object.approval !== undefined && object.approval !== null)
       ? Approval.fromPartial(object.approval)
       : undefined;
+    message.flowConfig = object.flowConfig ?? undefined;
+    message.flowConfigSchemaVersion = object.flowConfigSchemaVersion ?? undefined;
+    message.preapprovedTools = object.preapprovedTools?.map((e) => e) || [];
     return message;
   },
 };
 
 function createBaseActionResponse(): ActionResponse {
-  return { requestID: "", response: "", plainTextResponse: undefined, httpResponse: undefined };
+  return { requestID: "", response: undefined, plainTextResponse: undefined, httpResponse: undefined };
 }
 
 export const ActionResponse: MessageFns<ActionResponse> = {
@@ -493,7 +619,7 @@ export const ActionResponse: MessageFns<ActionResponse> = {
     if (message.requestID !== "") {
       writer.uint32(10).string(message.requestID);
     }
-    if (message.response !== "") {
+    if (message.response !== undefined) {
       writer.uint32(18).string(message.response);
     }
     if (message.plainTextResponse !== undefined) {
@@ -556,7 +682,7 @@ export const ActionResponse: MessageFns<ActionResponse> = {
   fromJSON(object: any): ActionResponse {
     return {
       requestID: isSet(object.requestID) ? globalThis.String(object.requestID) : "",
-      response: isSet(object.response) ? globalThis.String(object.response) : "",
+      response: isSet(object.response) ? globalThis.String(object.response) : undefined,
       plainTextResponse: isSet(object.plainTextResponse)
         ? PlainTextResponse.fromJSON(object.plainTextResponse)
         : undefined,
@@ -569,7 +695,7 @@ export const ActionResponse: MessageFns<ActionResponse> = {
     if (message.requestID !== "") {
       obj.requestID = message.requestID;
     }
-    if (message.response !== "") {
+    if (message.response !== undefined) {
       obj.response = message.response;
     }
     if (message.plainTextResponse !== undefined) {
@@ -587,7 +713,7 @@ export const ActionResponse: MessageFns<ActionResponse> = {
   fromPartial<I extends Exact<DeepPartial<ActionResponse>, I>>(object: I): ActionResponse {
     const message = createBaseActionResponse();
     message.requestID = object.requestID ?? "";
-    message.response = object.response ?? "";
+    message.response = object.response ?? undefined;
     message.plainTextResponse = (object.plainTextResponse !== undefined && object.plainTextResponse !== null)
       ? PlainTextResponse.fromPartial(object.plainTextResponse)
       : undefined;
@@ -652,6 +778,64 @@ export const HeartbeatRequest: MessageFns<HeartbeatRequest> = {
   fromPartial<I extends Exact<DeepPartial<HeartbeatRequest>, I>>(object: I): HeartbeatRequest {
     const message = createBaseHeartbeatRequest();
     message.timestamp = object.timestamp ?? 0;
+    return message;
+  },
+};
+
+function createBaseStopWorkflowRequest(): StopWorkflowRequest {
+  return { reason: "" };
+}
+
+export const StopWorkflowRequest: MessageFns<StopWorkflowRequest> = {
+  encode(message: StopWorkflowRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.reason !== "") {
+      writer.uint32(10).string(message.reason);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): StopWorkflowRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseStopWorkflowRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.reason = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): StopWorkflowRequest {
+    return { reason: isSet(object.reason) ? globalThis.String(object.reason) : "" };
+  },
+
+  toJSON(message: StopWorkflowRequest): unknown {
+    const obj: any = {};
+    if (message.reason !== "") {
+      obj.reason = message.reason;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<StopWorkflowRequest>, I>>(base?: I): StopWorkflowRequest {
+    return StopWorkflowRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<StopWorkflowRequest>, I>>(object: I): StopWorkflowRequest {
+    const message = createBaseStopWorkflowRequest();
+    message.reason = object.reason ?? "";
     return message;
   },
 };
@@ -950,6 +1134,7 @@ function createBaseAction(): Action {
     findFiles: undefined,
     runMCPTool: undefined,
     mkdir: undefined,
+    runReadFiles: undefined,
   };
 }
 
@@ -993,6 +1178,9 @@ export const Action: MessageFns<Action> = {
     }
     if (message.mkdir !== undefined) {
       Mkdir.encode(message.mkdir, writer.uint32(106).fork()).join();
+    }
+    if (message.runReadFiles !== undefined) {
+      ReadFiles.encode(message.runReadFiles, writer.uint32(114).fork()).join();
     }
     return writer;
   },
@@ -1108,6 +1296,14 @@ export const Action: MessageFns<Action> = {
           message.mkdir = Mkdir.decode(reader, reader.uint32());
           continue;
         }
+        case 14: {
+          if (tag !== 114) {
+            break;
+          }
+
+          message.runReadFiles = ReadFiles.decode(reader, reader.uint32());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1132,6 +1328,7 @@ export const Action: MessageFns<Action> = {
       findFiles: isSet(object.findFiles) ? FindFiles.fromJSON(object.findFiles) : undefined,
       runMCPTool: isSet(object.runMCPTool) ? RunMCPTool.fromJSON(object.runMCPTool) : undefined,
       mkdir: isSet(object.mkdir) ? Mkdir.fromJSON(object.mkdir) : undefined,
+      runReadFiles: isSet(object.runReadFiles) ? ReadFiles.fromJSON(object.runReadFiles) : undefined,
     };
   },
 
@@ -1176,6 +1373,9 @@ export const Action: MessageFns<Action> = {
     if (message.mkdir !== undefined) {
       obj.mkdir = Mkdir.toJSON(message.mkdir);
     }
+    if (message.runReadFiles !== undefined) {
+      obj.runReadFiles = ReadFiles.toJSON(message.runReadFiles);
+    }
     return obj;
   },
 
@@ -1217,6 +1417,9 @@ export const Action: MessageFns<Action> = {
       ? RunMCPTool.fromPartial(object.runMCPTool)
       : undefined;
     message.mkdir = (object.mkdir !== undefined && object.mkdir !== null) ? Mkdir.fromPartial(object.mkdir) : undefined;
+    message.runReadFiles = (object.runReadFiles !== undefined && object.runReadFiles !== null)
+      ? ReadFiles.fromPartial(object.runReadFiles)
+      : undefined;
     return message;
   },
 };
@@ -1316,13 +1519,19 @@ export const RunCommandAction: MessageFns<RunCommandAction> = {
 };
 
 function createBaseReadFile(): ReadFile {
-  return { filepath: "" };
+  return { filepath: "", limit: undefined, offset: undefined };
 }
 
 export const ReadFile: MessageFns<ReadFile> = {
   encode(message: ReadFile, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
     if (message.filepath !== "") {
       writer.uint32(10).string(message.filepath);
+    }
+    if (message.limit !== undefined) {
+      writer.uint32(16).int64(message.limit);
+    }
+    if (message.offset !== undefined) {
+      writer.uint32(24).int64(message.offset);
     }
     return writer;
   },
@@ -1342,6 +1551,22 @@ export const ReadFile: MessageFns<ReadFile> = {
           message.filepath = reader.string();
           continue;
         }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.limit = longToNumber(reader.int64());
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.offset = longToNumber(reader.int64());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1352,13 +1577,23 @@ export const ReadFile: MessageFns<ReadFile> = {
   },
 
   fromJSON(object: any): ReadFile {
-    return { filepath: isSet(object.filepath) ? globalThis.String(object.filepath) : "" };
+    return {
+      filepath: isSet(object.filepath) ? globalThis.String(object.filepath) : "",
+      limit: isSet(object.limit) ? globalThis.Number(object.limit) : undefined,
+      offset: isSet(object.offset) ? globalThis.Number(object.offset) : undefined,
+    };
   },
 
   toJSON(message: ReadFile): unknown {
     const obj: any = {};
     if (message.filepath !== "") {
       obj.filepath = message.filepath;
+    }
+    if (message.limit !== undefined) {
+      obj.limit = Math.round(message.limit);
+    }
+    if (message.offset !== undefined) {
+      obj.offset = Math.round(message.offset);
     }
     return obj;
   },
@@ -1369,6 +1604,70 @@ export const ReadFile: MessageFns<ReadFile> = {
   fromPartial<I extends Exact<DeepPartial<ReadFile>, I>>(object: I): ReadFile {
     const message = createBaseReadFile();
     message.filepath = object.filepath ?? "";
+    message.limit = object.limit ?? undefined;
+    message.offset = object.offset ?? undefined;
+    return message;
+  },
+};
+
+function createBaseReadFiles(): ReadFiles {
+  return { filepaths: [] };
+}
+
+export const ReadFiles: MessageFns<ReadFiles> = {
+  encode(message: ReadFiles, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.filepaths) {
+      writer.uint32(10).string(v!);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ReadFiles {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseReadFiles();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.filepaths.push(reader.string());
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ReadFiles {
+    return {
+      filepaths: globalThis.Array.isArray(object?.filepaths)
+        ? object.filepaths.map((e: any) => globalThis.String(e))
+        : [],
+    };
+  },
+
+  toJSON(message: ReadFiles): unknown {
+    const obj: any = {};
+    if (message.filepaths?.length) {
+      obj.filepaths = message.filepaths;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ReadFiles>, I>>(base?: I): ReadFiles {
+    return ReadFiles.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ReadFiles>, I>>(object: I): ReadFiles {
+    const message = createBaseReadFiles();
+    message.filepaths = object.filepaths?.map((e) => e) || [];
     return message;
   },
 };
@@ -1857,6 +2156,339 @@ export const GenerateTokenResponse: MessageFns<GenerateTokenResponse> = {
     const message = createBaseGenerateTokenResponse();
     message.token = object.token ?? "";
     message.expiresAt = object.expiresAt ?? 0;
+    return message;
+  },
+};
+
+function createBaseListToolsRequest(): ListToolsRequest {
+  return {};
+}
+
+export const ListToolsRequest: MessageFns<ListToolsRequest> = {
+  encode(_: ListToolsRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListToolsRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseListToolsRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(_: any): ListToolsRequest {
+    return {};
+  },
+
+  toJSON(_: ListToolsRequest): unknown {
+    const obj: any = {};
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListToolsRequest>, I>>(base?: I): ListToolsRequest {
+    return ListToolsRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListToolsRequest>, I>>(_: I): ListToolsRequest {
+    const message = createBaseListToolsRequest();
+    return message;
+  },
+};
+
+function createBaseListToolsResponse(): ListToolsResponse {
+  return { tools: [], evalDataset: [] };
+}
+
+export const ListToolsResponse: MessageFns<ListToolsResponse> = {
+  encode(message: ListToolsResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.tools) {
+      Struct.encode(Struct.wrap(v!), writer.uint32(10).fork()).join();
+    }
+    for (const v of message.evalDataset) {
+      Struct.encode(Struct.wrap(v!), writer.uint32(18).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListToolsResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseListToolsResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.tools.push(Struct.unwrap(Struct.decode(reader, reader.uint32())));
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.evalDataset.push(Struct.unwrap(Struct.decode(reader, reader.uint32())));
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ListToolsResponse {
+    return {
+      tools: globalThis.Array.isArray(object?.tools) ? [...object.tools] : [],
+      evalDataset: globalThis.Array.isArray(object?.evalDataset) ? [...object.evalDataset] : [],
+    };
+  },
+
+  toJSON(message: ListToolsResponse): unknown {
+    const obj: any = {};
+    if (message.tools?.length) {
+      obj.tools = message.tools;
+    }
+    if (message.evalDataset?.length) {
+      obj.evalDataset = message.evalDataset;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListToolsResponse>, I>>(base?: I): ListToolsResponse {
+    return ListToolsResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListToolsResponse>, I>>(object: I): ListToolsResponse {
+    const message = createBaseListToolsResponse();
+    message.tools = object.tools?.map((e) => e) || [];
+    message.evalDataset = object.evalDataset?.map((e) => e) || [];
+    return message;
+  },
+};
+
+function createBaseListFlowsRequest(): ListFlowsRequest {
+  return { filters: undefined };
+}
+
+export const ListFlowsRequest: MessageFns<ListFlowsRequest> = {
+  encode(message: ListFlowsRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.filters !== undefined) {
+      ListFlowsRequestFilter.encode(message.filters, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListFlowsRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseListFlowsRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.filters = ListFlowsRequestFilter.decode(reader, reader.uint32());
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ListFlowsRequest {
+    return { filters: isSet(object.filters) ? ListFlowsRequestFilter.fromJSON(object.filters) : undefined };
+  },
+
+  toJSON(message: ListFlowsRequest): unknown {
+    const obj: any = {};
+    if (message.filters !== undefined) {
+      obj.filters = ListFlowsRequestFilter.toJSON(message.filters);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListFlowsRequest>, I>>(base?: I): ListFlowsRequest {
+    return ListFlowsRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListFlowsRequest>, I>>(object: I): ListFlowsRequest {
+    const message = createBaseListFlowsRequest();
+    message.filters = (object.filters !== undefined && object.filters !== null)
+      ? ListFlowsRequestFilter.fromPartial(object.filters)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseListFlowsRequestFilter(): ListFlowsRequestFilter {
+  return { flowIdentifier: [], environment: [], version: [] };
+}
+
+export const ListFlowsRequestFilter: MessageFns<ListFlowsRequestFilter> = {
+  encode(message: ListFlowsRequestFilter, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.flowIdentifier) {
+      writer.uint32(34).string(v!);
+    }
+    for (const v of message.environment) {
+      writer.uint32(18).string(v!);
+    }
+    for (const v of message.version) {
+      writer.uint32(26).string(v!);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListFlowsRequestFilter {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseListFlowsRequestFilter();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.flowIdentifier.push(reader.string());
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.environment.push(reader.string());
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.version.push(reader.string());
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ListFlowsRequestFilter {
+    return {
+      flowIdentifier: globalThis.Array.isArray(object?.flowIdentifier)
+        ? object.flowIdentifier.map((e: any) => globalThis.String(e))
+        : [],
+      environment: globalThis.Array.isArray(object?.environment)
+        ? object.environment.map((e: any) => globalThis.String(e))
+        : [],
+      version: globalThis.Array.isArray(object?.version) ? object.version.map((e: any) => globalThis.String(e)) : [],
+    };
+  },
+
+  toJSON(message: ListFlowsRequestFilter): unknown {
+    const obj: any = {};
+    if (message.flowIdentifier?.length) {
+      obj.flowIdentifier = message.flowIdentifier;
+    }
+    if (message.environment?.length) {
+      obj.environment = message.environment;
+    }
+    if (message.version?.length) {
+      obj.version = message.version;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListFlowsRequestFilter>, I>>(base?: I): ListFlowsRequestFilter {
+    return ListFlowsRequestFilter.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListFlowsRequestFilter>, I>>(object: I): ListFlowsRequestFilter {
+    const message = createBaseListFlowsRequestFilter();
+    message.flowIdentifier = object.flowIdentifier?.map((e) => e) || [];
+    message.environment = object.environment?.map((e) => e) || [];
+    message.version = object.version?.map((e) => e) || [];
+    return message;
+  },
+};
+
+function createBaseListFlowsResponse(): ListFlowsResponse {
+  return { configs: [] };
+}
+
+export const ListFlowsResponse: MessageFns<ListFlowsResponse> = {
+  encode(message: ListFlowsResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.configs) {
+      Struct.encode(Struct.wrap(v!), writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListFlowsResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseListFlowsResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.configs.push(Struct.unwrap(Struct.decode(reader, reader.uint32())));
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ListFlowsResponse {
+    return { configs: globalThis.Array.isArray(object?.configs) ? [...object.configs] : [] };
+  },
+
+  toJSON(message: ListFlowsResponse): unknown {
+    const obj: any = {};
+    if (message.configs?.length) {
+      obj.configs = message.configs;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListFlowsResponse>, I>>(base?: I): ListFlowsResponse {
+    return ListFlowsResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListFlowsResponse>, I>>(object: I): ListFlowsResponse {
+    const message = createBaseListFlowsResponse();
+    message.configs = object.configs?.map((e) => e) || [];
     return message;
   },
 };
@@ -2692,6 +3324,229 @@ export const Mkdir: MessageFns<Mkdir> = {
   },
 };
 
+function createBaseOsInformationContext(): OsInformationContext {
+  return { platform: "", architecture: "" };
+}
+
+export const OsInformationContext: MessageFns<OsInformationContext> = {
+  encode(message: OsInformationContext, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.platform !== "") {
+      writer.uint32(10).string(message.platform);
+    }
+    if (message.architecture !== "") {
+      writer.uint32(18).string(message.architecture);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): OsInformationContext {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseOsInformationContext();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.platform = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.architecture = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): OsInformationContext {
+    return {
+      platform: isSet(object.platform) ? globalThis.String(object.platform) : "",
+      architecture: isSet(object.architecture) ? globalThis.String(object.architecture) : "",
+    };
+  },
+
+  toJSON(message: OsInformationContext): unknown {
+    const obj: any = {};
+    if (message.platform !== "") {
+      obj.platform = message.platform;
+    }
+    if (message.architecture !== "") {
+      obj.architecture = message.architecture;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<OsInformationContext>, I>>(base?: I): OsInformationContext {
+    return OsInformationContext.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<OsInformationContext>, I>>(object: I): OsInformationContext {
+    const message = createBaseOsInformationContext();
+    message.platform = object.platform ?? "";
+    message.architecture = object.architecture ?? "";
+    return message;
+  },
+};
+
+function createBaseShellInformationContext(): ShellInformationContext {
+  return {
+    shellName: "",
+    shellType: "",
+    shellVariant: undefined,
+    shellEnvironment: undefined,
+    sshSession: undefined,
+    cwd: undefined,
+  };
+}
+
+export const ShellInformationContext: MessageFns<ShellInformationContext> = {
+  encode(message: ShellInformationContext, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.shellName !== "") {
+      writer.uint32(10).string(message.shellName);
+    }
+    if (message.shellType !== "") {
+      writer.uint32(18).string(message.shellType);
+    }
+    if (message.shellVariant !== undefined) {
+      writer.uint32(26).string(message.shellVariant);
+    }
+    if (message.shellEnvironment !== undefined) {
+      writer.uint32(34).string(message.shellEnvironment);
+    }
+    if (message.sshSession !== undefined) {
+      writer.uint32(40).bool(message.sshSession);
+    }
+    if (message.cwd !== undefined) {
+      writer.uint32(50).string(message.cwd);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ShellInformationContext {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseShellInformationContext();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.shellName = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.shellType = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.shellVariant = reader.string();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.shellEnvironment = reader.string();
+          continue;
+        }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.sshSession = reader.bool();
+          continue;
+        }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.cwd = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): ShellInformationContext {
+    return {
+      shellName: isSet(object.shellName) ? globalThis.String(object.shellName) : "",
+      shellType: isSet(object.shellType) ? globalThis.String(object.shellType) : "",
+      shellVariant: isSet(object.shellVariant) ? globalThis.String(object.shellVariant) : undefined,
+      shellEnvironment: isSet(object.shellEnvironment) ? globalThis.String(object.shellEnvironment) : undefined,
+      sshSession: isSet(object.sshSession) ? globalThis.Boolean(object.sshSession) : undefined,
+      cwd: isSet(object.cwd) ? globalThis.String(object.cwd) : undefined,
+    };
+  },
+
+  toJSON(message: ShellInformationContext): unknown {
+    const obj: any = {};
+    if (message.shellName !== "") {
+      obj.shellName = message.shellName;
+    }
+    if (message.shellType !== "") {
+      obj.shellType = message.shellType;
+    }
+    if (message.shellVariant !== undefined) {
+      obj.shellVariant = message.shellVariant;
+    }
+    if (message.shellEnvironment !== undefined) {
+      obj.shellEnvironment = message.shellEnvironment;
+    }
+    if (message.sshSession !== undefined) {
+      obj.sshSession = message.sshSession;
+    }
+    if (message.cwd !== undefined) {
+      obj.cwd = message.cwd;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ShellInformationContext>, I>>(base?: I): ShellInformationContext {
+    return ShellInformationContext.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ShellInformationContext>, I>>(object: I): ShellInformationContext {
+    const message = createBaseShellInformationContext();
+    message.shellName = object.shellName ?? "";
+    message.shellType = object.shellType ?? "";
+    message.shellVariant = object.shellVariant ?? undefined;
+    message.shellEnvironment = object.shellEnvironment ?? undefined;
+    message.sshSession = object.sshSession ?? undefined;
+    message.cwd = object.cwd ?? undefined;
+    return message;
+  },
+};
+
 export type DuoWorkflowService = typeof DuoWorkflowService;
 export const DuoWorkflowService = {
   executeWorkflow: {
@@ -2713,11 +3568,31 @@ export const DuoWorkflowService = {
       Buffer.from(GenerateTokenResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): GenerateTokenResponse => GenerateTokenResponse.decode(value),
   },
+  listTools: {
+    path: "/DuoWorkflow/ListTools",
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: ListToolsRequest): Buffer => Buffer.from(ListToolsRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListToolsRequest => ListToolsRequest.decode(value),
+    responseSerialize: (value: ListToolsResponse): Buffer => Buffer.from(ListToolsResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListToolsResponse => ListToolsResponse.decode(value),
+  },
+  listFlows: {
+    path: "/DuoWorkflow/ListFlows",
+    requestStream: false,
+    responseStream: false,
+    requestSerialize: (value: ListFlowsRequest): Buffer => Buffer.from(ListFlowsRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListFlowsRequest => ListFlowsRequest.decode(value),
+    responseSerialize: (value: ListFlowsResponse): Buffer => Buffer.from(ListFlowsResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListFlowsResponse => ListFlowsResponse.decode(value),
+  },
 } as const;
 
 export interface DuoWorkflowServer extends UntypedServiceImplementation {
   executeWorkflow: handleBidiStreamingCall<ClientEvent, Action>;
   generateToken: handleUnaryCall<GenerateTokenRequest, GenerateTokenResponse>;
+  listTools: handleUnaryCall<ListToolsRequest, ListToolsResponse>;
+  listFlows: handleUnaryCall<ListFlowsRequest, ListFlowsResponse>;
 }
 
 export interface DuoWorkflowClient extends Client {
@@ -2738,6 +3613,36 @@ export interface DuoWorkflowClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: GenerateTokenResponse) => void,
+  ): ClientUnaryCall;
+  listTools(
+    request: ListToolsRequest,
+    callback: (error: ServiceError | null, response: ListToolsResponse) => void,
+  ): ClientUnaryCall;
+  listTools(
+    request: ListToolsRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ListToolsResponse) => void,
+  ): ClientUnaryCall;
+  listTools(
+    request: ListToolsRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ListToolsResponse) => void,
+  ): ClientUnaryCall;
+  listFlows(
+    request: ListFlowsRequest,
+    callback: (error: ServiceError | null, response: ListFlowsResponse) => void,
+  ): ClientUnaryCall;
+  listFlows(
+    request: ListFlowsRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ListFlowsResponse) => void,
+  ): ClientUnaryCall;
+  listFlows(
+    request: ListFlowsRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ListFlowsResponse) => void,
   ): ClientUnaryCall;
 }
 

@@ -12,21 +12,19 @@ from ai_gateway.model_metadata import (
     ModelMetadata,
     TypeModelMetadata,
 )
-from ai_gateway.prompts import Prompt
 
 
-@pytest.fixture(scope="class")
-def fast_api_router():
+@pytest.fixture(name="fast_api_router", scope="class")
+def fast_api_router_fixture():
     return api_router
 
 
 class TestPrompt:
     @pytest.mark.parametrize(
         (
-            "prompt_class",
             "inputs",
             "prompt_version",
-            "model_metadata",
+            "input_model_metadata",
             "expected_get_args",
             "expected_status",
             "expected_response",
@@ -34,7 +32,6 @@ class TestPrompt:
         ),
         [
             (
-                Prompt,
                 {"name": "John", "age": 20},
                 None,
                 None,
@@ -44,7 +41,6 @@ class TestPrompt:
                 ["1.0.0"],
             ),
             (
-                Prompt,
                 {"name": "John", "age": 20},
                 "^2.0.0",
                 None,
@@ -54,7 +50,6 @@ class TestPrompt:
                 ["2.0.0"],
             ),
             (
-                Prompt,
                 {"name": "John", "age": 20},
                 None,
                 ModelMetadata(
@@ -71,6 +66,13 @@ class TestPrompt:
                         provider="litellm",
                         endpoint=AnyUrl("http://localhost:4000"),
                         api_key="token",
+                        llm_definition_params={
+                            "model": "mistral",
+                            "temperature": 0.0,
+                            "max_tokens": 4096,
+                        },
+                        family=["mistral"],
+                        friendly_name="Mistral",
                     ),
                     None,
                 ),
@@ -79,7 +81,6 @@ class TestPrompt:
                 ["1.0.0"],
             ),
             (
-                Prompt,
                 {"name": "John", "age": 20},
                 None,
                 AmazonQModelMetadata(
@@ -94,6 +95,9 @@ class TestPrompt:
                         name="amazon_q",
                         provider="amazon_q",
                         role_arn="role-arn",
+                        llm_definition_params={"model": "amazon_q"},
+                        family=["amazon_q"],
+                        friendly_name="Amazon Q",
                     ),
                     None,
                 ),
@@ -102,7 +106,6 @@ class TestPrompt:
                 ["1.0.0"],
             ),
             (
-                Prompt,
                 {"name": "John", "age": 20},
                 "^2.0.0",
                 None,
@@ -112,7 +115,6 @@ class TestPrompt:
                 [],
             ),
             (
-                None,
                 {"name": "John", "age": 20},
                 None,
                 None,
@@ -122,7 +124,6 @@ class TestPrompt:
                 None,
             ),
             (
-                Prompt,
                 {"name": "John"},
                 None,
                 None,
@@ -137,14 +138,13 @@ class TestPrompt:
     )
     def test_request(
         self,
-        prompt_class,
         mock_registry_get,
         frozen_datetime_now,
         mock_client,
         mock_track_internal_event,
         inputs: dict[str, str],
         prompt_version: Optional[str],
-        model_metadata: Optional[TypeModelMetadata],
+        input_model_metadata: Optional[TypeModelMetadata],
         expected_get_args: dict,
         expected_status: int,
         expected_response: Any,
@@ -159,8 +159,11 @@ class TestPrompt:
             json={
                 "inputs": inputs,
                 "prompt_version": prompt_version,
-                "model_metadata": model_metadata
-                and model_metadata.model_dump(mode="json"),
+                "model_metadata": input_model_metadata
+                and input_model_metadata.model_dump(
+                    exclude={"llm_definition_params", "family", "friendly_name"},
+                    mode="json",
+                ),
             },
         )
 
@@ -174,11 +177,7 @@ class TestPrompt:
         else:
             assert expected_response["detail"] in actual_response["detail"]
 
-        if (
-            prompt_class
-            and compatible_versions is not None
-            and len(compatible_versions) > 0
-        ):
+        if compatible_versions is not None and len(compatible_versions) > 0:
             mock_track_internal_event.assert_called_once_with(
                 "request_explain_vulnerability",
                 category="ai_gateway.api.v1.prompts.invoke",
@@ -213,8 +212,8 @@ class TestPrompt:
 
 
 class TestUnauthorizedScopes:
-    @pytest.fixture
-    def auth_user(self):
+    @pytest.fixture(name="auth_user")
+    def auth_user_fixture(self):
         return CloudConnectorUser(
             authenticated=True,
             claims=UserClaims(scopes=["unauthorized_scope"]),
@@ -237,8 +236,8 @@ class TestUnauthorizedScopes:
 
 
 class TestMisdirectedRequest:
-    @pytest.fixture
-    def mock_model_misdirection(self):
+    @pytest.fixture(name="mock_model_misdirection")
+    def mock_model_misdirection_fixture(self):
         with patch("ai_gateway.prompts.base.Prompt.ainvoke") as mock:
             mock.side_effect = HTTPException(
                 status_code=401, detail="Invalid credentials"
@@ -258,7 +257,10 @@ class TestMisdirectedRequest:
             json={
                 "inputs": {"name": "John", "age": 20},
                 "model_metadata": model_metadata
-                and model_metadata.model_dump(mode="json"),
+                and model_metadata.model_dump(
+                    exclude={"llm_definition_params", "family", "friendly_name"},
+                    mode="json",
+                ),
             },
         )
         mock_registry_get.assert_called_with("test", "^1.0.0", model_metadata, None)

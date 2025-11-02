@@ -5,7 +5,6 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolCall
 
 from duo_workflow_service.agents import HandoverAgent
-from duo_workflow_service.agents.prompts import HANDOVER_TOOL_NAME
 from duo_workflow_service.entities.state import (
     MessageTypeEnum,
     Plan,
@@ -13,7 +12,7 @@ from duo_workflow_service.entities.state import (
     WorkflowState,
     WorkflowStatusEnum,
 )
-from lib.feature_flags import current_feature_flag_context
+from duo_workflow_service.tools.handover import HandoverTool
 
 
 class TestHandoverAgent:
@@ -30,18 +29,7 @@ class TestHandoverAgent:
         ).run(workflow_state) == {
             "status": WorkflowStatusEnum.COMPLETED,
             "handover": [],
-            "ui_chat_log": [
-                {
-                    "content": "Workflow completed successfully",
-                    "correlation_id": None,
-                    "message_type": MessageTypeEnum.WORKFLOW_END,
-                    "message_sub_type": None,
-                    "status": ToolStatus.SUCCESS,
-                    "timestamp": "2025-01-01T12:00:00+00:00",
-                    "tool_info": None,
-                    "additional_context": None,
-                },
-            ],
+            "ui_chat_log": [],
         }
 
     # pylint: disable=too-many-positional-arguments
@@ -58,7 +46,7 @@ class TestHandoverAgent:
                         tool_calls=[
                             ToolCall(
                                 id="1",
-                                name=str(HANDOVER_TOOL_NAME),
+                                name=str(HandoverTool.tool_title),
                                 args={"summary": "This is summary"},
                             )
                         ],
@@ -66,18 +54,7 @@ class TestHandoverAgent:
                 ],
                 True,
                 [],
-                [
-                    {
-                        "content": "Workflow completed successfully",
-                        "correlation_id": None,
-                        "message_type": MessageTypeEnum.WORKFLOW_END,
-                        "message_sub_type": None,
-                        "status": ToolStatus.SUCCESS,
-                        "timestamp": "2025-01-01T12:00:00+00:00",
-                        "tool_info": None,
-                        "additional_context": None,
-                    },
-                ],
+                [],
             ),
             (
                 "test_agent",
@@ -89,18 +66,7 @@ class TestHandoverAgent:
                 ],
                 False,
                 [],
-                [
-                    {
-                        "content": "Workflow completed successfully",
-                        "correlation_id": None,
-                        "message_type": MessageTypeEnum.WORKFLOW_END,
-                        "message_sub_type": None,
-                        "status": ToolStatus.SUCCESS,
-                        "timestamp": "2025-01-01T12:00:00+00:00",
-                        "tool_info": None,
-                        "additional_context": None,
-                    },
-                ],
+                [],
             ),
             (
                 "test_agent",
@@ -122,7 +88,7 @@ class TestHandoverAgent:
                         tool_calls=[
                             ToolCall(
                                 id="2",
-                                name=str(HANDOVER_TOOL_NAME),
+                                name=str(HandoverTool.tool_title),
                                 args={"summary": "This is awesome summary"},
                             )
                         ],
@@ -145,16 +111,6 @@ class TestHandoverAgent:
                         "tool_info": None,
                         "additional_context": None,
                     },
-                    {
-                        "content": "Workflow completed successfully",
-                        "correlation_id": None,
-                        "message_type": MessageTypeEnum.WORKFLOW_END,
-                        "message_sub_type": None,
-                        "status": ToolStatus.SUCCESS,
-                        "timestamp": "2025-01-01T12:00:00+00:00",
-                        "tool_info": None,
-                        "additional_context": None,
-                    },
                 ],
             ),
             (
@@ -166,7 +122,7 @@ class TestHandoverAgent:
                         tool_calls=[
                             ToolCall(
                                 id="1",
-                                name=str(HANDOVER_TOOL_NAME),
+                                name=str(HandoverTool.tool_title),
                                 args={"summary": "This is summary"},
                             )
                         ],
@@ -185,16 +141,6 @@ class TestHandoverAgent:
                         "tool_info": None,
                         "additional_context": None,
                     },
-                    {
-                        "content": "Workflow completed successfully",
-                        "correlation_id": None,
-                        "message_type": MessageTypeEnum.WORKFLOW_END,
-                        "message_sub_type": None,
-                        "status": ToolStatus.SUCCESS,
-                        "timestamp": "2025-01-01T12:00:00+00:00",
-                        "tool_info": None,
-                        "additional_context": None,
-                    },
                 ],
             ),
             (
@@ -207,18 +153,7 @@ class TestHandoverAgent:
                 ],
                 True,
                 [],
-                [
-                    {
-                        "content": "Workflow completed successfully",
-                        "correlation_id": None,
-                        "message_type": MessageTypeEnum.WORKFLOW_END,
-                        "message_sub_type": None,
-                        "status": ToolStatus.SUCCESS,
-                        "timestamp": "2025-01-01T12:00:00+00:00",
-                        "tool_info": None,
-                        "additional_context": None,
-                    },
-                ],
+                [],
             ),
             (
                 "test_agent",
@@ -229,7 +164,7 @@ class TestHandoverAgent:
                         tool_calls=[
                             ToolCall(
                                 id="1",
-                                name=str(HANDOVER_TOOL_NAME),
+                                name=str(HandoverTool.tool_title),
                                 args={},  # Empty arguments
                             )
                         ],
@@ -237,18 +172,7 @@ class TestHandoverAgent:
                 ],
                 True,
                 [],
-                [
-                    {
-                        "content": "Workflow completed successfully",
-                        "correlation_id": None,
-                        "message_type": MessageTypeEnum.WORKFLOW_END,
-                        "message_sub_type": None,
-                        "status": ToolStatus.SUCCESS,
-                        "timestamp": "2025-01-01T12:00:00+00:00",
-                        "tool_info": None,
-                        "additional_context": None,
-                    },
-                ],
+                [],
             ),
             (
                 "test_agent",
@@ -259,7 +183,7 @@ class TestHandoverAgent:
                         tool_calls=[
                             ToolCall(
                                 id="1",
-                                name=str(HANDOVER_TOOL_NAME),
+                                name=str(HandoverTool.tool_title),
                                 args={"summary": ""},  # Empty summary value
                             )
                         ],
@@ -267,18 +191,7 @@ class TestHandoverAgent:
                 ],
                 True,
                 [],
-                [
-                    {
-                        "content": "Workflow completed successfully",
-                        "message_sub_type": None,
-                        "correlation_id": None,
-                        "message_type": MessageTypeEnum.WORKFLOW_END,
-                        "status": ToolStatus.SUCCESS,
-                        "timestamp": "2025-01-01T12:00:00+00:00",
-                        "tool_info": None,
-                        "additional_context": None,
-                    },
-                ],
+                [],
             ),
         ],
     )
@@ -296,7 +209,6 @@ class TestHandoverAgent:
             2025, 1, 1, 12, 0, tzinfo=timezone.utc
         )
         mock_datetime.timezone = timezone
-        current_feature_flag_context.set({"duo_workflow_use_handover_summary"})
 
         state = WorkflowState(
             plan=Plan(steps=[]),

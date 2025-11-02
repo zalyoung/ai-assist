@@ -1,11 +1,15 @@
 syntax = "proto3";
 
+import "google/protobuf/struct.proto";
+
 option go_package = "gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/clients/gopb";
 option ruby_package = "DuoWorkflowService";
 
 service DuoWorkflow {
     rpc ExecuteWorkflow (stream ClientEvent) returns (stream Action);
     rpc GenerateToken (GenerateTokenRequest) returns (GenerateTokenResponse);
+    rpc ListTools (ListToolsRequest) returns (ListToolsResponse);
+    rpc ListFlows (ListFlowsRequest) returns (ListFlowsResponse);
 }
 
 message ClientEvent {
@@ -13,6 +17,7 @@ message ClientEvent {
         StartWorkflowRequest startRequest = 1;
         ActionResponse actionResponse = 2;
         HeartbeatRequest heartbeat = 3;
+        StopWorkflowRequest stopWorkflow = 4;
     }
 }
 
@@ -27,11 +32,14 @@ message StartWorkflowRequest {
     repeated McpTool mcpTools = 8;
     repeated AdditionalContext additional_context = 9;
     optional Approval approval = 10;
+    optional google.protobuf.Struct flowConfig = 11;
+    optional string flowConfigSchemaVersion = 12;
+    repeated string preapproved_tools = 13;
 }
 
 message ActionResponse {
     string requestID = 1;
-    string response = 2;
+    optional string response = 2;
     oneof response_type {
         PlainTextResponse plainTextResponse = 3;
         HttpResponse httpResponse = 4;
@@ -40,6 +48,10 @@ message ActionResponse {
 
 message HeartbeatRequest {
     int64 timestamp = 1;
+}
+
+message StopWorkflowRequest {
+    string reason = 1;
 }
 
 message PlainTextResponse {
@@ -69,6 +81,7 @@ message Action {
         FindFiles findFiles = 11;
         RunMCPTool runMCPTool = 12;
         Mkdir mkdir = 13;
+        ReadFiles runReadFiles = 14;
     };
 }
 
@@ -82,6 +95,12 @@ message RunCommandAction {
 
 message ReadFile {
     string filepath = 1;
+    optional int64 limit = 2;
+    optional int64 offset = 3;
+}
+
+message ReadFiles {
+    repeated string filepaths = 1;
 }
 
 message WriteFile {
@@ -114,6 +133,32 @@ message GenerateTokenRequest {
 message GenerateTokenResponse {
     string token = 1;
     int64 expiresAt = 2;
+}
+
+message ListToolsRequest {
+    // Intentionally empty
+}
+
+message ListToolsResponse {
+  repeated google.protobuf.Struct tools = 1;
+  repeated google.protobuf.Struct eval_dataset = 2;
+}
+
+
+message ListFlowsRequest {
+    optional ListFlowsRequestFilter filters = 1;
+}
+
+message ListFlowsRequestFilter {
+    reserved 1;
+    reserved "name";
+    repeated string flow_identifier = 4;
+    repeated string environment = 2;
+    repeated string version = 3;
+}
+
+message ListFlowsResponse {
+  repeated google.protobuf.Struct configs = 1;
 }
 
 message NewCheckpoint {
@@ -170,4 +215,18 @@ message Approval {
 
 message Mkdir {
     string directory_path = 1;
+}
+
+message OsInformationContext {
+    string platform = 1;
+    string architecture = 2;
+}
+
+message ShellInformationContext {
+    string shell_name = 1;
+    string shell_type = 2;
+    optional string shell_variant = 3;
+    optional string shell_environment = 4;
+    optional bool ssh_session = 5;
+    optional string cwd = 6;
 }

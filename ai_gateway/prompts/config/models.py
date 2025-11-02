@@ -10,6 +10,7 @@ __all__ = [
     "ChatLiteLLMParams",
     "ChatAnthropicParams",
     "ChatAmazonQParams",
+    "ChatOpenAIParams",
 ]
 
 
@@ -17,11 +18,13 @@ class ModelClassProvider(StrEnum):
     LITE_LLM = "litellm"
     ANTHROPIC = "anthropic"
     AMAZON_Q = "amazon_q"
+    OPENAI = "openai"
 
 
 class BaseModelParams(BaseModel):
     model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
+    model: str | None = None
     temperature: float | None = None
     top_p: float | None = None
     top_k: int | None = None
@@ -48,7 +51,11 @@ class ChatAmazonQParams(BaseModelParams):
     default_headers: Mapping[str, str] | None = None
 
 
+class ChatOpenAIParams(BaseModelParams):
+    model_class_provider: Literal[ModelClassProvider.OPENAI]
+
+
 TypeModelParams = Annotated[
-    ChatLiteLLMParams | ChatAnthropicParams | ChatAmazonQParams,
+    ChatLiteLLMParams | ChatAnthropicParams | ChatAmazonQParams | ChatOpenAIParams,
     Field(discriminator="model_class_provider"),
 ]

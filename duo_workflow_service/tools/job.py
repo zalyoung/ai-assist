@@ -1,11 +1,14 @@
 import json
 from typing import Any, List, NamedTuple, Optional, Type
 
+import structlog
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.gitlab.url_parser import GitLabUrlParseError, GitLabUrlParser
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
 from duo_workflow_service.tools.gitlab_resource_input import ProjectResourceInput
+
+log = structlog.stdlib.get_logger("workflow")
 
 
 class JobURLValidationResult(NamedTuple):
@@ -101,7 +104,7 @@ class GetLogsFromJob(DuoBaseTool):
                 None if project_id is None else str(project_id), job_id, errors
             )
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.get("url", None)
         project_id = kwargs.get("project_id", None)
         job_id = kwargs.get("job_id", None)
@@ -112,11 +115,20 @@ class GetLogsFromJob(DuoBaseTool):
             return json.dumps({"error": "; ".join(validation_result.errors)})
 
         try:
-            trace = await self.gitlab_client.aget(
+            response = await self.gitlab_client.aget(
                 path=f"/api/v4/projects/{validation_result.project_id}/jobs/{validation_result.job_id}/trace",
                 parse_json=False,
+                use_http_response=True,
             )
 
+            if not response.is_success():
+                log.error(
+                    "Failed to fetch job trace: status_code=%s, response=%s",
+                    response.status_code,
+                    response.body,
+                )
+
+            trace = response.body
             if not trace:
                 return "No job found"
 
@@ -124,7 +136,9 @@ class GetLogsFromJob(DuoBaseTool):
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: GetLogsFromJobInput) -> str:
+    def format_display_message(
+        self, args: GetLogsFromJobInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Get logs for {args.url}"
         return f"Get logs for job #{args.job_id} in project {args.project_id}"

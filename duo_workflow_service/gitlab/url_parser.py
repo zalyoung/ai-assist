@@ -8,9 +8,14 @@ GROUP_URL_REGEX = r"^(?:groups/)?(.+?)(?:/-/.*)?$"
 EPIC_URL_REGEX = r"^(?:groups/)?(.+?)/-/epics/(\d+)"
 MR_URL_REGEX = r"^(.+?)/-/merge_requests/(\d+)"
 JOB_URL_REGEX = r"^(.+?)/-/jobs/(\d+)"
+PIPELINE_URL_REGEX = r"^(.+?)/-/pipelines/(\d+)"
 REPOSITORY_FILE_URL_REGEX = r"^(.+?)/-/blob/([^/]+)/(.+)$"
 COMMIT_URL_REGEX = r"^(.+?)/-/commit/([a-fA-F0-9]{5,40})"
-WORK_ITEM_URL_REGEX = r"^(?:groups/)?(?P<full_path>.+)/-/work_items/(?P<iid>\d+)$"
+WORK_ITEM_URL_REGEX = (
+    r"^(?:groups/)?(?P<full_path>.+)/-/(work_items|issues|epics)/(?P<iid>\d+)$"
+)
+
+SESSION_URL_PATH = "/-/automate/agent-sessions/"
 
 
 class ParsedWorkItemUrl(NamedTuple):
@@ -293,6 +298,35 @@ class GitLabUrlParser:
         return encoded_path, job_id
 
     @staticmethod
+    def parse_pipeline_url(url: str, gitlab_host: str) -> Tuple[str, int]:
+        """Extract project path and pipeline ID from a GitLab pipeline URL.
+
+        Example URL:
+        - https://gitlab.example.com/namespace/project/-/pipelines/42
+
+        Args:
+            url: The GitLab pipeline URL to parse
+            gitlab_host: Optional GitLab host to validate against
+
+        Returns:
+            A tuple containing the URL-encoded project path and the pipeline ID
+
+        Raises:
+            GitLabUrlParseError: If the URL cannot be parsed or if the netloc doesn't match gitlab_host
+        """
+        GitLabUrlParser._validate_url_netloc(url, gitlab_host)
+
+        components = GitLabUrlParser._extract_path_components(
+            url, PIPELINE_URL_REGEX, "Could not parse pipeline URL"
+        )
+
+        # URL-encode the project path for API calls
+        encoded_path = quote(components[0], safe="")
+        pipeline_id = int(components[1])
+
+        return encoded_path, pipeline_id
+
+    @staticmethod
     def parse_repository_file_url(url: str, gitlab_host: str) -> Tuple[str, str, str]:
         """Parse GitLab URL into project path, ref, and file path components.
 
@@ -377,8 +411,10 @@ class GitLabUrlParser:
             parsed_url = urlparse(url)
             path = parsed_url.path.strip("/")
 
-            # Check if it's a work item URL
-            if "/-/work_items/" not in path:
+            if not any(
+                pattern in path
+                for pattern in ["/-/work_items/", "/-/issues/", "/-/epics/"]
+            ):
                 raise GitLabUrlParseError(f"Not a work item URL: {url}")
 
             parent_type = GitLabUrlParser.detect_parent_type(url)
@@ -388,14 +424,14 @@ class GitLabUrlParser:
                 url, WORK_ITEM_URL_REGEX, "Could not parse work item URL"
             )
 
-            if len(components) < 2:
+            if len(components) < 3:
                 raise GitLabUrlParseError(f"Invalid work item URL format: {url}")
 
             full_path = components[0]
 
             # Validate work item IID
             try:
-                work_item_iid = int(components[1])
+                work_item_iid = int(components[2])
                 if work_item_iid < 1:
                     raise ValueError("Work item IID must be a positive integer")
             except ValueError as ve:
@@ -414,5 +450,19 @@ class GitLabUrlParser:
     @staticmethod
     def detect_parent_type(url: str) -> Literal["group", "project"]:
         """Detect whether a GitLab URL refers to a group or project based on path."""
-        path = urlparse(url).path.lower()
-        return "group" if "/groups/" in path else "project"
+        path = urlparse(url).path.strip("/").lower()
+
+        if path.startswith("groups/"):
+            return "group"
+
+        if path.startswith("projects/"):
+            return "project"
+
+        # fallback for ambiguous paths (e.g., /gitlab-org or /gitlab-org/project)
+        parts = path.split("/")
+        if len(parts) == 1:
+            return "group"
+        if len(parts) >= 2:
+            return "project"
+
+        return "project"  # default fallback

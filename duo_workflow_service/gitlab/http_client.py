@@ -5,15 +5,21 @@ from typing import Any, Callable, Dict, Optional, Union
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
+from duo_workflow_service.tracking.errors import log_exception
+
 # Setup logger
 logger = logging.getLogger(__name__)
 
 
 class GitLabHttpResponse:
-    def __init__(self, status_code, body, headers=[]):
+    def __init__(self, status_code, body, headers={}):
         self.status_code = status_code
         self.body = body
         self.headers = headers
+
+    def is_success(self) -> bool:
+        """Check if the HTTP response indicates success (2xx status codes)."""
+        return 200 <= self.status_code < 300
 
 
 def checkpoint_decoder(json_object: dict):
@@ -59,7 +65,7 @@ class GitlabHttpClient(ABC):
         path: str,
         body: str,
         parse_json: bool = True,
-        use_http_response: bool = False,
+        use_http_response: bool = True,
     ) -> Any:
         return await self._call(
             path,
@@ -131,9 +137,13 @@ class GitlabHttpClient(ABC):
 
             return {}
         except json.JSONDecodeError as e:
-            logger.error(f"JSON decode error: {str(e)}. ")
-            logger.error(
-                f"Raw response type: {type(response)}, content: {repr(response)}"
+            log_exception(
+                e,
+                extra={
+                    "context": "JSON decode error",
+                    "response_type": type(response),
+                    "content": repr(response),
+                },
             )
             return {}
 

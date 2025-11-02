@@ -1,5 +1,4 @@
 import time
-import traceback
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from enum import StrEnum
@@ -12,11 +11,21 @@ from gitlab_cloud_connector.auth import (
     X_GITLAB_HOST_NAME_HEADER,
     X_GITLAB_INSTANCE_ID_HEADER,
     X_GITLAB_REALM_HEADER,
+    X_GITLAB_VERSION_HEADER,
 )
 from grpc.aio import ServerInterceptor
 from prometheus_client import REGISTRY, Counter
 
 from duo_workflow_service.tracking import MonitoringContext, current_monitoring_context
+from duo_workflow_service.tracking.client_type_context import client_type
+from duo_workflow_service.tracking.duo_workflow_metrics import (
+    METADATA_LABELS,
+    build_metadata_labels,
+)
+from duo_workflow_service.tracking.errors import log_exception
+from duo_workflow_service.tracking.language_server_context import (
+    language_server_version,
+)
 
 log = structlog.stdlib.get_logger("grpc")
 
@@ -34,7 +43,14 @@ class MonitoringInterceptor(ServerInterceptor):
         self._requests_counter: Counter = Counter(
             "grpc_server_handled_total",
             "Total number of RPCs completed on the server, regardless of success or failure.",
-            ["grpc_type", "grpc_service", "grpc_method", "grpc_code"],
+            [
+                "grpc_type",
+                "grpc_service",
+                "grpc_method",
+                "grpc_code",
+                "flow_type",
+            ]
+            + METADATA_LABELS,
             registry=registry,
         )
 
@@ -143,8 +159,6 @@ class MonitoringInterceptor(ServerInterceptor):
         servicer_context,
         invocation_metadata,
     ):
-        exception_fields = {}
-
         start_time_total = time.perf_counter()
         start_time_cpu = time.process_time()
         request_arrived_at = datetime.now(timezone.utc)
@@ -159,7 +173,9 @@ class MonitoringInterceptor(ServerInterceptor):
                 grpc_method_name,
                 servicer_context.code(),
             )
-        except Exception as e:
+        except (
+            BaseException
+        ) as e:  # We handle all BaseException to ensure we include asyncio.CancelledError
             self._handle_error(
                 e,
                 grpc_type,
@@ -168,14 +184,16 @@ class MonitoringInterceptor(ServerInterceptor):
                 servicer_context,
             )
 
-            exception_fields["exception_message"] = str(e)
-            exception_fields["exception_class"] = type(e).__name__
-            exception_fields["exception_backtrace"] = traceback.format_exc()
+            log_exception(e)
 
             raise e
         finally:
             elapsed_time = time.perf_counter() - start_time_total
             cpu_time = time.process_time() - start_time_cpu
+            servicer_context_code = ""
+
+            if context_code := servicer_context.code():
+                servicer_context_code = context_code.name
 
             fields = {
                 "duration_s": elapsed_time,
@@ -184,9 +202,8 @@ class MonitoringInterceptor(ServerInterceptor):
                 "grpc_type": grpc_type,
                 "grpc_service_name": grpc_service_name,
                 "grpc_method_name": grpc_method_name,
-                "servicer_context_code": (
-                    servicer_context.code() or grpc.StatusCode.OK
-                ).name,
+                "servicer_context_code": servicer_context_code,
+                "servicer_context_details": servicer_context.details(),
                 "gitlab_host_name": invocation_metadata.get(
                     X_GITLAB_HOST_NAME_HEADER.lower()
                 ),
@@ -197,9 +214,17 @@ class MonitoringInterceptor(ServerInterceptor):
                 "gitlab_authentication_type": invocation_metadata.get(
                     AUTH_TYPE_HEADER.lower()
                 ),
+                "gitlab_version": invocation_metadata.get(
+                    X_GITLAB_VERSION_HEADER.lower()
+                ),
                 "user_agent": invocation_metadata.get("user-agent"),
             }
-            fields.update(exception_fields)
+
+            if lsp_version := language_server_version.get():
+                fields["language_server_version"] = str(lsp_version.version)
+
+            if client_type_value := client_type.get():
+                fields["gitlab_client_type"] = client_type_value
 
             context: MonitoringContext = current_monitoring_context.get()
             fields.update(context.model_dump())
@@ -212,7 +237,7 @@ class MonitoringInterceptor(ServerInterceptor):
     # pylint: disable=too-many-positional-arguments
     def _handle_error(
         self,
-        e: Exception,  # pylint: disable=unused-argument
+        e: BaseException,  # pylint: disable=unused-argument
         grpc_type: GRPCMethodType,
         grpc_service_name: str,
         grpc_method_name: str,
@@ -237,9 +262,17 @@ class MonitoringInterceptor(ServerInterceptor):
     ) -> None:
         grpc_code = grpc_code or grpc.StatusCode.OK
 
+        context: MonitoringContext = current_monitoring_context.get()
+
+        flow_type = "unknown"
+        if context and context.workflow_definition:
+            flow_type = context.workflow_definition
+
         self._requests_counter.labels(
             grpc_type=grpc_type,
             grpc_service=grpc_service_name,
             grpc_method=grpc_method_name,
             grpc_code=grpc_code.name,
+            flow_type=flow_type,
+            **build_metadata_labels(),
         ).inc()

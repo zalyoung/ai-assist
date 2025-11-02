@@ -1,10 +1,13 @@
 import json
+import logging
 from typing import Any, Dict, Optional, Tuple, Type
 
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
 from duo_workflow_service.tools.gitlab_resource_input import ProjectResourceInput
+
+logger = logging.getLogger(__name__)
 
 
 class BaseAuditEventsInput(BaseModel):
@@ -38,7 +41,8 @@ class BaseAuditEventsInput(BaseModel):
 class ListInstanceAuditEventsInput(BaseAuditEventsInput):
     entity_type: Optional[str] = Field(
         default=None,
-        description="Return audit events for the given entity type. Valid values are: User, Group, Project, or Gitlab::Audit::InstanceScope.",
+        description="Return audit events for the given entity type. Valid values are: User, Group, Project, or "
+        "Gitlab::Audit::InstanceScope.",
     )
     entity_id: Optional[int] = Field(
         default=None,
@@ -88,17 +92,25 @@ class BaseAuditEventsTool(DuoBaseTool):
                 path=api_path,
                 params=params,
                 parse_json=True,
+                use_http_response=True,
             )
 
-            if isinstance(response, dict) and (
-                "message" in response or "error" in response
+            if not response.is_success():
+                logger.error(
+                    "API error - Status: %s, Body: %s",
+                    response.status_code,
+                    response.body,
+                )
+
+            if isinstance(response.body, dict) and (
+                "message" in response.body or "error" in response.body
             ):
-                error_msg = response.get(
-                    "message", response.get("error", "Unknown error")
+                error_msg = response.body.get(
+                    "message", response.body.get("error", "Unknown error")
                 )
                 return [], {"error": error_msg}
 
-            audit_events = response
+            audit_events = response.body
             all_audit_events.extend(audit_events)
 
             # Get total pages from headers if available
@@ -195,7 +207,7 @@ class ListInstanceAuditEvents(BaseAuditEventsTool):
     """
     args_schema: Type[BaseModel] = ListInstanceAuditEventsInput  # type: ignore
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         # Validate entity_id requires entity_type
         if kwargs.get("entity_id") and not kwargs.get("entity_type"):
             return self._format_error("entity_id requires entity_type to be specified")
@@ -204,7 +216,9 @@ class ListInstanceAuditEvents(BaseAuditEventsTool):
             api_path="/api/v4/audit_events", **kwargs
         )
 
-    def format_display_message(self, args: ListInstanceAuditEventsInput) -> str:
+    def format_display_message(
+        self, args: ListInstanceAuditEventsInput, _tool_response: Any = None
+    ) -> str:
         if args.entity_type and args.entity_id:
             return f"List instance audit events for {args.entity_type} {args.entity_id}"
         return "List instance audit events"
@@ -233,7 +247,7 @@ class ListGroupAuditEvents(BaseAuditEventsTool):
     """
     args_schema: Type[BaseModel] = ListGroupAuditEventsInput  # type: ignore
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         group_id = kwargs.get("group_id")
         group_path = kwargs.get("group_path")
 
@@ -251,7 +265,9 @@ class ListGroupAuditEvents(BaseAuditEventsTool):
             api_path=f"/api/v4/groups/{group_identifier}/audit_events", **kwargs
         )
 
-    def format_display_message(self, args: ListGroupAuditEventsInput) -> str:
+    def format_display_message(
+        self, args: ListGroupAuditEventsInput, _tool_response: Any = None
+    ) -> str:
         if args.group_path:
             return f"List audit events for group {args.group_path}"
         return f"List audit events for group {args.group_id}"
@@ -282,7 +298,7 @@ class ListProjectAuditEvents(BaseAuditEventsTool):
     """
     args_schema: Type[BaseModel] = ListProjectAuditEventsInput  # type: ignore
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.get("url")
         project_id = kwargs.get("project_id")
 
@@ -298,7 +314,9 @@ class ListProjectAuditEvents(BaseAuditEventsTool):
             api_path=f"/api/v4/projects/{project_id}/audit_events", **kwargs
         )
 
-    def format_display_message(self, args: ListProjectAuditEventsInput) -> str:
+    def format_display_message(
+        self, args: ListProjectAuditEventsInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"List audit events for {args.url}"
         return f"List audit events for project {args.project_id}"

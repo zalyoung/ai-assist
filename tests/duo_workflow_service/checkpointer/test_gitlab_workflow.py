@@ -1,10 +1,11 @@
-import base64
+import asyncio
 import json
+from asyncio import CancelledError
 from typing import Any, Optional, Sequence, TypedDict
-from unittest.mock import AsyncMock, Mock, call, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 import pytest
-from dependency_injector import containers
+from gitlab_cloud_connector import CloudConnectorUser, UserClaims
 from langchain_core.messages import SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import (
@@ -23,7 +24,12 @@ from duo_workflow_service.gitlab.http_client import (
     GitLabHttpResponse,
     checkpoint_decoder,
 )
+from duo_workflow_service.interceptors.authentication_interceptor import current_user
 from duo_workflow_service.json_encoder.encoder import CustomEncoder
+from duo_workflow_service.status_updater.gitlab_status_updater import (
+    UnsupportedStatusEvent,
+)
+from lib.billing_events.client import BillingEventsClient
 from lib.internal_events import InternalEventAdditionalProperties
 from lib.internal_events.event_enum import (
     CategoryEnum,
@@ -37,8 +43,8 @@ class CustomRunnableConfig(TypedDict):
     configurable: Optional[dict]
 
 
-@pytest.fixture
-def http_client_for_retry(http_client, workflow_id):
+@pytest.fixture(name="http_client_for_retry")
+def http_client_for_retry_fixture(http_client, workflow_id):
     async def mock_aget(path, **kwargs):
         if (
             path
@@ -55,7 +61,7 @@ def http_client_for_retry(http_client, workflow_id):
             ]
         elif path == f"/api/v4/ai/duo_workflows/workflows/{workflow_id}":
             # Return status for workflow completion
-            return {"status": "finished"}
+            return GitLabHttpResponse(status_code=200, body={"status": "finished"})
         else:
             raise ValueError(f"Unexpected path: {path}")
 
@@ -66,24 +72,26 @@ def http_client_for_retry(http_client, workflow_id):
     return http_client
 
 
-@pytest.fixture
-def config() -> CustomRunnableConfig:
+@pytest.fixture(name="config")
+def config_fixture() -> CustomRunnableConfig:
     return {"configurable": {"thread_id": "1234", "checkpoint_id": "5678"}}
 
 
-@pytest.fixture
-def http_client():
+@pytest.fixture(name="http_client")
+def http_client_fixture():
     return AsyncMock()
 
 
-@pytest.fixture
-def workflow_id():
-    return "1234"
+@pytest.fixture(name="billing_event_client")
+def billing_event_client_fixture():
+    return MagicMock(spec=BillingEventsClient)
 
 
-@pytest.fixture
-def workflow_type():
-    return CategoryEnum.WORKFLOW_SOFTWARE_DEVELOPMENT
+@pytest.fixture(name="mock_user")
+def mock_user_fixture():
+    return CloudConnectorUser(
+        authenticated=True, claims=UserClaims(gitlab_instance_uid="test-instance-123")
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -91,8 +99,8 @@ def prepare_container(mock_duo_workflow_service_container):
     pass
 
 
-@pytest.fixture
-def workflow_config():
+@pytest.fixture(name="workflow_config")
+def workflow_config_fixture():
     return {
         "first_checkpoint": None,
         "workflow_status": "created",
@@ -103,8 +111,8 @@ def workflow_config():
     }
 
 
-@pytest.fixture
-def gitlab_workflow(
+@pytest.fixture(name="gitlab_workflow")
+def gitlab_workflow_fixture(
     http_client,
     workflow_id,
     workflow_type,
@@ -118,8 +126,8 @@ def gitlab_workflow(
     )
 
 
-@pytest.fixture
-def checkpoint_data():
+@pytest.fixture(name="checkpoint_data")
+def checkpoint_data_fixture():
     return [
         {
             "thread_ts": "5678",
@@ -139,15 +147,17 @@ def checkpoint_data():
     ]
 
 
-@pytest.fixture
-def checkpoint_metadata():
+@pytest.fixture(name="checkpoint_metadata")
+def checkpoint_metadata_fixture():
     metadata = CheckpointMetadata()
     metadata["writes"] = {"some_node": {"status": "Created", "last_human_input": {}}}
     return metadata
 
 
 @pytest.mark.asyncio
+@patch("duo_workflow_service.checkpointer.gitlab_workflow.duo_workflow_metrics")
 async def test_workflow_event_tracking_for_cancelled_workflow(
+    mock_duo_workflow_metrics,
     gitlab_workflow,
     http_client,
     workflow_id,
@@ -177,9 +187,13 @@ async def test_workflow_event_tracking_for_cancelled_workflow(
             path
             == f"/api/v4/ai/duo_workflows/workflows/{workflow_id}/checkpoints?per_page=1"
         ):
-            return []  # No checkpoints for a new workflow
+            return GitLabHttpResponse(
+                status_code=200, body=[]
+            )  # No checkpoints for a new workflow
         elif path == f"/api/v4/ai/duo_workflows/workflows/{workflow_id}":
-            return {"status": "stopped"}  # Workflow was cancelled
+            return GitLabHttpResponse(
+                status_code=200, body={"status": "stopped"}
+            )  # Workflow was cancelled
         raise ValueError(f"Unexpected path: {path}")
 
     async def mock_apatch(path, **kwargs):
@@ -196,6 +210,10 @@ async def test_workflow_event_tracking_for_cancelled_workflow(
         body=json.dumps({"status_event": WorkflowStatusEventEnum.START.value}),
         parse_json=True,
         use_http_response=True,
+    )
+
+    mock_duo_workflow_metrics.count_agent_platform_session_start.assert_called_once_with(
+        flow_type=workflow_type.value,
     )
 
     assert internal_event_client.track_event.call_count == 2
@@ -222,9 +240,15 @@ async def test_workflow_event_tracking_for_cancelled_workflow(
         ]
     )
 
+    mock_duo_workflow_metrics.count_agent_platform_session_success.assert_called_once_with(
+        flow_type=workflow_type.value,
+    )
+
 
 @pytest.mark.asyncio
+@patch("duo_workflow_service.checkpointer.gitlab_workflow.duo_workflow_metrics")
 async def test_workflow_context_manager_success(
+    mock_duo_workflow_metrics,
     gitlab_workflow,
     http_client,
     workflow_id,
@@ -254,9 +278,11 @@ async def test_workflow_context_manager_success(
             path
             == f"/api/v4/ai/duo_workflows/workflows/{workflow_id}/checkpoints?per_page=1"
         ):
-            return []  # No checkpoints for a new workflow
+            return GitLabHttpResponse(
+                status_code=200, body=[]
+            )  # No checkpoints for a new workflow
         elif path == f"/api/v4/ai/duo_workflows/workflows/{workflow_id}":
-            return {"status": "finished"}
+            return GitLabHttpResponse(status_code=200, body={"status": "finished"})
         raise ValueError(f"Unexpected path: {path}")
 
     async def mock_apatch(path, **kwargs):
@@ -273,6 +299,10 @@ async def test_workflow_context_manager_success(
         body=json.dumps({"status_event": WorkflowStatusEventEnum.START.value}),
         parse_json=True,
         use_http_response=True,
+    )
+
+    mock_duo_workflow_metrics.count_agent_platform_session_start.assert_called_once_with(
+        flow_type=workflow_type.value,
     )
 
     assert internal_event_client.track_event.call_count == 2
@@ -300,11 +330,17 @@ async def test_workflow_context_manager_success(
         ]
     )
 
+    mock_duo_workflow_metrics.count_agent_platform_session_success.assert_called_once_with(
+        flow_type=workflow_type.value,
+    )
+
 
 @pytest.mark.asyncio
+@patch("duo_workflow_service.checkpointer.gitlab_workflow.duo_workflow_metrics")
 @patch("duo_workflow_service.checkpointer.gitlab_workflow.log_exception")
 async def test_workflow_context_manager_startup_error(
     mock_log_exception,
+    mock_duo_workflow_metrics,
     http_client,
     workflow_id,
     workflow_type,
@@ -328,22 +364,28 @@ async def test_workflow_context_manager_startup_error(
         call_count += 1
 
         if call_count == 1:
-            # First call (START status) raises an exception
-            raise ValueError("Startup error simulated")
+            # First call (START status) returns 400
+            return GitLabHttpResponse(
+                status_code=400,
+                body={"message": "Can not start workflow that has status failed"},
+            )
         else:
             # Second call (DROP status) succeeds
             return GitLabHttpResponse(status_code=200, body={})
 
     http_client.apatch.side_effect = mock_apatch
 
-    with pytest.raises(ValueError) as exc_info:
+    with pytest.raises(UnsupportedStatusEvent) as exc_info:
         async with gitlab_workflow:
             pytest.fail("Context manager body should not execute")
 
-    assert str(exc_info.value) == "Startup error simulated"
+    assert (
+        str(exc_info.value)
+        == "Session status cannot be updated due to bad status event: start, error: {'message': 'Can not start workflow that has status failed'}"
+    )
 
-    # Verify that apatch was called twice - first with START (which failed) and then with DROP
-    assert http_client.apatch.call_count == 2
+    # Verify that apatch was called once - with START (which failed)
+    assert http_client.apatch.call_count == 1
 
     # Check the first call was START
     first_call = http_client.apatch.call_args_list[0]
@@ -353,32 +395,29 @@ async def test_workflow_context_manager_startup_error(
         == WorkflowStatusEventEnum.START.value
     )
 
-    # Check the second call was DROP
-    second_call = http_client.apatch.call_args_list[1]
-    assert second_call[1]["path"] == f"/api/v4/ai/duo_workflows/workflows/{workflow_id}"
-    assert (
-        json.loads(second_call[1]["body"])["status_event"]
-        == WorkflowStatusEventEnum.DROP.value
-    )
-
     internal_event_client.track_event.assert_called_once_with(
-        event_name=EventEnum.WORKFLOW_FINISH_FAILURE.value,
+        event_name=EventEnum.WORKFLOW_REJECT.value,
         additional_properties=InternalEventAdditionalProperties(
-            label=EventLabelEnum.WORKFLOW_FINISH_LABEL.value,
-            property="ValueError('Startup error simulated')",
+            label=EventLabelEnum.WORKFLOW_REJECT_LABEL.value,
+            property="UnsupportedStatusEvent(\"Session status cannot be updated due to bad status event: start, error: {'message': 'Can not start workflow that has status failed'}\")",
             value=workflow_id,
         ),
         category=workflow_type,
     )
 
-    # The log_exception for status update shouldn't be called since the second status update succeeded
-    mock_log_exception.assert_not_called()
+    assert mock_log_exception.call_count == 1
+    assert isinstance(mock_log_exception.call_args[0][0], UnsupportedStatusEvent)
+
+    # Verify the failure metric was called
+    mock_duo_workflow_metrics.count_agent_platform_session_failure.assert_not_called()
 
 
 @pytest.mark.asyncio
+@patch("duo_workflow_service.checkpointer.gitlab_workflow.duo_workflow_metrics")
 @patch("duo_workflow_service.checkpointer.gitlab_workflow.log_exception")
 async def test_workflow_context_manager_startup_error_with_status_update_failure(
     mock_log_exception,
+    mock_duo_workflow_metrics,
     http_client,
     workflow_id,
     workflow_type,
@@ -416,9 +455,9 @@ async def test_workflow_context_manager_startup_error_with_status_update_failure
     # Set up aget to return empty checkpoints (for a new workflow)
     async def mock_aget(path, **kwargs):
         if "checkpoints" in path:
-            return []
+            return GitLabHttpResponse(status_code=200, body=[])
         else:
-            return {"status": "created"}
+            return GitLabHttpResponse(status_code=200, body={"status": "created"})
 
     http_client.aget.side_effect = mock_aget
 
@@ -453,17 +492,28 @@ async def test_workflow_context_manager_startup_error_with_status_update_failure
             label=EventLabelEnum.WORKFLOW_FINISH_LABEL.value,
             property="ValueError('Startup error simulated')",
             value=workflow_id,
+            error_type="ValueError",
         ),
         category=workflow_type,
     )
 
     # Verify the status update error was logged
-    mock_log_exception.assert_called_once_with(
-        status_error,
-        extra={
-            "workflow_id": workflow_id,
-            "context": "Failed to update workflow status during startup error",
-        },
+    assert mock_log_exception.call_count == 2
+    assert isinstance(mock_log_exception.call_args_list[0][0][0], ValueError)
+    assert str(mock_log_exception.call_args_list[0][0][0]) == "Startup error simulated"
+    assert mock_log_exception.call_args_list[1][0][0] == status_error
+    assert (
+        mock_log_exception.call_args_list[1][1]["extra"]["workflow_id"] == workflow_id
+    )
+    assert (
+        mock_log_exception.call_args_list[1][1]["extra"]["context"]
+        == "Failed to update workflow status during startup error"
+    )
+
+    # Verify the failure metric was called
+    mock_duo_workflow_metrics.count_agent_platform_session_failure.assert_called_once_with(
+        flow_type=workflow_type.value,
+        failure_reason="ValueError",
     )
 
 
@@ -568,7 +618,9 @@ async def test_workflow_context_manager_resume_interrupted_approval(
 
 
 @pytest.mark.asyncio
+@patch("duo_workflow_service.checkpointer.gitlab_workflow.duo_workflow_metrics")
 async def test_workflow_context_manager_retry_success(
+    mock_duo_workflow_metrics,
     gitlab_workflow,
     http_client_for_retry,
     workflow_id,
@@ -578,7 +630,7 @@ async def test_workflow_context_manager_retry_success(
     # Create a workflow config with a checkpoint and a status that will trigger RETRY
     workflow_config = {
         "first_checkpoint": {"checkpoint": "{}"},
-        "workflow_status": "created",  # Any status that's not INPUT_REQUIRED or PLAN_APPROVAL_REQUIRED
+        "workflow_status": "failed",  # Only statuses that can be retried should be used
         "agent_privileges_names": ["read_repository"],
         "pre_approved_agent_privileges_names": [],
         "mcp_enabled": True,
@@ -628,14 +680,51 @@ async def test_workflow_context_manager_retry_success(
         ]
     )
 
+    mock_duo_workflow_metrics.count_agent_platform_session_success.assert_called_once_with(
+        flow_type=workflow_type.value,
+    )
+    mock_duo_workflow_metrics.count_agent_platform_session_retry.assert_called_once_with(
+        flow_type=workflow_type.value,
+    )
+
 
 @pytest.mark.asyncio
+@patch("duo_workflow_service.checkpointer.gitlab_workflow.duo_workflow_metrics")
+@pytest.mark.parametrize(
+    "exception,expected_event_name,expected_additional_properties",
+    [
+        (
+            ValueError("Test error"),
+            EventEnum.WORKFLOW_FINISH_FAILURE.value,
+            InternalEventAdditionalProperties(
+                label=EventLabelEnum.WORKFLOW_FINISH_LABEL.value,
+                property="ValueError('Test error')",
+                value="1234",
+                error_type="ValueError",
+            ),
+        ),
+        (
+            asyncio.exceptions.CancelledError("Task cancelled"),
+            EventEnum.WORKFLOW_ABORTED.value,
+            InternalEventAdditionalProperties(
+                label=EventLabelEnum.WORKFLOW_FINISH_LABEL.value,
+                property="CancelledError('Task cancelled')",
+                value="1234",
+                error_type="CancelledError",
+            ),
+        ),
+    ],
+)
 async def test_workflow_context_manager_error(
+    mock_duo_workflow_metrics,
     gitlab_workflow,
     http_client,
     workflow_id,
     workflow_type,
     internal_event_client: Mock,
+    exception,
+    expected_event_name,
+    expected_additional_properties,
 ):
     # Create a workflow config with no checkpoint to trigger START
     workflow_config = {
@@ -658,22 +747,26 @@ async def test_workflow_context_manager_error(
     # Mock different responses for different API calls
     def mock_aget(path, **kwargs):
         if "checkpoints" in path:
-            return []
+            return GitLabHttpResponse(status_code=200, body=[])
         else:
-            return {"status": "running"}
+            return GitLabHttpResponse(status_code=200, body={"status": "running"})
 
     http_client.aget.side_effect = mock_aget
     http_client.apatch.return_value = GitLabHttpResponse(status_code=200, body={})
 
-    with pytest.raises(ValueError):
+    with pytest.raises(type(exception)):
         async with gitlab_workflow:
-            raise ValueError("Test error")
+            raise exception
 
     http_client.apatch.assert_called_with(
         path=f"/api/v4/ai/duo_workflows/workflows/{workflow_id}",
         body=json.dumps({"status_event": WorkflowStatusEventEnum.DROP.value}),
         parse_json=True,
         use_http_response=True,
+    )
+
+    mock_duo_workflow_metrics.count_agent_platform_session_start.assert_called_once_with(
+        flow_type=workflow_type.value,
     )
 
     assert internal_event_client.track_event.call_count == 2
@@ -690,23 +783,35 @@ async def test_workflow_context_manager_error(
                 category=workflow_type,
             ),
             call(
-                event_name=EventEnum.WORKFLOW_FINISH_FAILURE.value,
-                additional_properties=InternalEventAdditionalProperties(
-                    label=EventLabelEnum.WORKFLOW_FINISH_LABEL.value,
-                    property="ValueError('Test error')",
-                    value="1234",
-                ),
+                event_name=expected_event_name,
+                additional_properties=expected_additional_properties,
                 category=workflow_type,
             ),
         ]
     )
+
+    # Verify the failure metric was called
+    if isinstance(exception, ValueError):
+        mock_duo_workflow_metrics.count_agent_platform_session_failure.assert_called_once_with(
+            flow_type=workflow_type.value,
+            failure_reason="ValueError",
+        )
+
+    if isinstance(exception, CancelledError):
+        mock_duo_workflow_metrics.count_agent_platform_session_abort.assert_called_once_with(
+            flow_type=workflow_type.value,
+        )
 
 
 @pytest.mark.asyncio
 async def test_aget_tuple(
     gitlab_workflow, http_client, config, workflow_id, checkpoint_data
 ):
-    http_client.aget.return_value = checkpoint_data
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=checkpoint_data,
+    )
+    http_client.aget.return_value = mock_response
 
     result = await gitlab_workflow.aget_tuple(config)
 
@@ -725,6 +830,7 @@ async def test_aget_tuple(
     http_client.aget.assert_called_once_with(
         path=f"/api/v4/ai/duo_workflows/workflows/{workflow_id}/checkpoints",
         object_hook=checkpoint_decoder,
+        use_http_response=True,
     )
 
 
@@ -734,7 +840,11 @@ async def test_aget_tuple_when_config_has_no_checkpoint_id_and_checkpoints_prese
 ):
     config: CustomRunnableConfig = {"configurable": {"thread_id": workflow_id}}
 
-    http_client.aget.return_value = checkpoint_data
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=checkpoint_data,
+    )
+    http_client.aget.return_value = mock_response
 
     result = await gitlab_workflow.aget_tuple(config)
     assert result is not None
@@ -745,12 +855,17 @@ async def test_aget_tuple_when_config_has_no_checkpoint_id_and_checkpoints_prese
     http_client.aget.assert_called_once_with(
         path=f"/api/v4/ai/duo_workflows/workflows/{workflow_id}/checkpoints?per_page=1",
         object_hook=checkpoint_decoder,
+        use_http_response=True,
     )
 
 
 @pytest.mark.asyncio
 async def test_aget_tuple_no_checkpoints(gitlab_workflow, http_client, config):
-    http_client.aget.return_value = []
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=[],
+    )
+    http_client.aget.return_value = mock_response
     result = await gitlab_workflow.aget_tuple(config)
     assert result is None
 
@@ -761,9 +876,11 @@ async def test_aget_tuple_when_server_returns_non_success_response(
 ):
     config: CustomRunnableConfig = {"configurable": {"thread_id": workflow_id}}
 
-    gitlab_workflow._client.aget = AsyncMock(
-        return_value={"status": 400, "reason": "Bad request"}
+    mock_response = GitLabHttpResponse(
+        status_code=400,
+        body={"status": 400, "reason": "Bad request"},
     )
+    gitlab_workflow._client.aget = AsyncMock(return_value=mock_response)
 
     with pytest.raises(Exception) as exc_info:
         await gitlab_workflow.aget_tuple(config)
@@ -776,6 +893,7 @@ async def test_aget_tuple_when_server_returns_non_success_response(
     gitlab_workflow._client.aget.assert_called_once_with(
         path=f"/api/v4/ai/duo_workflows/workflows/{workflow_id}/checkpoints?per_page=1",
         object_hook=checkpoint_decoder,
+        use_http_response=True,
     )
 
 
@@ -795,7 +913,11 @@ async def test_alist(gitlab_workflow, http_client):
             "metadata": {"timestamp": "2024-01-02"},
         },
     ]
-    http_client.aget.return_value = checkpoints
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=checkpoints,
+    )
+    http_client.aget.return_value = mock_response
 
     results: list[CheckpointTuple] = [
         checkpoint async for checkpoint in gitlab_workflow.alist(None)
@@ -844,50 +966,6 @@ async def test_aput(
     assert result == {
         "configurable": {"thread_id": workflow_id, "checkpoint_id": checkpoint["id"]}
     }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "status_code,should_call_counter",
-    [
-        (200, False),
-        (400, True),
-        (500, True),
-    ],
-)
-async def test_aput_with_checkpoint_error(
-    gitlab_workflow,
-    http_client,
-    checkpoint_data,
-    checkpoint_metadata,
-    workflow_id,
-    status_code,
-    should_call_counter,
-):
-    config = {"configurable": {"checkpoint_id": "parent-checkpoint"}}
-    checkpoint = checkpoint_data[0]["checkpoint"]
-    checkpoint["channel_values"]["status"] = WorkflowStatusEnum.COMPLETED
-
-    http_client.apost.return_value = GitLabHttpResponse(
-        status_code=status_code, body={}
-    )
-    http_client.apatch.return_value = GitLabHttpResponse(status_code=200, body={})
-
-    with patch(
-        "duo_workflow_service.checkpointer.gitlab_workflow.duo_workflow_metrics"
-    ) as mock_metrics:
-        await gitlab_workflow.aput(
-            config, checkpoint, checkpoint_metadata, ChannelVersions()
-        )
-
-        if should_call_counter:
-            mock_metrics.count_checkpoint_error.assert_called_once_with(
-                endpoint=f"/api/v4/ai/duo_workflows/workflows/{workflow_id}/checkpoints",
-                status_code=status_code,
-                method="POST",
-            )
-        else:
-            mock_metrics.count_checkpoint_error.assert_not_called()
 
 
 def test_aput_with_no_status_update(
@@ -1084,3 +1162,164 @@ async def test_aput_writes_with_interrupt(gitlab_workflow, http_client):
             }
         ),
     )
+
+
+@pytest.mark.asyncio
+async def test_created_status_with_no_checkpoint_succeeds(
+    http_client,
+    workflow_id,
+    workflow_type,
+):
+    workflow_config = {
+        "first_checkpoint": None,
+        "workflow_status": WorkflowStatusEnum.CREATED,
+        "agent_privileges_names": ["read_repository"],
+        "pre_approved_agent_privileges_names": [],
+        "mcp_enabled": True,
+        "allow_agent_to_request_user": True,
+    }
+
+    gitlab_workflow = GitLabWorkflow(
+        http_client,
+        workflow_id,
+        workflow_type,
+        workflow_config,  # type: ignore[arg-type]
+    )
+
+    config: RunnableConfig = {"configurable": {}}
+
+    # This should succeed and return START event
+    status_event, event_property = await gitlab_workflow._get_initial_status_event(
+        config
+    )
+
+    assert status_event == WorkflowStatusEventEnum.START
+    assert event_property == EventPropertyEnum.WORKFLOW_ID
+
+
+@pytest.mark.asyncio
+async def test_created_status_with_existing_checkpoint_raises_error(
+    http_client,
+    workflow_id,
+    workflow_type,
+):
+    mock_checkpoint = {"checkpoint": "test_checkpoint_data"}
+    workflow_config = {
+        "first_checkpoint": mock_checkpoint,
+        "workflow_status": WorkflowStatusEnum.CREATED,
+        "agent_privileges_names": ["read_repository"],
+        "pre_approved_agent_privileges_names": [],
+        "mcp_enabled": True,
+        "allow_agent_to_request_user": True,
+    }
+
+    gitlab_workflow = GitLabWorkflow(
+        http_client,
+        workflow_id,
+        workflow_type,
+        workflow_config,  # type: ignore[arg-type]
+    )
+
+    config: RunnableConfig = {"configurable": {}}
+
+    with pytest.raises(UnsupportedStatusEvent) as exc_info:
+        await gitlab_workflow._get_initial_status_event(config)
+
+    assert "Workflow with status 'created' should not have existing checkpoints" in str(
+        exc_info.value
+    )
+    assert f"Found checkpoint: {mock_checkpoint}" in str(exc_info.value)
+
+
+def test_track_llm_operation(gitlab_workflow):
+    """Test that track_llm_operation correctly stores operation data."""
+    assert gitlab_workflow._llm_operations == []
+
+    gitlab_workflow.track_llm_operation(
+        token_count=100,
+        model_id="claude-3-sonnet",
+        model_engine="anthropic",
+        model_provider="anthropic",
+        prompt_tokens=80,
+        completion_tokens=20,
+    )
+
+    assert gitlab_workflow._llm_operations == [
+        {
+            "token_count": 100,
+            "model_id": "claude-3-sonnet",
+            "model_engine": "anthropic",
+            "model_provider": "anthropic",
+            "prompt_tokens": 80,
+            "completion_tokens": 20,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status",
+    [
+        WorkflowStatusEnum.FINISHED,
+        WorkflowStatusEnum.STOPPED,
+        WorkflowStatusEnum.INPUT_REQUIRED,
+    ],
+)
+async def test_track_workflow_completion_with_billing_event(
+    gitlab_workflow,
+    http_client,
+    workflow_id,
+    billing_event_client,
+    mock_user,
+    status,
+):
+    """Test that workflow completion triggers billing event for trackable statuses."""
+    current_user.set(mock_user)
+    gitlab_workflow._billing_event_client = billing_event_client
+
+    gitlab_workflow._llm_operations = [
+        {
+            "token_count": 100,
+            "model_id": "claude-3-sonnet",
+            "model_engine": "anthropic",
+            "model_provider": "anthropic",
+            "prompt_tokens": 80,
+            "completion_tokens": 20,
+        },
+        {
+            "token_count": 150,
+            "model_id": "gpt-4",
+            "model_engine": "openai",
+            "model_provider": "openai",
+            "prompt_tokens": 120,
+            "completion_tokens": 30,
+        },
+    ]
+
+    await gitlab_workflow._track_workflow_completion(status)
+
+    billing_event_client.track_billing_event.assert_called_once_with(
+        user=mock_user,
+        event_type="duo_agent_platform_workflow_completion",
+        category="GitLabWorkflow",
+        unit_of_measure="request",
+        quantity=1,
+        metadata={
+            "workflow_id": workflow_id,
+            "execution_environment": "duo_agent_platform",
+            "llm_operations": gitlab_workflow._llm_operations,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_track_workflow_completion_with_non_billable_status(
+    gitlab_workflow,
+    billing_event_client,
+):
+    """Test that workflow completion doesn't trigger billing event for non-trackable statuses."""
+    gitlab_workflow._billing_event_client = billing_event_client
+
+    await gitlab_workflow._track_workflow_completion("some_other_status")
+
+    billing_event_client.track_billing_event.assert_not_called()

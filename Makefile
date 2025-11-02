@@ -20,23 +20,18 @@ LINT_WORKING_DIR ?= ${AI_GATEWAY_DIR} \
 
 MYPY_LINT_TODO_DIR ?= --exclude "ai_gateway/models/litellm.py" \
 	--exclude "ai_gateway/api/middleware/base.py" \
-	--exclude "ai_gateway/api/middleware/feature_flag.py" \
-	--exclude "ai_gateway/api/middleware/internal_event.py" \
 	--exclude "ai_gateway/api/v2/code/completions.py" \
-	--exclude "ai_gateway/api/v2/code/model_provider_handlers.py" \
 	--exclude "ai_gateway/api/v3/code/completions.py" \
-	--exclude "ai_gateway/auth/gcp.py" \
 	--exclude "ai_gateway/code_suggestions/completions.py" \
 	--exclude "ai_gateway/code_suggestions/generations.py" \
-	--exclude "ai_gateway/config.py" \
+	--exclude "ai_gateway/code_suggestions/processing/ops.py" \
 	--exclude "ai_gateway/instrumentators/model_requests.py" \
 	--exclude "ai_gateway/integrations/amazon_q/test_chat.py" \
-	--exclude "duo_workflow_service/tools/mcp_tools.py" \
-	--exclude "scripts/generate_dws_change_patterns.py" \
-	--exclude "scripts/generate_graph_docs.py" \
 	--exclude "tests/code_suggestions/test_completions.py" \
 	--exclude "tests/code_suggestions/test_container.py"
 
+EDITORCONFIG_LINT_WORKING_DIR ?=
+CODESPELL_LINT_WORKING_DIR ?= ${ROOT_DIR}
 COMPOSE_FILES := -f docker-compose.dev.yaml
 ifneq (,$(wildcard docker-compose.override.yaml))
 COMPOSE_FILES += -f docker-compose.override.yaml
@@ -94,7 +89,8 @@ gen-proto-ruby:
 
 .PHONY: gen-proto-go
 gen-proto-go: gen-proto-go-install bin/protoc
-	bin/protoc --go_out=clients/gopb --go_opt=paths=source_relative \
+	bin/protoc -I tmp/protoc-${PROTOC_VERSION}/include -I ./ \
+		--go_out=clients/gopb --go_opt=paths=source_relative \
 		--go-grpc_out=clients/gopb --go-grpc_opt=paths=source_relative \
 		./contract/contract.proto
 
@@ -108,6 +104,7 @@ gen-proto-node: bin/protoc
 	(cd clients/node; npm install)
 	(cd clients/node; npm run before_generate)
 	bin/protoc --plugin=protoc-gen-ts_proto=./clients/node/node_modules/.bin/protoc-gen-ts_proto \
+		-I tmp/protoc-${PROTOC_VERSION}/include \
 		--proto_path=./contract \
 		--ts_proto_out=clients/node/src/grpc \
 		--ts_proto_opt=env=node,useAbortSignal=true,esModuleInterop=true,outputServices=grpc-js \
@@ -117,11 +114,28 @@ gen-proto-node: bin/protoc
 		@(cd clients/node; npm run after_generate)
 
 tmp/protoc-${PROTOC_VERSION}/bin/protoc:
-	wget https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION)-$(OS)-$(ARCH).zip -O tmp/protoc-$(PROTOC_VERSION)-$(OS)-$(ARCH).zip
-	unzip tmp/protoc-${PROTOC_VERSION}-$(OS)-$(ARCH).zip "bin/protoc" -d tmp/protoc-${PROTOC_VERSION}
+	$(eval URL := https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION)-$(OS)-$(ARCH).zip)
+	$(eval ZIP := tmp/protoc-$(PROTOC_VERSION)-$(OS)-$(ARCH).zip)
+	@if command -v wget >/dev/null 2>&1; then \
+		wget $(URL) -O $(ZIP); \
+		elif command -v curl >/dev/null 2>&1; then \
+		curl -L $(URL) -o $(ZIP); \
+		else \
+		echo "Error: Neither wget nor curl found"; exit 1; \
+		fi
+
+	unzip $(ZIP) "bin/protoc" "include/*" -d tmp/protoc-${PROTOC_VERSION}
 
 bin/protoc: tmp/protoc-${PROTOC_VERSION}/bin/protoc
 	cp tmp/protoc-${PROTOC_VERSION}/bin/protoc bin/protoc
+
+
+.PHONY: clean-proto
+clean-proto:
+	@echo "Cleaning protoc installation and generated files..."
+	@rm -rf tmp/protoc-*
+	@rm -f bin/protoc
+	@echo "Protoc installation cleaned. Run 'make gen-proto' to regenerate."
 
 .PHONY: develop-local
 develop-local:
@@ -216,7 +230,7 @@ endif
 .PHONY: check-codespell
 check-codespell: install-lint-deps
 	@echo "Running codespell check..."
-	@poetry run codespell
+	@poetry run codespell ${CODESPELL_LINT_WORKING_DIR}
 
 .PHONY: check-docformatter
 check-docformatter: install-lint-deps
@@ -226,7 +240,7 @@ check-docformatter: install-lint-deps
 .PHONY: check-editorconfig
 check-editorconfig: install-lint-deps
 	@echo "Running editorconfig check..."
-	@poetry run ec
+	@poetry run ec ${EDITORCONFIG_LINT_WORKING_DIR}
 
 .PHONY: install-test-deps
 install-test-deps:

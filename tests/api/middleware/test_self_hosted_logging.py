@@ -11,23 +11,23 @@ from starlette_context import context
 from starlette_context.middleware import ContextMiddleware
 
 from ai_gateway.api.middleware.self_hosted_logging import (
-    HEADER_KEY,
     EnabledInstanceVerboseAiLogsHeaderPlugin,
 )
+from lib.verbose_ai_logs import VERBOSE_AI_LOGS_HEADER
 
 
 class TestEnabledInstanceVerboseAiLogsHeaderPlugin:
 
-    @pytest.fixture(scope="class")
-    def plugin(self):
+    @pytest.fixture(name="plugin", scope="class")
+    def plugin_fixture(self):
         return EnabledInstanceVerboseAiLogsHeaderPlugin()
 
-    @pytest.fixture
-    def headers(self):
+    @pytest.fixture(name="headers")
+    def headers_fixture(self):
         return []
 
-    @pytest.fixture
-    def mock_request(self, headers):
+    @pytest.fixture(name="mock_request")
+    def mock_request_fixture(self, headers):
         return Request(
             {
                 "type": "http",
@@ -38,7 +38,7 @@ class TestEnabledInstanceVerboseAiLogsHeaderPlugin:
         )
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("headers", [[(HEADER_KEY.encode(), b"true")]])
+    @pytest.mark.parametrize("headers", [[(VERBOSE_AI_LOGS_HEADER.encode(), b"true")]])
     async def test_process_request_with_header(self, mock_request, plugin):
         result = await plugin.process_request(mock_request)
         assert result
@@ -54,8 +54,8 @@ class TestEnabledInstanceVerboseAiLogsHeaderPlugin:
 
 
 class TestEnabledInstanceVerboseAiLogsHeader:
-    @pytest.fixture
-    def client(self):
+    @pytest.fixture(name="client")
+    def client_fixture(self):
         async def test_endpoint(_request):
             return JSONResponse(context.data)
 
@@ -72,7 +72,7 @@ class TestEnabledInstanceVerboseAiLogsHeader:
         return TestClient(app)
 
     def test_enabled_instance_verbose_ai_logs_set(self, client):
-        response = client.get("/test", headers={HEADER_KEY: "true"})
+        response = client.get("/test", headers={VERBOSE_AI_LOGS_HEADER: "true"})
 
         assert response.json()["enabled-instance-verbose-ai-logs"]
 

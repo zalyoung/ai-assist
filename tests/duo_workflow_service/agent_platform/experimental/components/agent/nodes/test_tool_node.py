@@ -8,26 +8,28 @@ from pydantic_core import ValidationError
 from duo_workflow_service.agent_platform.experimental.components.agent.nodes.tool_node import (
     ToolNode,
 )
-from duo_workflow_service.agent_platform.experimental.state import (
-    FlowState,
-    FlowStateKeys,
+from duo_workflow_service.agent_platform.experimental.components.agent.ui_log import (
+    UILogEventsAgent,
 )
+from duo_workflow_service.agent_platform.experimental.state import FlowStateKeys
 from duo_workflow_service.security.prompt_security import SecurityException
 from lib.internal_events.event_enum import CategoryEnum, EventEnum
 
 
-@pytest.fixture
-def mock_prompt_security():
+@pytest.fixture(name="mock_prompt_security")
+def mock_prompt_security_fixture():
     """Fixture for mocking PromptSecurity."""
     with patch(
         "duo_workflow_service.agent_platform.experimental.components.agent.nodes.tool_node.PromptSecurity"
     ) as mock_security:
-        mock_security.apply_security.return_value = "Sanitized response"
+        mock_security.apply_security_to_tool_response.return_value = (
+            "Sanitized response"
+        )
         yield mock_security
 
 
-@pytest.fixture
-def mock_logger():
+@pytest.fixture(name="mock_logger")
+def mock_logger_fixture():
     """Fixture for mocking structlog logger."""
     with patch(
         "duo_workflow_service.agent_platform.experimental.components.agent.nodes.tool_node.structlog"
@@ -37,8 +39,8 @@ def mock_logger():
         yield mock_logger
 
 
-@pytest.fixture
-def mock_tool_monitoring():
+@pytest.fixture(name="mock_tool_monitoring")
+def mock_tool_monitoring_fixture():
     """Fixture for mocking duo_workflow_metrics for tool operations."""
     with patch(
         "duo_workflow_service.agent_platform.experimental.components.agent.nodes.tool_node.duo_workflow_metrics"
@@ -50,12 +52,13 @@ def mock_tool_monitoring():
         yield mock_metrics
 
 
-@pytest.fixture
-def tool_node(
+@pytest.fixture(name="tool_node")
+def tool_node_fixture(
     component_name,
     mock_toolset,
     flow_id,
     flow_type,
+    ui_history,
     mock_internal_event_client,
     mock_tool_monitoring,
     mock_prompt_security,
@@ -69,6 +72,7 @@ def tool_node(
         flow_id=flow_id,
         flow_type=flow_type,
         internal_event_client=mock_internal_event_client,
+        ui_history=ui_history,
     )
 
 
@@ -85,6 +89,7 @@ class TestToolNode:
         mock_tool_call,
         mock_tool_monitoring,
         mock_prompt_security,
+        ui_history,
     ):
         """Test successful run with single tool call."""
         result = await tool_node.run(flow_state_with_tool_calls)
@@ -103,9 +108,19 @@ class TestToolNode:
         mock_tool.arun.assert_called_once_with(mock_tool_call["args"])
 
         # Verify security sanitization was called
-        mock_prompt_security.apply_security.assert_called_once_with(
+        mock_prompt_security.apply_security_to_tool_response.assert_called_once_with(
             response="Tool execution result", tool_name=mock_tool.name
         )
+
+        # Verify ui_history.log.success was called with the correct parameters
+        ui_history.log.success.assert_called_once_with(
+            tool=mock_tool,
+            tool_call_args=mock_tool_call["args"],
+            event=UILogEventsAgent.ON_TOOL_EXECUTION_SUCCESS,
+        )
+
+        # Verify ui_history.pop_state_updates was called
+        ui_history.pop_state_updates.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_run_success_multiple_tool_calls(
@@ -169,7 +184,9 @@ class TestToolNode:
         result = await tool_node.run(flow_state_with_tool_calls)
 
         # Verify result structure
-        secutiry_harness_args = mock_prompt_security.apply_security.call_args
+        secutiry_harness_args = (
+            mock_prompt_security.apply_security_to_tool_response.call_args
+        )
         assert "Tool test_tool not found" in secutiry_harness_args[1]["response"]
         tool_messages = result[FlowStateKeys.CONVERSATION_HISTORY][component_name]
         assert len(tool_messages) == 1
@@ -186,6 +203,9 @@ class TestToolNode:
         mock_tool_call,
         mock_prompt_security,
         mock_internal_event_client,
+        ui_history,
+        mock_tool_monitoring,
+        flow_type,
     ):
         """Test run handles TypeError during tool execution."""
         # Configure tool to raise TypeError
@@ -200,7 +220,9 @@ class TestToolNode:
         result = await tool_node.run(flow_state_with_tool_calls)
 
         # Verify error message in result
-        secutiry_harness_args = mock_prompt_security.apply_security.call_args
+        secutiry_harness_args = (
+            mock_prompt_security.apply_security_to_tool_response.call_args
+        )
         assert secutiry_harness_args[1]["tool_name"] == mock_tool.name
         assert (
             "Tool test_tool execution failed due to wrong arguments"
@@ -217,6 +239,23 @@ class TestToolNode:
         call_args = mock_internal_event_client.track_event.call_args
         assert call_args[1]["event_name"] == EventEnum.WORKFLOW_TOOL_FAILURE.value
 
+        # Verify ui_history.log.error was called with the correct parameters
+        ui_history.log.error.assert_called_once_with(
+            tool=mock_tool,
+            tool_call_args=mock_tool_call["args"],
+            event=UILogEventsAgent.ON_TOOL_EXECUTION_FAILED,
+        )
+
+        # Verify ui_history.pop_state_updates was called
+        ui_history.pop_state_updates.assert_called_once()
+
+        # Verify tool error metric was called
+        mock_tool_monitoring.count_agent_platform_tool_failure.assert_called_once_with(
+            flow_type=flow_type.value,
+            tool_name=mock_tool.name,
+            failure_reason=type(type_error).__name__,
+        )
+
     @pytest.mark.asyncio
     async def test_run_validation_error_handling(
         self,
@@ -227,6 +266,9 @@ class TestToolNode:
         mock_tool_call,
         mock_prompt_security,
         mock_internal_event_client,
+        ui_history,
+        mock_tool_monitoring,
+        flow_type,
     ):
         """Test run handles ValidationError during tool execution."""
         # Configure tool to raise ValidationError
@@ -239,7 +281,9 @@ class TestToolNode:
         result = await tool_node.run(flow_state_with_tool_calls)
 
         # Verify error message in result
-        secutiry_harness_args = mock_prompt_security.apply_security.call_args
+        secutiry_harness_args = (
+            mock_prompt_security.apply_security_to_tool_response.call_args
+        )
         assert secutiry_harness_args[1]["tool_name"] == mock_tool.name
         assert (
             "Tool test_tool raised validation error"
@@ -255,6 +299,23 @@ class TestToolNode:
         call_args = mock_internal_event_client.track_event.call_args
         assert call_args[1]["event_name"] == EventEnum.WORKFLOW_TOOL_FAILURE.value
 
+        # Verify ui_history.log.error was called with the correct parameters
+        ui_history.log.error.assert_called_once_with(
+            tool=mock_tool,
+            tool_call_args=mock_tool_call["args"],
+            event=UILogEventsAgent.ON_TOOL_EXECUTION_FAILED,
+        )
+
+        # Verify ui_history.pop_state_updates was called
+        ui_history.pop_state_updates.assert_called_once()
+
+        # Verify tool error metric was called
+        mock_tool_monitoring.count_agent_platform_tool_failure.assert_called_once_with(
+            flow_type=flow_type.value,
+            tool_name=mock_tool.name,
+            failure_reason=type(validation_error).__name__,
+        )
+
     @pytest.mark.asyncio
     async def test_run_generic_exception_handling(
         self,
@@ -265,6 +326,9 @@ class TestToolNode:
         mock_tool_call,
         mock_prompt_security,
         mock_internal_event_client,
+        ui_history,
+        mock_tool_monitoring,
+        flow_type,
     ):
         """Test run handles generic exceptions during tool execution."""
         # Configure tool to raise generic exception
@@ -274,7 +338,9 @@ class TestToolNode:
         result = await tool_node.run(flow_state_with_tool_calls)
 
         # Verify error message in result
-        secutiry_harness_args = mock_prompt_security.apply_security.call_args
+        secutiry_harness_args = (
+            mock_prompt_security.apply_security_to_tool_response.call_args
+        )
         assert secutiry_harness_args[1]["tool_name"] == mock_tool.name
         assert (
             "Tool runtime exception due to Generic error"
@@ -289,6 +355,23 @@ class TestToolNode:
         mock_internal_event_client.track_event.assert_called_once()
         call_args = mock_internal_event_client.track_event.call_args
         assert call_args[1]["event_name"] == EventEnum.WORKFLOW_TOOL_FAILURE.value
+
+        # Verify ui_history.log.error was called with the correct parameters
+        ui_history.log.error.assert_called_once_with(
+            tool=mock_tool,
+            tool_call_args=mock_tool_call["args"],
+            event=UILogEventsAgent.ON_TOOL_EXECUTION_FAILED,
+        )
+
+        # Verify ui_history.pop_state_updates was called
+        ui_history.pop_state_updates.assert_called_once()
+
+        # Verify tool error metric was called
+        mock_tool_monitoring.count_agent_platform_tool_failure.assert_called_once_with(
+            flow_type=flow_type.value,
+            tool_name=mock_tool.name,
+            failure_reason=type(generic_error).__name__,
+        )
 
     @pytest.mark.asyncio
     async def test_run_no_tool_calls(
@@ -367,7 +450,7 @@ class TestToolNodeSecurity:
         with patch(
             "duo_workflow_service.agent_platform.experimental.components.agent.nodes.tool_node.PromptSecurity"
         ) as mock_security:
-            mock_security.apply_security.side_effect = security_error
+            mock_security.apply_security_to_tool_response.side_effect = security_error
 
             with pytest.raises(SecurityException):
                 await tool_node.run(flow_state_with_tool_calls)
@@ -392,12 +475,14 @@ class TestToolNodeSecurity:
         with patch(
             "duo_workflow_service.agent_platform.experimental.components.agent.nodes.tool_node.PromptSecurity"
         ) as mock_security:
-            mock_security.apply_security.return_value = "Sanitized safe response"
+            mock_security.apply_security_to_tool_response.return_value = (
+                "Sanitized safe response"
+            )
 
             result = await tool_node.run(flow_state_with_tool_calls)
 
             # Verify sanitization was called
-            mock_security.apply_security.assert_called_once_with(
+            mock_security.apply_security_to_tool_response.assert_called_once_with(
                 response="Tool execution result", tool_name=mock_tool.name
             )
 
@@ -422,7 +507,8 @@ class TestToolNodeMonitoring:
 
         # Verify monitoring was called
         mock_tool_monitoring.time_tool_call.assert_called_once_with(
-            tool_name=mock_tool.name
+            tool_name=mock_tool.name,
+            flow_type=CategoryEnum.WORKFLOW_SOFTWARE_DEVELOPMENT.value,
         )
 
     @pytest.mark.asyncio
@@ -441,7 +527,8 @@ class TestToolNodeMonitoring:
 
         # Verify monitoring was still called despite error
         mock_tool_monitoring.time_tool_call.assert_called_once_with(
-            tool_name=mock_tool.name
+            tool_name=mock_tool.name,
+            flow_type=CategoryEnum.WORKFLOW_SOFTWARE_DEVELOPMENT.value,
         )
 
 

@@ -5,14 +5,14 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.checkpoint.memory import BaseCheckpointSaver
 from langgraph.graph import END, StateGraph
 
-from duo_workflow_service.agents import Agent, HandoverAgent, RunToolNode, ToolsExecutor
+from duo_workflow_service.agents import HandoverAgent, RunToolNode, ToolsExecutor
+from duo_workflow_service.agents.agent import build_agent
 from duo_workflow_service.components import ToolsRegistry
 from duo_workflow_service.entities import (
-    MAX_CONTEXT_TOKENS,
+    MAX_SINGLE_MESSAGE_TOKENS,
     MessageTypeEnum,
     Plan,
     ToolStatus,
@@ -20,21 +20,15 @@ from duo_workflow_service.entities import (
     WorkflowState,
     WorkflowStatusEnum,
 )
-from duo_workflow_service.llm_factory import create_chat_model
 from duo_workflow_service.token_counter.approximate_token_counter import (
     ApproximateTokenCounter,
 )
 from duo_workflow_service.tracking import log_exception
 from duo_workflow_service.workflows.abstract_workflow import (
-    MAX_TOKENS_TO_SAMPLE,
     RECURSION_LIMIT,
     AbstractWorkflow,
 )
-from duo_workflow_service.workflows.convert_to_gitlab_ci.prompts import (
-    CI_PIPELINES_MANAGER_FILE_USER_MESSAGE,
-    CI_PIPELINES_MANAGER_SYSTEM_MESSAGE,
-    CI_PIPELINES_MANAGER_USER_GUIDELINES,
-)
+from duo_workflow_service.workflows.type_definitions import AdditionalContext
 from lib.internal_events.event_enum import CategoryEnum
 
 AGENT_NAME = "ci_pipelines_manager_agent"
@@ -131,62 +125,6 @@ def _tools_execution_requested(state: WorkflowState) -> str:
     return Routes.END
 
 
-def _load_file_contents(file_contents: list[str], state: WorkflowState):
-    if (
-        not file_contents
-        or "Error running tool: unable to open file:" in file_contents[0]
-    ):
-        raise RuntimeError("Failed to load file contents, ensure that file is present")
-
-    logs: list[UiChatLog] = []
-
-    system_prompt = CI_PIPELINES_MANAGER_SYSTEM_MESSAGE
-    human_guidelines = CI_PIPELINES_MANAGER_USER_GUIDELINES
-
-    human_prompt = CI_PIPELINES_MANAGER_FILE_USER_MESSAGE.format(
-        file_content=file_contents[0],
-    )
-    messages = [
-        SystemMessage(content=system_prompt),
-        HumanMessage(content=human_guidelines),
-        HumanMessage(content=human_prompt),
-    ]
-
-    if ApproximateTokenCounter(AGENT_NAME).count_tokens(messages) > MAX_CONTEXT_TOKENS:
-        messages = []
-        logs.append(
-            UiChatLog(
-                message_type=MessageTypeEnum.TOOL,
-                message_sub_type=None,
-                content="File too large, skipping.",
-                timestamp=datetime.now(timezone.utc).isoformat(),
-                status=ToolStatus.FAILURE,
-                correlation_id=None,
-                tool_info=None,
-                additional_context=None,
-            )
-        )
-    else:
-        logs.append(
-            UiChatLog(
-                message_type=MessageTypeEnum.TOOL,
-                message_sub_type=None,
-                content="Loaded Jenkins file",
-                timestamp=datetime.now(timezone.utc).isoformat(),
-                status=ToolStatus.SUCCESS,
-                correlation_id=None,
-                tool_info=None,
-                additional_context=None,
-            )
-        )
-
-    return {
-        "conversation_history": {AGENT_NAME: messages},
-        "ui_chat_log": logs,
-        "status": WorkflowStatusEnum.EXECUTION,
-    }
-
-
 def _git_output(command_output: list[str], state: WorkflowState):
     logs: list[UiChatLog] = [
         UiChatLog(
@@ -210,7 +148,9 @@ class Workflow(AbstractWorkflow):
     async def _handle_workflow_failure(
         self, error: BaseException, compiled_graph: Any, graph_config: Any
     ):
-        log_exception(error, extra={"workflow_id": self._workflow_id})
+        log_exception(
+            error, extra={"workflow_id": self._workflow_id, "source": __name__}
+        )
 
     def _recursion_limit(self):
         return RECURSION_LIMIT
@@ -232,21 +172,65 @@ class Workflow(AbstractWorkflow):
 
         return graph.compile(checkpointer=checkpointer)
 
+    def _load_file_contents(self, file_contents: list[str], state: WorkflowState):
+        content = file_contents[0]
+        if not file_contents or "Error running tool: unable to open file:" in content:
+            raise RuntimeError(
+                "Failed to load file contents, ensure that file is present"
+            )
+
+        if (
+            ApproximateTokenCounter(AGENT_NAME).count_string_content(content)
+            > MAX_SINGLE_MESSAGE_TOKENS
+        ):
+            return {
+                "ui_chat_log": [
+                    UiChatLog(
+                        message_type=MessageTypeEnum.TOOL,
+                        message_sub_type=None,
+                        content="File too large, skipping.",
+                        timestamp=datetime.now(timezone.utc).isoformat(),
+                        status=ToolStatus.FAILURE,
+                        correlation_id=None,
+                        tool_info=None,
+                        additional_context=None,
+                    )
+                ],
+                "status": WorkflowStatusEnum.EXECUTION,
+            }
+
+        return {
+            "additional_context": [AdditionalContext(category="file", content=content)],
+            "ui_chat_log": [
+                UiChatLog(
+                    message_type=MessageTypeEnum.TOOL,
+                    message_sub_type=None,
+                    content="Loaded Jenkins file",
+                    timestamp=datetime.now(timezone.utc).isoformat(),
+                    status=ToolStatus.SUCCESS,
+                    correlation_id=None,
+                    tool_info=None,
+                    additional_context=None,
+                )
+            ],
+            "status": WorkflowStatusEnum.EXECUTION,
+        }
+
     def _setup_translator_nodes(self, tools_registry: ToolsRegistry):
+        translator_agent: Any
         translation_tools = ["create_file_with_contents", "read_file", "ci_linter"]
         agents_toolset = tools_registry.toolset(translation_tools)
-        translator_agent = Agent(
-            goal="N/A",
-            system_prompt="N/A",
-            name=AGENT_NAME,
-            model=create_chat_model(
-                max_tokens=MAX_TOKENS_TO_SAMPLE,
-                config=self._model_config,
-            ),
-            toolset=agents_toolset,
-            http_client=self._http_client,
+
+        translator_agent = build_agent(
+            AGENT_NAME,
+            self._prompt_registry,
+            self._user,
+            "workflow/convert_to_gitlab_ci",
+            "^1.0.0",
+            tools=agents_toolset.bindable,  # type: ignore[arg-type]
             workflow_id=self._workflow_id,
             workflow_type=CategoryEnum.WORKFLOW_CONVERT_TO_GITLAB_CI,
+            http_client=self._http_client,
         )
 
         return {
@@ -261,6 +245,19 @@ class Workflow(AbstractWorkflow):
             "start_node": "request_translation",
         }
 
+    def get_source_branch(self):
+        if not self._additional_context:
+            return None
+
+        for context in self._additional_context:
+            if context.category == "agent_user_environment" and context.content:
+                try:
+                    content_data = json.loads(context.content)
+                    return content_data.get("source_branch")
+                except (json.JSONDecodeError, TypeError):
+                    continue
+        return None
+
     def _setup_workflow_graph(
         self,
         graph: StateGraph,
@@ -272,25 +269,14 @@ class Workflow(AbstractWorkflow):
         self.log.info("Starting %s workflow graph compilation", self._workflow_type)
         graph.set_entry_point("load_files")
 
-        def _load_file_with_project(file_contents: list[str], state: WorkflowState):
-            result = _load_file_contents(file_contents, state)
-            # Inject project_id into the conversation
-            if result.get("conversation_history", {}).get(AGENT_NAME):
-                messages = result["conversation_history"][AGENT_NAME]
-                messages.append(
-                    HumanMessage(
-                        content=f"Note: The project_id for ci_linter validation is {self._project['id']}."
-                    )
-                )
-            return result
-
         # Load jenkins file contents
         graph.add_node(
             "load_files",
             RunToolNode[WorkflowState](
                 tool=tools_registry.get("read_file"),  # type: ignore
                 input_parser=lambda _: [{"file_path": ci_config_file_path}],
-                output_parser=_load_file_with_project,  # type: ignore
+                output_parser=self._load_file_contents,  # type: ignore
+                flow_type=self._workflow_type,
             ).run,
         )
         # translator nodes
@@ -299,6 +285,11 @@ class Workflow(AbstractWorkflow):
         )
         graph.add_node("execution_tools", translator_components["tools_executor"].run)
 
+        source_branch = self.get_source_branch()
+        merge_request_target = ""
+        if source_branch:
+            merge_request_target = f"-o merge_request.target={source_branch}"
+
         # deterministic git actions
         graph.add_node(
             "git_actions",
@@ -306,22 +297,26 @@ class Workflow(AbstractWorkflow):
                 tool=tools_registry.get("run_git_command"),  # type: ignore
                 input_parser=lambda _: [
                     {
-                        "repository_url": self._project["http_url_to_repo"],
+                        "repository_url": (self._project["http_url_to_repo"]),  # type: ignore[index]
                         "command": "add",
                         "args": "-A",
                     },
                     {
-                        "repository_url": self._project["http_url_to_repo"],
+                        "repository_url": (self._project["http_url_to_repo"]),  # type: ignore[index]
                         "command": "commit",
-                        "args": "-m 'Duo Workflow: Convert to GitLab CI'",
+                        "args": "-m 'Duo Agent: Convert to GitLab CI'",
                     },
                     {
-                        "repository_url": self._project["http_url_to_repo"],
+                        "repository_url": (self._project["http_url_to_repo"]),  # type: ignore[index]
                         "command": "push",
-                        "args": "-o merge_request.create",
+                        "args": f"-o merge_request.create "
+                        f"-o merge_request.title='Duo Agent: Convert to GitLab CI' "
+                        f"-o merge_request.description='Created by Duo Agent, session: {self._workflow_id}' "
+                        f"{merge_request_target}",
                     },
                 ],
                 output_parser=_git_output,  # type: ignore
+                flow_type=self._workflow_type,
             ).run,
         )
 
@@ -374,7 +369,7 @@ class Workflow(AbstractWorkflow):
             plan=Plan(steps=[]),
             handover=[],
             last_human_input=None,
-            project=None,
+            project=self._project,
             goal=goal,
             additional_context=None,
         )

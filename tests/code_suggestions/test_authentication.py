@@ -44,8 +44,8 @@ def homepage(
     )
 
 
-@pytest.fixture(scope="class")
-def fast_api_router():
+@pytest.fixture(name="fast_api_router", scope="class")
+def fast_api_router_fixture():
     return router
 
 
@@ -76,6 +76,7 @@ expected_log_keys = [
     "gitlab_feature_enabled_by_namespace_ids",
     "gitlab_feature_enablement_type",
     "gitlab_language_server_version",
+    "is_gitlab_team_member",
     "duration_request",
 ]
 
@@ -84,6 +85,7 @@ invalid_authentication_token_type_error = {
 }
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     (
         "headers",
@@ -431,7 +433,7 @@ invalid_authentication_token_type_error = {
                 "X-Gitlab-Authentication-Type": "oidc",
                 "X-Gitlab-Global-User-Id": "1234",
                 "X-Gitlab-Instance-Id": "1234",
-                "X-GitLab-Realm": "self-managed",
+                "X-Gitlab-Realm": "self-managed",
             },
             None,
             200,
@@ -544,7 +546,7 @@ invalid_authentication_token_type_error = {
         ),
     ],
 )
-def test_failed_authorization_logging(
+async def test_failed_authorization_logging(
     mock_client, headers, data, expected_status_code, expected_response, log_keys
 ):
     with capture_logs() as cap_logs:

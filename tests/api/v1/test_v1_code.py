@@ -57,19 +57,19 @@ YQIDAQAB
 GLOBAL_USER_ID = "777"
 
 
-@pytest.fixture(scope="class")
-def fast_api_router():
+@pytest.fixture(name="fast_api_router", scope="class")
+def fast_api_router_fixture():
     return api_router
 
 
-@pytest.fixture
-def auth_user(request):
-    claims = UserClaims(scopes=["complete_code"])
+@pytest.fixture(name="auth_user")
+def auth_user_fixture(request):
+    claims = UserClaims(scopes=["complete_code", "ai_gateway_model_provider_proxy"])
     return CloudConnectorUser(authenticated=True, claims=claims)
 
 
-@pytest.fixture
-def config_values():
+@pytest.fixture(name="config_values")
+def config_values_fixture():
     return {
         "self_signed_jwt": {
             "signing_key": TEST_PRIVATE_KEY,
@@ -120,7 +120,10 @@ def test_user_access_token_success(
     assert decoded_token["iat"] <= current_time_posix
     assert decoded_token["jti"]
     assert decoded_token["gitlab_realm"] == gitlab_realm
-    assert decoded_token["scopes"] == ["complete_code"]
+    assert decoded_token["scopes"] == [
+        "complete_code",
+        "ai_gateway_model_provider_proxy",
+    ]
     assert decoded_token["gitlab_instance_id"] == "1234"
     assert parsed_response["expires_at"] == decoded_token["exp"]
 
@@ -218,12 +221,12 @@ def test_user_access_token_gitlab_realm_header_missing(mock_client: TestClient):
 
 
 class TestUnauthorizedIssuer:
-    @pytest.fixture
-    def auth_user(self):
+    @pytest.fixture(name="auth_user")
+    def auth_user_fixture(self):
         return CloudConnectorUser(
             authenticated=True,
             claims=UserClaims(
-                scopes=["complete_code"],
+                scopes=["complete_code", "ai_gateway_model_provider_proxy"],
                 issuer="gitlab-ai-gateway",
             ),
         )
@@ -240,15 +243,105 @@ class TestUnauthorizedIssuer:
             },
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
-        assert (
-            response.json()["detail"]
-            == "Unauthorized to create user access token for code suggestions"
+        assert response.json()["detail"] == "Unauthorized to create user access token"
+
+
+class TestCompleteCodePermission:
+    @pytest.fixture(name="auth_user")
+    def auth_user_fixture(self):
+        claims = UserClaims(scopes=["complete_code"])
+        return CloudConnectorUser(authenticated=True, claims=claims)
+
+    def test_user_access_token_with_complete_code(self, mock_client: TestClient):
+        headers = {
+            "X-Gitlab-Global-User-Id": GLOBAL_USER_ID,
+            "Authorization": "Bearer 12345",
+            "X-Gitlab-Authentication-Type": "oidc",
+            "X-GitLab-Instance-Id": "1234",
+            "X-Gitlab-Realm": "self-managed",
+        }
+
+        response = mock_client.post("/code/user_access_token", headers=headers)
+        assert response.status_code == status.HTTP_200_OK
+
+
+class TestDuoAgentPlatformPermission:
+    @pytest.fixture(name="auth_user")
+    def auth_user_fixture(self):
+        claims = UserClaims(scopes=["ai_gateway_model_provider_proxy"])
+        return CloudConnectorUser(authenticated=True, claims=claims)
+
+    def test_user_access_token_with_model_provider_proxy(self, mock_client: TestClient):
+        headers = {
+            "X-Gitlab-Global-User-Id": GLOBAL_USER_ID,
+            "Authorization": "Bearer 12345",
+            "X-Gitlab-Authentication-Type": "oidc",
+            "X-GitLab-Instance-Id": "1234",
+            "X-Gitlab-Realm": "self-managed",
+        }
+
+        response = mock_client.post("/code/user_access_token", headers=headers)
+        assert response.status_code == status.HTTP_200_OK
+
+
+class TestBothPermissions:
+    @pytest.fixture(name="auth_user")
+    def auth_user_fixture(self):
+        claims = UserClaims(scopes=["complete_code", "ai_gateway_model_provider_proxy"])
+        return CloudConnectorUser(authenticated=True, claims=claims)
+
+    def test_user_access_token_with_both_permissions(
+        self, mock_client: TestClient, mock_track_internal_event
+    ):
+        headers = {
+            "X-Gitlab-Global-User-Id": GLOBAL_USER_ID,
+            "Authorization": "Bearer 12345",
+            "X-Gitlab-Authentication-Type": "oidc",
+            "X-GitLab-Instance-Id": "1234",
+            "X-Gitlab-Realm": "self-managed",
+        }
+
+        response = mock_client.post("/code/user_access_token", headers=headers)
+        assert response.status_code == status.HTTP_200_OK
+
+        parsed_response = response.json()
+        decoded_token = jwt.decode(
+            parsed_response["token"],
+            TEST_PUBLIC_KEY,
+            audience="gitlab-ai-gateway",
+            algorithms=CompositeProvider.SUPPORTED_ALGORITHMS,
         )
+
+        # Order might vary, so we use set comparison
+        assert set(decoded_token["scopes"]) == {
+            "complete_code",
+            "ai_gateway_model_provider_proxy",
+        }
+
+
+class TestNoPermissions:
+    @pytest.fixture(name="auth_user")
+    def auth_user_fixture(self):
+        claims = UserClaims(scopes=["random"])
+        return CloudConnectorUser(authenticated=True, claims=claims)
+
+    def test_user_access_token_with_no_permissions(self, mock_client: TestClient):
+        headers = {
+            "X-Gitlab-Global-User-Id": GLOBAL_USER_ID,
+            "Authorization": "Bearer 12345",
+            "X-Gitlab-Authentication-Type": "oidc",
+            "X-GitLab-Instance-Id": "1234",
+            "X-Gitlab-Realm": "self-managed",
+        }
+
+        response = mock_client.post("/code/user_access_token", headers=headers)
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert response.json()["detail"] == "Unauthorized to create user access token"
 
 
 class TestUserAccessTokenJwtGenerationFailed:
-    @pytest.fixture
-    def config_values(self):
+    @pytest.fixture(name="config_values")
+    def config_values_fixture(self):
         yield {
             "self_signed_jwt": {
                 "signing_key": "BROKEN_KEY",

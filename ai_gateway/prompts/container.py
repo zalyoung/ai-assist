@@ -17,21 +17,28 @@ class ContainerPrompts(containers.DeclarativeContainer):
 
     prompt_registry = providers.Singleton(
         LocalPromptRegistry.from_local_yaml,
-        class_overrides={
-            "chat/react": chat.ReActAgent,
-            "chat/react/vertex": chat.ReActAgent,
-            "chat/agent": "duo_workflow_service.agents.chat_agent.ChatAgent",
-            "workflow/executor": "duo_workflow_service.agents.AgentV2",
-            "workflow/context_builder": "duo_workflow_service.agents.AgentV2",
+        prompt_template_factories={
+            "chat/react": chat.ReActPromptTemplate,
+            "chat/agent": "duo_workflow_service.agents.prompt_adapter.ChatAgentPromptTemplate",
+            "workflow/convert_to_gitlab_ci": "duo_workflow_service.agents.AgentPromptTemplate",
+            "workflow/executor": "duo_workflow_service.agents.AgentPromptTemplate",
+            "workflow/context_builder": "duo_workflow_service.agents.AgentPromptTemplate",
+            "workflow/planner": "duo_workflow_service.agents.AgentPromptTemplate",
+            "workflow/goal_disambiguation": "duo_workflow_service.agents.AgentPromptTemplate",
+            "workflow/issue_to_merge_request": "duo_workflow_service.agents.AgentPromptTemplate",
         },
         model_factories={
             ModelClassProvider.ANTHROPIC: providers.Factory(
                 models.anthropic_claude_chat_fn
             ),
+            ModelClassProvider.OPENAI: providers.Factory(
+                models.openai_chat_fn,
+                verbosity="low",
+                reasoning={"summary": "auto", "effort": 8},
+            ),
             ModelClassProvider.LITE_LLM: providers.Factory(models.lite_llm_chat_fn),
             ModelClassProvider.AMAZON_Q: providers.Factory(models.amazon_q_chat_fn),
         },
-        default_prompts=config.default_prompts,
         internal_event_client=internal_event.client,
         model_limits=providers.Factory(ConfigModelLimits, config.model_engine_limits),
         custom_models_enabled=config.custom_models.enabled,

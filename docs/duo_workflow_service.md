@@ -13,17 +13,14 @@ infrastructure.
 
 ## Local development with GDK
 
-You
-should [set up GitLab Duo Workflow with the GitLab Development Kit (GDK)](https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/doc/howto/duo_workflow.md).
+You should [set up GitLab Duo Workflow with the GitLab Development Kit (GDK)](https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/doc/howto/duo_agent_platform.md).
 
-The GDK setup documentation also explains how ensure that all feature flags and
-settings enabled so that Duo Workflow works.
+The GDK setup documentation also explains how to ensure that all feature flags and
+settings are enabled so that Duo Workflow works.
 
 ## Local development without GDK
 
-If for some reason you
-cannot [set up Duo Workflow Service directly with GDK](https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/doc/howto/duo_workflow.md),
-you can manually set it up following these steps:
+You can also manually set up Duo Workflow by following these steps:
 
 1. Ensure you have met all prerequisites locally (this list may not be exhaustive, GDK setup script is)
    - [GitLab Ultimate cloud license](https://docs.gitlab.com/development/ai_features/ai_development_license)
@@ -63,7 +60,7 @@ you can manually set it up following these steps:
    ```
 
 1. Optional: The `ai-enablement-dev-69497ba7` Google Cloud project should by available to all engineers at GitLab. If
-   you do not have access to this project, unset `DUO_WORKFLOW__VERTEX_PROJECT_ID` in `.env` and instead set
+   you do not have access to this project, unset `AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT` in `.env` and instead set
    `ANTHROPIC_API_KEY` to a valid Anthropic API key.
 
 1. Optional: You can disable auth for local development in the `.env` file. This
@@ -133,6 +130,53 @@ PORT=50053 poetry run duo-workflow-service
   ```shell
   poetry run python -m duo_workflow_service.client
   ```
+
+## Export All Tool Specs
+
+This guide shows you how to export tool specifications in OpenAI format from your Duo Workflow service.
+
+### Prerequisites
+
+- Duo Workflow service must be running
+- `grpcurl` tool installed on your system
+
+### Step 1: Install grpcurl
+
+If you don't have `grpcurl` installed, install it using Homebrew:
+
+```shell
+brew install grpcurl
+```
+
+### Step 2: Export Tool Specs
+
+Run the following command to export all tool specifications:
+
+```shell
+grpcurl -plaintext -d '{}' gdk.test:50052 DuoWorkflow/ListTools | jq '.tools[] | {name: .function.name, description: .function.description}'
+```
+
+This command will:
+
+- Connect to the Duo Workflow service at `gdk.test:50052`, replace the host name and port according to your local dev setup
+- Call the `ListTools` method
+- Extract and format the tool name and description for each tool using `jq`. If you want the raw output, you can remove the part of `jq` command.
+
+### Expected Output
+
+The command will return a JSON object for each tool containing:
+
+- `name`: The function name
+- `description`: The function description
+
+Example output:
+
+```json
+{
+  "name": "read_file",
+  "description": "Read the contents of a file.\n\n    IMPORTANT:\n    - When a task requires reading multiple files, include batches of tool calls in a single response\n    - Do not make separate responses for each file - group related files together\n\n    "
+}
+```
 
 ## LLM Caching
 

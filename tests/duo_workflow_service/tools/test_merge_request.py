@@ -1,8 +1,10 @@
 import json
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from duo_workflow_service.gitlab.gitlab_api import Project
+from duo_workflow_service.gitlab.http_client import GitLabHttpResponse
 from duo_workflow_service.tools.merge_request import (
     CreateMergeRequest,
     CreateMergeRequestInput,
@@ -10,7 +12,9 @@ from duo_workflow_service.tools.merge_request import (
     CreateMergeRequestNoteInput,
     GetMergeRequest,
     ListAllMergeRequestNotes,
+    ListMergeRequest,
     ListMergeRequestDiffs,
+    ListMergeRequestInput,
     MergeRequestResourceInput,
     UpdateMergeRequest,
     UpdateMergeRequestInput,
@@ -59,8 +63,8 @@ URL_ERROR_CASES = [
 ]
 
 
-@pytest.fixture
-def merge_request_data():
+@pytest.fixture(name="merge_request_data")
+def merge_request_data_fixture():
     """Fixture for common merge request data."""
     return {
         "id": 1,
@@ -70,8 +74,8 @@ def merge_request_data():
     }
 
 
-@pytest.fixture
-def note_data():
+@pytest.fixture(name="note_data")
+def note_data_fixture():
     return {
         "id": 1,
         "body": "Test note",
@@ -80,16 +84,31 @@ def note_data():
     }
 
 
-@pytest.fixture
-def gitlab_client_mock():
+@pytest.fixture(name="gitlab_client_mock")
+def gitlab_client_mock_fixture():
     return Mock()
 
 
-@pytest.fixture
-def metadata(gitlab_client_mock):
+@pytest.fixture(name="project_mock")
+def project_mock_fixture():
+    """Fixture for mock project with exclusion rules."""
+    return Project(
+        id=1,
+        name="test-project",
+        description="Test project",
+        http_url_to_repo="http://example.com/repo.git",
+        web_url="http://example.com/repo",
+        languages=[],
+        exclusion_rules=["**/*.log", "/secrets/**", "**/node_modules/**"],
+    )
+
+
+@pytest.fixture(name="metadata")
+def metadata_fixture(gitlab_client_mock, project_mock):
     return {
         "gitlab_client": gitlab_client_mock,
         "gitlab_host": "gitlab.com",
+        "project": project_mock,
     }
 
 
@@ -102,9 +121,15 @@ async def tool_url_success_response(
     response_data,
     **kwargs,
 ):
-    gitlab_client_mock.aget = AsyncMock(return_value=response_data)
-    gitlab_client_mock.apost = AsyncMock(return_value=response_data)
-    gitlab_client_mock.aput = AsyncMock(return_value=response_data)
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=response_data,
+        headers={"content-type": "application/json"},
+    )
+
+    gitlab_client_mock.aget = AsyncMock(return_value=mock_response)
+    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
+    gitlab_client_mock.aput = AsyncMock(return_value=mock_response)
 
     response = await tool._arun(
         url=url, project_id=project_id, merge_request_iid=merge_request_iid, **kwargs
@@ -137,9 +162,16 @@ async def assert_tool_url_error(
 
 @pytest.mark.asyncio
 async def test_create_merge_request(gitlab_client_mock, metadata):
-    gitlab_client_mock.apost = AsyncMock(
-        return_value='{"id": 1, "title": "New Feature", "source_branch": "feature", "target_branch": "main"}'
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body={
+            "id": 1,
+            "title": "New Feature",
+            "source_branch": "feature",
+            "target_branch": "main",
+        },
     )
+    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
 
     tool = CreateMergeRequest(metadata=metadata)
 
@@ -153,6 +185,7 @@ async def test_create_merge_request(gitlab_client_mock, metadata):
         "reviewer_ids": [456],
         "remove_source_branch": True,
         "squash": True,
+        "labels": "bug,feature",
     }
 
     response = await tool.arun(input_data)
@@ -166,20 +199,27 @@ async def test_create_merge_request(gitlab_client_mock, metadata):
         "reviewer_ids": [456],
         "remove_source_branch": True,
         "squash": True,
+        "labels": "bug,feature",
     }
 
     expected_response = json.dumps(
         {
             "status": "success",
-            "data": expected_data,
-            "response": '{"id": 1, "title": "New Feature", "source_branch": "feature", "target_branch": "main"}',
+            "merge_request": {
+                "id": 1,
+                "title": "New Feature",
+                "source_branch": "feature",
+                "target_branch": "main",
+            },
         }
     )
 
     assert response == expected_response
 
     gitlab_client_mock.apost.assert_called_once_with(
-        path="/api/v4/projects/1/merge_requests", body=json.dumps(expected_data)
+        path="/api/v4/projects/1/merge_requests",
+        body=json.dumps(expected_data),
+        use_http_response=True,
     )
 
 
@@ -231,12 +271,7 @@ async def test_create_merge_request_with_url_success(
     expected_response = json.dumps(
         {
             "status": "success",
-            "data": {
-                "source_branch": "feature",
-                "target_branch": "main",
-                "title": "Test Merge Request",
-            },
-            "response": {
+            "merge_request": {
                 "id": 1,
                 "title": "Test Merge Request",
                 "source_branch": "feature",
@@ -255,6 +290,7 @@ async def test_create_merge_request_with_url_success(
                 "title": "Test Merge Request",
             }
         ),
+        use_http_response=True,
     )
 
 
@@ -299,10 +335,72 @@ async def test_create_merge_request_with_url_error(
 
 
 @pytest.mark.asyncio
-async def test_create_merge_request_minimal_params(gitlab_client_mock, metadata):
-    gitlab_client_mock.apost = AsyncMock(
-        return_value='{"id": 1, "title": "New Feature", "source_branch": "feature", "target_branch": "main"}'
+async def test_create_merge_request_with_labels(gitlab_client_mock, metadata):
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body={
+            "id": 1,
+            "title": "Bug Fix",
+            "source_branch": "bugfix",
+            "target_branch": "main",
+            "labels": ["bug", "urgent"],
+        },
     )
+    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
+
+    tool = CreateMergeRequest(metadata=metadata)
+
+    input_data = {
+        "project_id": 1,
+        "source_branch": "bugfix",
+        "target_branch": "main",
+        "title": "Bug Fix",
+        "labels": "bug,urgent",
+    }
+
+    response = await tool.arun(input_data)
+
+    expected_data = {
+        "source_branch": "bugfix",
+        "target_branch": "main",
+        "title": "Bug Fix",
+        "labels": "bug,urgent",
+    }
+
+    expected_response = json.dumps(
+        {
+            "status": "success",
+            "merge_request": {
+                "id": 1,
+                "title": "Bug Fix",
+                "source_branch": "bugfix",
+                "target_branch": "main",
+                "labels": ["bug", "urgent"],
+            },
+        }
+    )
+
+    assert response == expected_response
+
+    gitlab_client_mock.apost.assert_called_once_with(
+        path="/api/v4/projects/1/merge_requests",
+        body=json.dumps(expected_data),
+        use_http_response=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_merge_request_minimal_params(gitlab_client_mock, metadata):
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body={
+            "id": 1,
+            "title": "New Feature",
+            "source_branch": "feature",
+            "target_branch": "main",
+        },
+    )
+    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
 
     tool = CreateMergeRequest(metadata=metadata)
 
@@ -324,23 +422,71 @@ async def test_create_merge_request_minimal_params(gitlab_client_mock, metadata)
     expected_response = json.dumps(
         {
             "status": "success",
-            "data": expected_data,
-            "response": '{"id": 1, "title": "New Feature", "source_branch": "feature", "target_branch": "main"}',
+            "merge_request": {
+                "id": 1,
+                "title": "New Feature",
+                "source_branch": "feature",
+                "target_branch": "main",
+            },
         }
     )
 
     assert response == expected_response
 
     gitlab_client_mock.apost.assert_called_once_with(
-        path="/api/v4/projects/1/merge_requests", body=json.dumps(expected_data)
+        path="/api/v4/projects/1/merge_requests",
+        body=json.dumps(expected_data),
+        use_http_response=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_merge_request_with_server_error(gitlab_client_mock, metadata):
+    mock_response = GitLabHttpResponse(
+        status_code=409,
+        body={"status": 409, "message": "Duplicate request"},
+    )
+    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
+
+    tool = CreateMergeRequest(metadata=metadata)
+
+    input_data = {
+        "project_id": 1,
+        "source_branch": "feature",
+        "target_branch": "main",
+        "title": "New Feature",
+    }
+
+    response = await tool.arun(input_data)
+    expected_response = json.dumps({"error": "Failed to create merge request"})
+
+    expected_data = {
+        "source_branch": "feature",
+        "target_branch": "main",
+        "title": "New Feature",
+    }
+
+    assert response == expected_response
+
+    gitlab_client_mock.apost.assert_called_once_with(
+        path="/api/v4/projects/1/merge_requests",
+        body=json.dumps(expected_data),
+        use_http_response=True,
     )
 
 
 @pytest.mark.asyncio
 async def test_get_merge_request(gitlab_client_mock, metadata):
-    gitlab_client_mock.aget = AsyncMock(
-        return_value='{"id": 1, "title": "Test MR", "source_branch": "feature", "target_branch": "main"}'
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body={
+            "id": 1,
+            "title": "Test MR",
+            "source_branch": "feature",
+            "target_branch": "main",
+        },
     )
+    gitlab_client_mock.aget = AsyncMock(return_value=mock_response)
 
     tool = GetMergeRequest(metadata=metadata)
 
@@ -348,13 +494,20 @@ async def test_get_merge_request(gitlab_client_mock, metadata):
 
     expected_response = json.dumps(
         {
-            "merge_request": '{"id": 1, "title": "Test MR", "source_branch": "feature", "target_branch": "main"}'
+            "merge_request": {
+                "id": 1,
+                "title": "Test MR",
+                "source_branch": "feature",
+                "target_branch": "main",
+            }
         }
     )
     assert response == expected_response
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path="/api/v4/projects/1/merge_requests/123", parse_json=False
+        path="/api/v4/projects/1/merge_requests/123",
+        parse_json=False,
+        use_http_response=True,
     )
 
 
@@ -398,7 +551,7 @@ async def test_get_merge_request_with_url_success(
     assert response == expected_response
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path=expected_path, parse_json=False
+        path=expected_path, parse_json=False, use_http_response=True
     )
 
 
@@ -461,17 +614,23 @@ async def test_get_merge_request_validation(kwargs, expected_error, metadata):
 
 @pytest.mark.asyncio
 async def test_list_merge_request_diffs(gitlab_client_mock, metadata):
-    gitlab_client_mock.aget = AsyncMock(return_value='{"diffs": []}')
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body='{"diffs": []}',
+    )
+    gitlab_client_mock.aget = AsyncMock(return_value=mock_response)
 
     tool = ListMergeRequestDiffs(metadata=metadata)
 
     response = await tool._arun(project_id=1, merge_request_iid=123)
 
-    expected_response = json.dumps({"diffs": '{"diffs": []}'})
+    expected_response = json.dumps({"diffs": {"diffs": []}})
     assert response == expected_response
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path="/api/v4/projects/1/merge_requests/123/diffs", parse_json=False
+        path="/api/v4/projects/1/merge_requests/123/diffs",
+        parse_json=False,
+        use_http_response=True,
     )
 
 
@@ -510,11 +669,11 @@ async def test_list_merge_request_diffs_with_url_success(
         response_data=diffs_data,
     )
 
-    expected_response = json.dumps({"diffs": '{"diffs": []}'})
+    expected_response = json.dumps({"diffs": {"diffs": []}})
     assert response == expected_response
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path=expected_path, parse_json=False
+        path=expected_path, parse_json=False, use_http_response=True
     )
 
 
@@ -542,7 +701,11 @@ async def test_list_merge_request_diffs_with_url_error(
 
 @pytest.mark.asyncio
 async def test_create_merge_request_note(gitlab_client_mock, metadata):
-    gitlab_client_mock.apost = AsyncMock(return_value='{"id": 1, "body": "Test note"}')
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body={"id": 1, "body": "Test note"},
+    )
+    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
 
     tool = CreateMergeRequestNote(metadata=metadata)
 
@@ -552,7 +715,7 @@ async def test_create_merge_request_note(gitlab_client_mock, metadata):
         {
             "status": "success",
             "body": "Test note",
-            "response": '{"id": 1, "body": "Test note"}',
+            "response": {"id": 1, "body": "Test note"},
         }
     )
     assert response == expected_response
@@ -560,6 +723,7 @@ async def test_create_merge_request_note(gitlab_client_mock, metadata):
     gitlab_client_mock.apost.assert_called_once_with(
         path="/api/v4/projects/1/merge_requests/123/notes",
         body='{"body": "Test note"}',
+        use_http_response=True,
     )
 
 
@@ -622,6 +786,7 @@ async def test_create_merge_request_note_with_url_success(
     gitlab_client_mock.apost.assert_called_once_with(
         path=expected_path,
         body=json.dumps({"body": "Test note"}),
+        use_http_response=True,
     )
 
 
@@ -705,9 +870,11 @@ They are commands that are on their own line and start with a backslash. Example
 async def test_create_merge_request_note_allows_regular_notes(
     note, gitlab_client_mock, metadata
 ):
-    gitlab_client_mock.apost = AsyncMock(
-        side_effect=['{"id": 1, "body": "' + note + '"}']
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body={"id": 1, "body": note},
     )
+    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
 
     tool = CreateMergeRequestNote(metadata=metadata)
 
@@ -719,7 +886,7 @@ async def test_create_merge_request_note_allows_regular_notes(
         {
             "status": "success",
             "body": note,
-            "response": '{"id": 1, "body": "' + note + '"}',
+            "response": {"id": 1, "body": note},
         }
     )
 
@@ -727,26 +894,31 @@ async def test_create_merge_request_note_allows_regular_notes(
     gitlab_client_mock.apost.assert_called_once_with(
         path="/api/v4/projects/1/merge_requests/123/notes",
         body=json.dumps({"body": note}),
+        use_http_response=True,
     )
 
 
 @pytest.mark.asyncio
 async def test_list_all_merge_request_notes(gitlab_client_mock, metadata):
-    gitlab_client_mock.aget = AsyncMock(
-        return_value='[{"id": 1, "body": "Note 1"}, {"id": 2, "body": "Note 2"}]'
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=[{"id": 1, "body": "Note 1"}, {"id": 2, "body": "Note 2"}],
     )
+    gitlab_client_mock.aget = AsyncMock(return_value=mock_response)
 
     tool = ListAllMergeRequestNotes(metadata=metadata)
 
     response = await tool._arun(project_id=1, merge_request_iid=123)
 
     expected_response = json.dumps(
-        {"notes": '[{"id": 1, "body": "Note 1"}, {"id": 2, "body": "Note 2"}]'}
+        {"notes": [{"id": 1, "body": "Note 1"}, {"id": 2, "body": "Note 2"}]}
     )
     assert response == expected_response
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path="/api/v4/projects/1/merge_requests/123/notes", parse_json=False
+        path="/api/v4/projects/1/merge_requests/123/notes",
+        parse_json=False,
+        use_http_response=True,
     )
 
 
@@ -772,7 +944,7 @@ async def test_list_all_merge_request_notes(gitlab_client_mock, metadata):
 async def test_list_all_merge_request_notes_with_url_success(
     url, project_id, merge_request_iid, expected_path, gitlab_client_mock, metadata
 ):
-    notes_data = '[{"id": 1, "body": "Note 1"}, {"id": 2, "body": "Note 2"}]'
+    notes_data = [{"id": 1, "body": "Note 1"}, {"id": 2, "body": "Note 2"}]
     tool = ListAllMergeRequestNotes(
         description="list merge request notes description", metadata=metadata
     )
@@ -787,12 +959,12 @@ async def test_list_all_merge_request_notes_with_url_success(
     )
 
     expected_response = json.dumps(
-        {"notes": '[{"id": 1, "body": "Note 1"}, {"id": 2, "body": "Note 2"}]'}
+        {"notes": [{"id": 1, "body": "Note 1"}, {"id": 2, "body": "Note 2"}]}
     )
     assert response == expected_response
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path=expected_path, parse_json=False
+        path=expected_path, parse_json=False, use_http_response=True
     )
 
 
@@ -832,6 +1004,11 @@ async def test_update_merge_request_with_url_success(
         "description": "This is an updated test merge request",
     }
 
+    mock_response = GitLabHttpResponse(
+        status_code=200, body=update_data, headers={"content-type": "application/json"}
+    )
+    gitlab_client_mock.aput = AsyncMock(return_value=mock_response)
+
     tool = UpdateMergeRequest(
         description="update merge request description", metadata=metadata
     )
@@ -866,6 +1043,7 @@ async def test_update_merge_request_with_url_success(
                 "description": "This is an updated test merge request",
             }
         ),
+        use_http_response=True,
     )
 
 
@@ -895,7 +1073,10 @@ async def test_update_merge_request_with_url_error(
 @pytest.mark.asyncio
 async def test_update_merge_request(gitlab_client_mock, metadata):
     update_data = {"id": 123, "title": "Updated MR", "description": "New description"}
-    gitlab_client_mock.aput = AsyncMock(return_value=update_data)
+    mock_response = GitLabHttpResponse(
+        status_code=200, body=update_data, headers={"content-type": "application/json"}
+    )
+    gitlab_client_mock.aput = AsyncMock(return_value=mock_response)
     tool = UpdateMergeRequest(metadata=metadata)
 
     response = await tool.arun(
@@ -920,6 +1101,73 @@ async def test_update_merge_request(gitlab_client_mock, metadata):
                 "title": "Updated MR",
             }
         ),
+        use_http_response=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_merge_request_with_labels(gitlab_client_mock, metadata):
+    update_data = {
+        "id": 123,
+        "title": "Bug Fix",
+        "labels": ["bug", "urgent", "high-priority"],
+    }
+    mock_response = GitLabHttpResponse(
+        status_code=200, body=update_data, headers={"content-type": "application/json"}
+    )
+    gitlab_client_mock.aput = AsyncMock(return_value=mock_response)
+    tool = UpdateMergeRequest(metadata=metadata)
+
+    response = await tool.arun(
+        {
+            "project_id": 1,
+            "merge_request_iid": 123,
+            "title": "Bug Fix",
+            "labels": "bug,urgent,high-priority",
+        }
+    )
+
+    expected_response = json.dumps({"updated_merge_request": update_data})
+    assert response == expected_response
+
+    gitlab_client_mock.aput.assert_called_once_with(
+        path="/api/v4/projects/1/merge_requests/123",
+        body=json.dumps(
+            {
+                "title": "Bug Fix",
+                "labels": "bug,urgent,high-priority",
+            }
+        ),
+        use_http_response=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_merge_request_http_error_status_code(
+    gitlab_client_mock, metadata
+):
+    """Test that HTTP error status codes are properly handled with detailed error messages."""
+    gitlab_client_mock.aput = AsyncMock(
+        return_value=GitLabHttpResponse(
+            status_code=404,
+            body={"message": "404 Merge Request Not Found"},
+            headers={"content-type": "application/json"},
+        )
+    )
+
+    tool = UpdateMergeRequest(metadata=metadata)
+
+    response = await tool._arun(project_id=1, merge_request_iid=999, title="Updated MR")
+
+    response_json = json.loads(response)
+    assert "error" in response_json
+    assert "Unexpected status code: 404" in response_json["error"]
+    assert "body: {'message': '404 Merge Request Not Found'}" in response_json["error"]
+
+    gitlab_client_mock.aput.assert_called_once_with(
+        path="/api/v4/projects/1/merge_requests/999",
+        body=json.dumps({"title": "Updated MR"}),
+        use_http_response=True,
     )
 
 
@@ -1172,5 +1420,320 @@ def test_list_all_merge_request_notes_format_display_message(
 )
 def test_update_merge_request_format_display_message(input_data, expected_message):
     tool = UpdateMergeRequest(description="Update merge request")
+    message = tool.format_display_message(input_data)
+    assert message == expected_message
+
+
+# Tests for DiffExclusionPolicy integration
+@pytest.mark.asyncio
+@patch("duo_workflow_service.policies.file_exclusion_policy.is_feature_enabled")
+@patch("duo_workflow_service.policies.diff_exclusion_policy.is_feature_enabled")
+async def test_list_merge_request_diffs_with_diff_exclusion_policy_enabled(
+    mock_diff_feature_flag, mock_file_feature_flag, gitlab_client_mock, metadata
+):
+    """Test ListMergeRequestDiffs applies DiffExclusionPolicy when feature flag is enabled."""
+    mock_diff_feature_flag.return_value = True
+    mock_file_feature_flag.return_value = True
+
+    # Mock diff data with both allowed and excluded files
+    diff_data = [
+        {
+            "old_path": "src/main.py",
+            "new_path": "src/main.py",
+            "diff": "@@ -1,3 +1,3 @@\n-old content\n+new content",
+        },
+        {
+            "old_path": "app.log",
+            "new_path": "app.log",
+            "diff": "@@ -1,3 +1,3 @@\n-old log\n+new log",
+        },
+        {
+            "old_path": "secrets/api_key.txt",
+            "new_path": "secrets/api_key.txt",
+            "diff": "@@ -1,3 +1,3 @@\n-old key\n+new key",
+        },
+        {
+            "old_path": "node_modules/react/index.js",
+            "new_path": "node_modules/react/index.js",
+            "diff": "@@ -1,3 +1,3 @@\n-old react\n+new react",
+        },
+    ]
+
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=json.dumps(diff_data),
+    )
+    gitlab_client_mock.aget = AsyncMock(return_value=mock_response)
+
+    tool = ListMergeRequestDiffs(metadata=metadata)
+
+    response = await tool._arun(project_id=1, merge_request_iid=123)
+
+    response_data = json.loads(response)
+
+    # Only the allowed diff should remain (src/main.py)
+    assert "diffs" in response_data
+    assert len(response_data["diffs"]) == 1
+
+    # Verify the remaining diff is the allowed one
+    remaining_diff = response_data["diffs"][0]
+    assert remaining_diff["old_path"] == "src/main.py"
+    assert remaining_diff["new_path"] == "src/main.py"
+
+    # Check for excluded_files and excluded_reason when there are excluded files
+    assert "excluded_files" in response_data
+    assert "excluded_reason" in response_data
+
+    # Verify excluded files list contains the expected files
+    expected_excluded_files = [
+        "app.log",
+        "secrets/api_key.txt",
+        "node_modules/react/index.js",
+    ]
+    assert set(response_data["excluded_files"]) == set(expected_excluded_files)
+
+    # Verify excluded_reason contains the expected message format
+    assert (
+        "Files excluded due to policy, continue without files:"
+        in response_data["excluded_reason"]
+    )
+    for excluded_file in expected_excluded_files:
+        assert excluded_file in response_data["excluded_reason"]
+
+    gitlab_client_mock.aget.assert_called_once_with(
+        path="/api/v4/projects/1/merge_requests/123/diffs",
+        parse_json=False,
+        use_http_response=True,
+    )
+
+
+@pytest.mark.asyncio
+@patch("duo_workflow_service.policies.file_exclusion_policy.is_feature_enabled")
+@patch("duo_workflow_service.policies.diff_exclusion_policy.is_feature_enabled")
+async def test_list_merge_request_diffs_with_no_excluded_files(
+    mock_diff_feature_flag, mock_file_feature_flag, gitlab_client_mock, metadata
+):
+    """Test ListMergeRequestDiffs does not include excluded_files/excluded_reason when no files are excluded."""
+    mock_diff_feature_flag.return_value = True
+    mock_file_feature_flag.return_value = True
+
+    # Mock diff data with only allowed files
+    diff_data = [
+        {
+            "old_path": "src/main.py",
+            "new_path": "src/main.py",
+            "diff": "@@ -1,3 +1,3 @@\n-old content\n+new content",
+        },
+        {
+            "old_path": "src/utils.py",
+            "new_path": "src/utils.py",
+            "diff": "@@ -1,3 +1,3 @@\n-old utils\n+new utils",
+        },
+    ]
+
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=json.dumps(diff_data),
+    )
+    gitlab_client_mock.aget = AsyncMock(return_value=mock_response)
+
+    tool = ListMergeRequestDiffs(metadata=metadata)
+
+    response = await tool._arun(project_id=1, merge_request_iid=123)
+
+    response_data = json.loads(response)
+
+    # All diffs should remain
+    assert "diffs" in response_data
+    assert len(response_data["diffs"]) == 2
+
+    # Should not include excluded_files or excluded_reason when no files are excluded
+    assert "excluded_files" not in response_data
+    assert "excluded_reason" not in response_data
+
+    gitlab_client_mock.aget.assert_called_once_with(
+        path="/api/v4/projects/1/merge_requests/123/diffs",
+        parse_json=False,
+        use_http_response=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_list_merge_request_basic(gitlab_client_mock, metadata):
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=[{"id": 1, "title": "Test MR", "author": {"username": "testuser"}}],
+    )
+    gitlab_client_mock.aget = AsyncMock(return_value=mock_response)
+
+    tool = ListMergeRequest(metadata=metadata)
+
+    response = await tool._arun(project_id=1)
+
+    expected_response = json.dumps(
+        {
+            "merge_requests": [
+                {"id": 1, "title": "Test MR", "author": {"username": "testuser"}}
+            ]
+        }
+    )
+    assert response == expected_response
+
+    gitlab_client_mock.aget.assert_called_once_with(
+        path="/api/v4/projects/1/merge_requests",
+        params={},
+        parse_json=False,
+        use_http_response=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_list_merge_request_with_filters(gitlab_client_mock, metadata):
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=[{"id": 1, "title": "Test MR", "author": {"username": "testuser"}}],
+    )
+    gitlab_client_mock.aget = AsyncMock(return_value=mock_response)
+
+    tool = ListMergeRequest(metadata=metadata)
+
+    response = await tool._arun(
+        project_id=1,
+        author_username="testuser",
+        state="opened",
+        labels="bug,urgent",
+        search="test search",
+    )
+
+    expected_response = json.dumps(
+        {
+            "merge_requests": [
+                {"id": 1, "title": "Test MR", "author": {"username": "testuser"}}
+            ]
+        }
+    )
+    assert response == expected_response
+
+    expected_params = {
+        "author_username": "testuser",
+        "state": "opened",
+        "labels": "bug,urgent",
+        "search": "test search",
+    }
+    gitlab_client_mock.aget.assert_called_once_with(
+        path="/api/v4/projects/1/merge_requests",
+        params=expected_params,
+        parse_json=False,
+        use_http_response=True,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url,project_id,expected_path",
+    [
+        (
+            "https://gitlab.com/namespace/project",
+            None,
+            "/api/v4/projects/namespace%2Fproject/merge_requests",
+        ),
+        (
+            "https://gitlab.com/namespace/project",
+            "namespace%2Fproject",
+            "/api/v4/projects/namespace%2Fproject/merge_requests",
+        ),
+    ],
+)
+async def test_list_merge_request_with_url_success(
+    url, project_id, expected_path, gitlab_client_mock, metadata
+):
+    mock_response_data = [{"id": 1, "title": "Test MR"}]
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=mock_response_data,
+    )
+    gitlab_client_mock.aget = AsyncMock(return_value=mock_response)
+
+    tool = ListMergeRequest(metadata=metadata)
+
+    response = await tool._arun(url=url, project_id=project_id)
+
+    expected_response = json.dumps({"merge_requests": mock_response_data})
+    assert response == expected_response
+
+    gitlab_client_mock.aget.assert_called_once_with(
+        path=expected_path, params={}, parse_json=False, use_http_response=True
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url,project_id,error_contains",
+    [
+        (
+            "https://gitlab.com/namespace/project",
+            "different%2Fproject",
+            "Project ID mismatch",
+        ),
+        (
+            "https://example.com/not-gitlab",
+            None,
+            "Failed to parse URL",
+        ),
+    ],
+)
+async def test_list_merge_request_with_url_error(
+    url, project_id, error_contains, gitlab_client_mock, metadata
+):
+    tool = ListMergeRequest(metadata=metadata)
+
+    response = await tool._arun(url=url, project_id=project_id)
+
+    error_response = json.loads(response)
+    assert "error" in error_response
+    assert error_contains in error_response["error"]
+
+    gitlab_client_mock.aget.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_list_merge_request_exception(gitlab_client_mock, metadata):
+    error_message = "API error"
+    gitlab_client_mock.aget = AsyncMock(side_effect=Exception(error_message))
+
+    tool = ListMergeRequest(metadata=metadata)
+
+    response = await tool._arun(project_id=1)
+
+    expected_response = json.dumps({"error": error_message})
+    assert response == expected_response
+
+
+@pytest.mark.parametrize(
+    "input_data,expected_message",
+    [
+        (
+            ListMergeRequestInput(project_id=42),
+            "List merge requests in project 42 ",
+        ),
+        (
+            ListMergeRequestInput(
+                project_id=42,
+                author_username="testuser",
+                state="opened",
+                labels="bug,urgent",
+            ),
+            "List merge requests in project 42 with filters: author: testuser, state: opened, labels: bug,urgent",
+        ),
+        (
+            ListMergeRequestInput(
+                url="https://gitlab.com/namespace/project", author_username="testuser"
+            ),
+            "List merge requests in https://gitlab.com/namespace/project with filters: author: testuser",
+        ),
+    ],
+)
+def test_list_merge_request_format_display_message(input_data, expected_message):
+    tool = ListMergeRequest(description="List merge requests")
     message = tool.format_display_message(input_data)
     assert message == expected_message

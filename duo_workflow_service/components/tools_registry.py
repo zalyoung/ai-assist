@@ -1,4 +1,3 @@
-import asyncio
 from typing import Optional, Type, TypedDict, Union
 
 from gitlab_cloud_connector import CloudConnectorUser
@@ -7,18 +6,34 @@ from pydantic import BaseModel
 
 from ai_gateway.code_suggestions.language_server import LanguageServerVersion
 from duo_workflow_service import tools
-from duo_workflow_service.gitlab.gitlab_project import WorkflowConfig
+from duo_workflow_service.executor.outbox import Outbox
+from duo_workflow_service.gitlab.gitlab_api import Project, WorkflowConfig
 from duo_workflow_service.gitlab.http_client import GitlabHttpClient
 from duo_workflow_service.tools import Toolset, ToolType
+from duo_workflow_service.tools.code_review import (
+    BuildReviewMergeRequestContext,
+    PostDuoCodeReview,
+)
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
-from lib.feature_flags import FeatureFlag, is_feature_enabled
+from duo_workflow_service.tools.findings.get_security_finding_details import (
+    GetSecurityFindingDetails,
+)
+from duo_workflow_service.tools.findings.list_security_findings import (
+    ListSecurityFindings,
+)
+from duo_workflow_service.tools.vulnerabilities.get_vulnerability_details import (
+    GetVulnerabilityDetails,
+)
+from duo_workflow_service.tools.vulnerabilities.post_sast_fp_analysis_to_gitlab import (
+    PostSastFpAnalysisToGitlab,
+)
 
 
 class ToolMetadata(TypedDict):
-    outbox: asyncio.Queue
-    inbox: asyncio.Queue
+    outbox: Outbox
     gitlab_client: GitlabHttpClient
     gitlab_host: str
+    project: Optional[Project]
 
 
 # This tools agent uses to interact with its internal state, they are required for
@@ -48,14 +63,14 @@ _READ_ONLY_GITLAB_TOOLS: list[Type[BaseTool]] = [
     tools.GetIssue,
     tools.GetLogsFromJob,
     tools.GetMergeRequest,
+    tools.ListMergeRequest,
     tools.ListMergeRequestDiffs,
     tools.ListAllMergeRequestNotes,
-    tools.GetPipelineErrorsForMergeRequest,
+    tools.GetPipelineErrors,
     tools.GetProject,
     tools.DocumentationSearch,
     tools.GroupProjectSearch,
     tools.IssueSearch,
-    tools.MergeRequestSearch,
     tools.MilestoneSearch,
     tools.UserSearch,
     tools.BlobSearch,
@@ -73,7 +88,7 @@ _READ_ONLY_GITLAB_TOOLS: list[Type[BaseTool]] = [
     tools.ListCommits,
     tools.GetCommitDiff,
     tools.GetCommitComments,
-    tools.GetWorkflowContext,
+    tools.GetSessionContext,
     tools.ListVulnerabilities,
     tools.CiLinter,
     tools.GetWorkItem,
@@ -83,6 +98,11 @@ _READ_ONLY_GITLAB_TOOLS: list[Type[BaseTool]] = [
     tools.ListGroupAuditEvents,
     tools.ListProjectAuditEvents,
     tools.GetCurrentUser,
+    GetVulnerabilityDetails,
+    tools.ExtractLinesFromText,
+    BuildReviewMergeRequestContext,
+    GetSecurityFindingDetails,
+    ListSecurityFindings,
 ]
 
 _RUN_MCP_TOOLS_PRIVILEGE = "run_mcp_tools"
@@ -90,17 +110,21 @@ _RUN_MCP_TOOLS_PRIVILEGE = "run_mcp_tools"
 _AGENT_PRIVILEGES: dict[str, list[Type[BaseTool]]] = {
     "read_write_files": [
         tools.ReadFile,
+        tools.ReadFiles,
         tools.WriteFile,
         tools.EditFile,
         tools.ListDir,
         tools.FindFiles,
         tools.Grep,
-        # tools.Mkdir,
+        tools.Mkdir,
+        tools.ExtractLinesFromText,
+        tools.RunTests,
     ],
     "use_git": [
         tools.git.Command,
     ],
     "read_write_gitlab": [
+        tools.UpdateVulnerabilitySeverity,
         tools.CreateIssue,
         tools.UpdateIssue,
         tools.CreateIssueNote,
@@ -110,6 +134,17 @@ _AGENT_PRIVILEGES: dict[str, list[Type[BaseTool]]] = {
         tools.CreateEpic,
         tools.UpdateEpic,
         tools.CreateCommit,
+        tools.DismissVulnerability,
+        tools.ConfirmVulnerability,
+        tools.CreateWorkItem,
+        tools.CreateWorkItemNote,
+        tools.LinkVulnerabilityToIssue,
+        tools.LinkVulnerabilityToMergeRequest,
+        tools.UpdateWorkItem,
+        tools.RevertToDetectedVulnerability,
+        tools.CreateVulnerabilityIssue,
+        PostSastFpAnalysisToGitlab,
+        PostDuoCodeReview,
         *_READ_ONLY_GITLAB_TOOLS,
     ],
     "read_only_gitlab": _READ_ONLY_GITLAB_TOOLS,
@@ -130,9 +165,8 @@ class ToolsRegistry:
         cls,
         workflow_config: WorkflowConfig,
         gl_http_client: GitlabHttpClient,
-        outbox: asyncio.Queue,
-        inbox: asyncio.Queue,
-        gitlab_host: str,
+        outbox: Outbox,
+        project: Optional[Project],
         mcp_tools: Optional[list[type[BaseTool]]] = None,
         user: Optional[CloudConnectorUser] = None,
         language_server_version: Optional[LanguageServerVersion] = None,
@@ -151,9 +185,9 @@ class ToolsRegistry:
         )
         tool_metadata = ToolMetadata(
             outbox=outbox,
-            inbox=inbox,
             gitlab_client=gl_http_client,
-            gitlab_host=gitlab_host,
+            gitlab_host=workflow_config.get("gitlab_host", ""),
+            project=project,
         )
 
         return cls(
@@ -192,13 +226,6 @@ class ToolsRegistry:
 
         for privilege in enabled_tools:
             for tool_cls in tools_for_agent_privileges.get(privilege, []):
-                if tool_cls in [
-                    tools.GetWorkItem,
-                    tools.ListWorkItems,
-                    tools.GetWorkItemNotes,
-                ] and not is_feature_enabled(FeatureFlag.DUO_WORKFLOW_WORK_ITEM_TOOLS):
-                    continue
-
                 tool = tool_cls(metadata=tool_metadata)
 
                 # If user is passed, we check user permission to access this tool

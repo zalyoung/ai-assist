@@ -1,5 +1,3 @@
-# pylint: disable=unused-import
-
 from pathlib import Path
 from unittest.mock import MagicMock, mock_open, patch
 
@@ -10,8 +8,8 @@ from duo_workflow_service.slash_commands.definition import SlashCommandDefinitio
 from duo_workflow_service.slash_commands.error_handler import SlashCommandConfigError
 
 
-@pytest.fixture
-def mock_dir():
+@pytest.fixture(name="mock_dir")
+def mock_dir_fixture():
     mock = MagicMock(spec=Path)
     return mock
 

@@ -1,5 +1,6 @@
 from pathlib import Path
 from textwrap import dedent
+from unittest.mock import patch
 
 import pytest
 from gitlab_cloud_connector import GitLabUnitPrimitive
@@ -13,8 +14,8 @@ from ai_gateway.model_selection.model_selection_config import (
 
 
 # editorconfig-checker-disable
-@pytest.fixture
-def mock_fs(fs: FakeFilesystem):
+@pytest.fixture(name="mock_fs")
+def mock_fs_fixture(fs: FakeFilesystem):
     print(Path(__file__).parent.parent.parent / "ai_gateway" / "model_selection")
     model_selection_dir = (
         Path(__file__).parent.parent.parent / "ai_gateway" / "model_selection"
@@ -24,18 +25,15 @@ def mock_fs(fs: FakeFilesystem):
         contents=dedent(
             """
             models:
-              - model_identifier: model1
-                name: Model One
+              - name: Model One
                 gitlab_identifier: gitlab-model-1
-                provider: provider1
-                provider_identifier: provider-model-1
                 params:
+                  model: provider-model-1
                   param1: value1
-              - model_identifier: model2
-                name: Model Two
+              - name: Model Two
                 gitlab_identifier: gitlab-model-2
-                provider: provider2
-                provider_identifier: provider-model-2
+                params:
+                  model: provider-model-2
             """
         ),
     )
@@ -62,8 +60,8 @@ def mock_fs(fs: FakeFilesystem):
 # editorconfig-checker-enable
 
 
-@pytest.fixture
-def selection_config(mock_fs):  # pylint: disable=unused-argument
+@pytest.fixture(name="selection_config")
+def selection_config_fixture(mock_fs):  # pylint: disable=unused-argument
     return ModelSelectionConfig()
 
 
@@ -72,16 +70,12 @@ def test_load_llm_definitions(selection_config):
         "gitlab-model-1": LLMDefinition(
             name="Model One",
             gitlab_identifier="gitlab-model-1",
-            provider="provider1",
-            provider_identifier="provider-model-1",
-            params={"param1": "value1"},
+            params={"model": "provider-model-1", "param1": "value1"},
         ),
         "gitlab-model-2": LLMDefinition(
             name="Model Two",
             gitlab_identifier="gitlab-model-2",
-            provider="provider2",
-            provider_identifier="provider-model-2",
-            params={},
+            params={"model": "provider-model-2"},
         ),
     }
 
@@ -118,42 +112,76 @@ def test_get_unit_primitive_config_map(selection_config):
 
 @pytest.mark.usefixtures("mock_fs")
 def test_is_singleton():
-    config_instance_1 = ModelSelectionConfig()
-    config_instance_2 = ModelSelectionConfig()
+    config_instance_1 = ModelSelectionConfig.instance()
+    config_instance_2 = ModelSelectionConfig.instance()
 
     assert config_instance_1 is config_instance_2
 
 
-def test_get_gitlab_model(selection_config):
-    assert selection_config.get_gitlab_model("gitlab-model-1") == LLMDefinition(
+@pytest.mark.usefixtures("mock_fs")
+def test_singleton_caches_yaml_loading():
+    """Test that YAML is only loaded once when using the module-level singleton.
+
+    This is a regression test for a bug where __init__ was resetting the cache to None on every instantiation, causing
+    YAML to be re-parsed on every request. Now we use a module-level singleton to ensure YAML is loaded only once.
+    """
+    # Track how many times yaml.safe_load is called
+    original_safe_load = __import__("yaml").safe_load
+    call_count = 0
+
+    def counting_safe_load(*args, **kwargs):
+        nonlocal call_count  # Allow modifying outer scope variable
+        call_count += 1
+        return original_safe_load(*args, **kwargs)
+
+    with patch("yaml.safe_load", side_effect=counting_safe_load):
+        # First access - should load YAML (2 files: models.yml + unit_primitives.yml)
+        config = ModelSelectionConfig.instance()
+        llm_defs1 = config.get_llm_definitions()
+        unit_primitives1 = config.get_unit_primitive_config_map()
+
+        first_load_count = call_count
+        assert first_load_count == 2, "Should load 2 YAML files on first access"
+
+        # Second access - should NOT reload YAML (uses cached data)
+        llm_defs2 = config.get_llm_definitions()
+        unit_primitives2 = config.get_unit_primitive_config_map()
+
+        second_load_count = call_count
+
+        assert second_load_count == first_load_count, (
+            f"YAML was reloaded! Expected {first_load_count} calls, "
+            f"but got {second_load_count}. The cache was not preserved."
+        )
+
+        assert llm_defs2 is llm_defs1
+        assert unit_primitives2 is unit_primitives1
+
+
+def test_get_model(selection_config):
+    assert selection_config.get_model("gitlab-model-1") == LLMDefinition(
         name="Model One",
         gitlab_identifier="gitlab-model-1",
-        provider="provider1",
-        provider_identifier="provider-model-1",
-        params={"param1": "value1"},
+        params={"model": "provider-model-1", "param1": "value1"},
     )
 
 
-def test_get_gitlab_model_missing_key(selection_config):
+def test_get_model_missing_key(selection_config):
     with pytest.raises(ValueError):
-        selection_config.get_gitlab_model("non-existing-model")
+        selection_config.get_model("non-existing-model")
 
 
-def test_get_gitlab_model_for_feature(selection_config):
-    assert selection_config.get_gitlab_model_for_feature(
-        "test_config"
-    ) == LLMDefinition(
+def test_get_model_for_feature(selection_config):
+    assert selection_config.get_model_for_feature("test_config") == LLMDefinition(
         name="Model One",
         gitlab_identifier="gitlab-model-1",
-        provider="provider1",
-        provider_identifier="provider-model-1",
-        params={"param1": "value1"},
+        params={"model": "provider-model-1", "param1": "value1"},
     )
 
 
-def test_get_gitlab_model_for_feature_no_feature(selection_config):
+def test_get_model_for_feature_no_feature(selection_config):
     with pytest.raises(ValueError, match="Invalid feature setting: random-feature"):
-        selection_config.get_gitlab_model_for_feature("random-feature")
+        selection_config.get_model_for_feature("random-feature")
 
 
 @pytest.mark.usefixtures("mock_fs")
@@ -191,11 +219,10 @@ def test_validate_with_error(fs: FakeFilesystem):
         contents=dedent(
             """
             models:
-              - model_identifier: model1
-                name: Model One
+              - name: Model One
                 gitlab_identifier: model_1
-                provider: provider1
-                provider_identifier: provider-model-1
+                params:
+                  model: provider-model-1
             """
         ),
     )
@@ -222,21 +249,18 @@ def test_validate_default_model_not_in_selectable_models(fs: FakeFilesystem):
         contents=dedent(
             """
             models:
-              - model_identifier: model1
-                name: Model One
+              - name: Model One
                 gitlab_identifier: model_1
-                provider: provider1
-                provider_identifier: provider-model-1
-              - model_identifier: model2
-                name: Model Two
+                params:
+                  model: provider-model-1
+              - name: Model Two
                 gitlab_identifier: model_2
-                provider: provider2
-                provider_identifier: provider-model-2
-              - model_identifier: model3
-                name: Model Three
+                params:
+                  model: provider-model-2
+              - name: Model Three
                 gitlab_identifier: model_3
-                provider: provider3
-                provider_identifier: provider-model-3
+                params:
+                  model: provider-model-3
             """
         ),
     )

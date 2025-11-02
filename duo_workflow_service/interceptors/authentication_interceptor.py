@@ -2,7 +2,7 @@
 
 import contextvars
 import os
-from typing import Callable
+from typing import Callable, Dict
 
 import grpc
 import structlog
@@ -13,7 +13,10 @@ from gitlab_cloud_connector import (
     LocalAuthProvider,
     authenticate,
 )
+from gitlab_cloud_connector.auth import AUTH_HEADER, PREFIX_BEARER_HEADER
 from grpc.aio import ServicerContext
+
+from ai_gateway.auth.glgo import cloud_connector_token_context_var
 
 current_user: contextvars.ContextVar = contextvars.ContextVar("current_user")
 
@@ -24,7 +27,7 @@ class AuthenticationError(Exception):
 
 class AuthenticationInterceptor(grpc.aio.ServerInterceptor):
     def __init__(self):
-        pass
+        self.oidc_auth_provider = self._init_oidc_auth_provider()
 
     async def intercept_service(
         self, continuation: Callable, handler_call_details: grpc.HandlerCallDetails
@@ -41,7 +44,11 @@ class AuthenticationInterceptor(grpc.aio.ServerInterceptor):
         metadata = dict(handler_call_details.invocation_metadata)
 
         cloud_connector_user, cloud_connector_error = authenticate(
-            metadata, self._oidc_auth_provider()
+            metadata, self.oidc_auth_provider
+        )
+
+        cloud_connector_token_context_var.set(
+            self._extract_cloud_connector_token(metadata)
         )
 
         if cloud_connector_error:
@@ -62,9 +69,13 @@ class AuthenticationInterceptor(grpc.aio.ServerInterceptor):
 
         return grpc.unary_unary_rpc_method_handler(handler)
 
-    def _oidc_auth_provider(self) -> AuthProvider:
-        gitlab_url: str = os.environ.get(
-            "DUO_WORKFLOW_AUTH__OIDC_GITLAB_URL", "https://gitlab.com"
+    def _init_oidc_auth_provider(self) -> AuthProvider:
+        # Reuse the AIGW_GITLAB_URL so that GitLab Self-Hosted Duo customers can
+        # use the same URL for both AIGW and Duo Workflow Service
+        gitlab_url: str = (
+            os.environ.get("DUO_WORKFLOW_AUTH__OIDC_GITLAB_URL")
+            or os.environ.get("AIGW_GITLAB_URL")
+            or "https://gitlab.com"
         )
         customer_portal_url: str = os.environ.get(
             "DUO_WORKFLOW_AUTH__OIDC_CUSTOMER_PORTAL_URL",
@@ -90,3 +101,14 @@ class AuthenticationInterceptor(grpc.aio.ServerInterceptor):
             ],
             structlog,
         )
+
+    def _extract_cloud_connector_token(self, headers: Dict[str, str]) -> str:
+        auth_header = headers.get(AUTH_HEADER.lower())
+        if not auth_header:
+            return ""
+
+        bearer, _, token = auth_header.partition(" ")
+        if bearer.lower() != PREFIX_BEARER_HEADER:
+            return ""
+
+        return token

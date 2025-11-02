@@ -1,3 +1,4 @@
+from google.protobuf import struct_pb2 as _struct_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
@@ -7,17 +8,19 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class ClientEvent(_message.Message):
-    __slots__ = ("startRequest", "actionResponse", "heartbeat")
+    __slots__ = ("startRequest", "actionResponse", "heartbeat", "stopWorkflow")
     STARTREQUEST_FIELD_NUMBER: _ClassVar[int]
     ACTIONRESPONSE_FIELD_NUMBER: _ClassVar[int]
     HEARTBEAT_FIELD_NUMBER: _ClassVar[int]
+    STOPWORKFLOW_FIELD_NUMBER: _ClassVar[int]
     startRequest: StartWorkflowRequest
     actionResponse: ActionResponse
     heartbeat: HeartbeatRequest
-    def __init__(self, startRequest: _Optional[_Union[StartWorkflowRequest, _Mapping]] = ..., actionResponse: _Optional[_Union[ActionResponse, _Mapping]] = ..., heartbeat: _Optional[_Union[HeartbeatRequest, _Mapping]] = ...) -> None: ...
+    stopWorkflow: StopWorkflowRequest
+    def __init__(self, startRequest: _Optional[_Union[StartWorkflowRequest, _Mapping]] = ..., actionResponse: _Optional[_Union[ActionResponse, _Mapping]] = ..., heartbeat: _Optional[_Union[HeartbeatRequest, _Mapping]] = ..., stopWorkflow: _Optional[_Union[StopWorkflowRequest, _Mapping]] = ...) -> None: ...
 
 class StartWorkflowRequest(_message.Message):
-    __slots__ = ("clientVersion", "workflowID", "workflowDefinition", "goal", "workflowMetadata", "clientCapabilities", "mcpTools", "additional_context", "approval")
+    __slots__ = ("clientVersion", "workflowID", "workflowDefinition", "goal", "workflowMetadata", "clientCapabilities", "mcpTools", "additional_context", "approval", "flowConfig", "flowConfigSchemaVersion", "preapproved_tools")
     CLIENTVERSION_FIELD_NUMBER: _ClassVar[int]
     WORKFLOWID_FIELD_NUMBER: _ClassVar[int]
     WORKFLOWDEFINITION_FIELD_NUMBER: _ClassVar[int]
@@ -27,6 +30,9 @@ class StartWorkflowRequest(_message.Message):
     MCPTOOLS_FIELD_NUMBER: _ClassVar[int]
     ADDITIONAL_CONTEXT_FIELD_NUMBER: _ClassVar[int]
     APPROVAL_FIELD_NUMBER: _ClassVar[int]
+    FLOWCONFIG_FIELD_NUMBER: _ClassVar[int]
+    FLOWCONFIGSCHEMAVERSION_FIELD_NUMBER: _ClassVar[int]
+    PREAPPROVED_TOOLS_FIELD_NUMBER: _ClassVar[int]
     clientVersion: str
     workflowID: str
     workflowDefinition: str
@@ -36,7 +42,10 @@ class StartWorkflowRequest(_message.Message):
     mcpTools: _containers.RepeatedCompositeFieldContainer[McpTool]
     additional_context: _containers.RepeatedCompositeFieldContainer[AdditionalContext]
     approval: Approval
-    def __init__(self, clientVersion: _Optional[str] = ..., workflowID: _Optional[str] = ..., workflowDefinition: _Optional[str] = ..., goal: _Optional[str] = ..., workflowMetadata: _Optional[str] = ..., clientCapabilities: _Optional[_Iterable[str]] = ..., mcpTools: _Optional[_Iterable[_Union[McpTool, _Mapping]]] = ..., additional_context: _Optional[_Iterable[_Union[AdditionalContext, _Mapping]]] = ..., approval: _Optional[_Union[Approval, _Mapping]] = ...) -> None: ...
+    flowConfig: _struct_pb2.Struct
+    flowConfigSchemaVersion: str
+    preapproved_tools: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, clientVersion: _Optional[str] = ..., workflowID: _Optional[str] = ..., workflowDefinition: _Optional[str] = ..., goal: _Optional[str] = ..., workflowMetadata: _Optional[str] = ..., clientCapabilities: _Optional[_Iterable[str]] = ..., mcpTools: _Optional[_Iterable[_Union[McpTool, _Mapping]]] = ..., additional_context: _Optional[_Iterable[_Union[AdditionalContext, _Mapping]]] = ..., approval: _Optional[_Union[Approval, _Mapping]] = ..., flowConfig: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., flowConfigSchemaVersion: _Optional[str] = ..., preapproved_tools: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ActionResponse(_message.Message):
     __slots__ = ("requestID", "response", "plainTextResponse", "httpResponse")
@@ -55,6 +64,12 @@ class HeartbeatRequest(_message.Message):
     TIMESTAMP_FIELD_NUMBER: _ClassVar[int]
     timestamp: int
     def __init__(self, timestamp: _Optional[int] = ...) -> None: ...
+
+class StopWorkflowRequest(_message.Message):
+    __slots__ = ("reason",)
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    reason: str
+    def __init__(self, reason: _Optional[str] = ...) -> None: ...
 
 class PlainTextResponse(_message.Message):
     __slots__ = ("response", "error")
@@ -84,7 +99,7 @@ class HttpResponse(_message.Message):
     def __init__(self, headers: _Optional[_Mapping[str, str]] = ..., statusCode: _Optional[int] = ..., body: _Optional[str] = ..., error: _Optional[str] = ...) -> None: ...
 
 class Action(_message.Message):
-    __slots__ = ("requestID", "runCommand", "runHTTPRequest", "runReadFile", "runWriteFile", "runGitCommand", "runEditFile", "newCheckpoint", "listDirectory", "grep", "findFiles", "runMCPTool", "mkdir")
+    __slots__ = ("requestID", "runCommand", "runHTTPRequest", "runReadFile", "runWriteFile", "runGitCommand", "runEditFile", "newCheckpoint", "listDirectory", "grep", "findFiles", "runMCPTool", "mkdir", "runReadFiles")
     REQUESTID_FIELD_NUMBER: _ClassVar[int]
     RUNCOMMAND_FIELD_NUMBER: _ClassVar[int]
     RUNHTTPREQUEST_FIELD_NUMBER: _ClassVar[int]
@@ -98,6 +113,7 @@ class Action(_message.Message):
     FINDFILES_FIELD_NUMBER: _ClassVar[int]
     RUNMCPTOOL_FIELD_NUMBER: _ClassVar[int]
     MKDIR_FIELD_NUMBER: _ClassVar[int]
+    RUNREADFILES_FIELD_NUMBER: _ClassVar[int]
     requestID: str
     runCommand: RunCommandAction
     runHTTPRequest: RunHTTPRequest
@@ -111,7 +127,8 @@ class Action(_message.Message):
     findFiles: FindFiles
     runMCPTool: RunMCPTool
     mkdir: Mkdir
-    def __init__(self, requestID: _Optional[str] = ..., runCommand: _Optional[_Union[RunCommandAction, _Mapping]] = ..., runHTTPRequest: _Optional[_Union[RunHTTPRequest, _Mapping]] = ..., runReadFile: _Optional[_Union[ReadFile, _Mapping]] = ..., runWriteFile: _Optional[_Union[WriteFile, _Mapping]] = ..., runGitCommand: _Optional[_Union[RunGitCommand, _Mapping]] = ..., runEditFile: _Optional[_Union[EditFile, _Mapping]] = ..., newCheckpoint: _Optional[_Union[NewCheckpoint, _Mapping]] = ..., listDirectory: _Optional[_Union[ListDirectory, _Mapping]] = ..., grep: _Optional[_Union[Grep, _Mapping]] = ..., findFiles: _Optional[_Union[FindFiles, _Mapping]] = ..., runMCPTool: _Optional[_Union[RunMCPTool, _Mapping]] = ..., mkdir: _Optional[_Union[Mkdir, _Mapping]] = ...) -> None: ...
+    runReadFiles: ReadFiles
+    def __init__(self, requestID: _Optional[str] = ..., runCommand: _Optional[_Union[RunCommandAction, _Mapping]] = ..., runHTTPRequest: _Optional[_Union[RunHTTPRequest, _Mapping]] = ..., runReadFile: _Optional[_Union[ReadFile, _Mapping]] = ..., runWriteFile: _Optional[_Union[WriteFile, _Mapping]] = ..., runGitCommand: _Optional[_Union[RunGitCommand, _Mapping]] = ..., runEditFile: _Optional[_Union[EditFile, _Mapping]] = ..., newCheckpoint: _Optional[_Union[NewCheckpoint, _Mapping]] = ..., listDirectory: _Optional[_Union[ListDirectory, _Mapping]] = ..., grep: _Optional[_Union[Grep, _Mapping]] = ..., findFiles: _Optional[_Union[FindFiles, _Mapping]] = ..., runMCPTool: _Optional[_Union[RunMCPTool, _Mapping]] = ..., mkdir: _Optional[_Union[Mkdir, _Mapping]] = ..., runReadFiles: _Optional[_Union[ReadFiles, _Mapping]] = ...) -> None: ...
 
 class RunCommandAction(_message.Message):
     __slots__ = ("program", "arguments", "flags")
@@ -124,10 +141,20 @@ class RunCommandAction(_message.Message):
     def __init__(self, program: _Optional[str] = ..., arguments: _Optional[_Iterable[str]] = ..., flags: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ReadFile(_message.Message):
-    __slots__ = ("filepath",)
+    __slots__ = ("filepath", "limit", "offset")
     FILEPATH_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    OFFSET_FIELD_NUMBER: _ClassVar[int]
     filepath: str
-    def __init__(self, filepath: _Optional[str] = ...) -> None: ...
+    limit: int
+    offset: int
+    def __init__(self, filepath: _Optional[str] = ..., limit: _Optional[int] = ..., offset: _Optional[int] = ...) -> None: ...
+
+class ReadFiles(_message.Message):
+    __slots__ = ("filepaths",)
+    FILEPATHS_FIELD_NUMBER: _ClassVar[int]
+    filepaths: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, filepaths: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class WriteFile(_message.Message):
     __slots__ = ("filepath", "contents")
@@ -180,6 +207,40 @@ class GenerateTokenResponse(_message.Message):
     token: str
     expiresAt: int
     def __init__(self, token: _Optional[str] = ..., expiresAt: _Optional[int] = ...) -> None: ...
+
+class ListToolsRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class ListToolsResponse(_message.Message):
+    __slots__ = ("tools", "eval_dataset")
+    TOOLS_FIELD_NUMBER: _ClassVar[int]
+    EVAL_DATASET_FIELD_NUMBER: _ClassVar[int]
+    tools: _containers.RepeatedCompositeFieldContainer[_struct_pb2.Struct]
+    eval_dataset: _containers.RepeatedCompositeFieldContainer[_struct_pb2.Struct]
+    def __init__(self, tools: _Optional[_Iterable[_Union[_struct_pb2.Struct, _Mapping]]] = ..., eval_dataset: _Optional[_Iterable[_Union[_struct_pb2.Struct, _Mapping]]] = ...) -> None: ...
+
+class ListFlowsRequest(_message.Message):
+    __slots__ = ("filters",)
+    FILTERS_FIELD_NUMBER: _ClassVar[int]
+    filters: ListFlowsRequestFilter
+    def __init__(self, filters: _Optional[_Union[ListFlowsRequestFilter, _Mapping]] = ...) -> None: ...
+
+class ListFlowsRequestFilter(_message.Message):
+    __slots__ = ("flow_identifier", "environment", "version")
+    FLOW_IDENTIFIER_FIELD_NUMBER: _ClassVar[int]
+    ENVIRONMENT_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    flow_identifier: _containers.RepeatedScalarFieldContainer[str]
+    environment: _containers.RepeatedScalarFieldContainer[str]
+    version: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, flow_identifier: _Optional[_Iterable[str]] = ..., environment: _Optional[_Iterable[str]] = ..., version: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class ListFlowsResponse(_message.Message):
+    __slots__ = ("configs",)
+    CONFIGS_FIELD_NUMBER: _ClassVar[int]
+    configs: _containers.RepeatedCompositeFieldContainer[_struct_pb2.Struct]
+    def __init__(self, configs: _Optional[_Iterable[_Union[_struct_pb2.Struct, _Mapping]]] = ...) -> None: ...
 
 class NewCheckpoint(_message.Message):
     __slots__ = ("status", "checkpoint", "goal", "errors")
@@ -266,3 +327,27 @@ class Mkdir(_message.Message):
     DIRECTORY_PATH_FIELD_NUMBER: _ClassVar[int]
     directory_path: str
     def __init__(self, directory_path: _Optional[str] = ...) -> None: ...
+
+class OsInformationContext(_message.Message):
+    __slots__ = ("platform", "architecture")
+    PLATFORM_FIELD_NUMBER: _ClassVar[int]
+    ARCHITECTURE_FIELD_NUMBER: _ClassVar[int]
+    platform: str
+    architecture: str
+    def __init__(self, platform: _Optional[str] = ..., architecture: _Optional[str] = ...) -> None: ...
+
+class ShellInformationContext(_message.Message):
+    __slots__ = ("shell_name", "shell_type", "shell_variant", "shell_environment", "ssh_session", "cwd")
+    SHELL_NAME_FIELD_NUMBER: _ClassVar[int]
+    SHELL_TYPE_FIELD_NUMBER: _ClassVar[int]
+    SHELL_VARIANT_FIELD_NUMBER: _ClassVar[int]
+    SHELL_ENVIRONMENT_FIELD_NUMBER: _ClassVar[int]
+    SSH_SESSION_FIELD_NUMBER: _ClassVar[int]
+    CWD_FIELD_NUMBER: _ClassVar[int]
+    shell_name: str
+    shell_type: str
+    shell_variant: str
+    shell_environment: str
+    ssh_session: bool
+    cwd: str
+    def __init__(self, shell_name: _Optional[str] = ..., shell_type: _Optional[str] = ..., shell_variant: _Optional[str] = ..., shell_environment: _Optional[str] = ..., ssh_session: bool = ..., cwd: _Optional[str] = ...) -> None: ...

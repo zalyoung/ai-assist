@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from duo_workflow_service.gitlab.http_client import GitLabHttpResponse
 from duo_workflow_service.tools.issue import (
     CreateIssue,
     CreateIssueInput,
@@ -63,8 +64,8 @@ URL_ERROR_CASES = [
 ]
 
 
-@pytest.fixture
-def issue_data():
+@pytest.fixture(name="issue_data")
+def issue_data_fixture():
     """Fixture for common issue data."""
     return {
         "id": 1,
@@ -73,8 +74,8 @@ def issue_data():
     }
 
 
-@pytest.fixture
-def note_data():
+@pytest.fixture(name="note_data")
+def note_data_fixture():
     return {
         "id": 1,
         "body": "Test note",
@@ -83,37 +84,40 @@ def note_data():
     }
 
 
-@pytest.fixture
-def issues_list_data():
+@pytest.fixture(name="issues_list_data")
+def issues_list_data_fixture():
     return [
         {"id": 1, "title": "Issue 1"},
         {"id": 2, "title": "Issue 2"},
     ]
 
 
-@pytest.fixture
-def gitlab_client_mock():
+@pytest.fixture(name="gitlab_client_mock")
+def gitlab_client_mock_fixture():
     mock = Mock()
     return mock
 
 
-@pytest.fixture
-def metadata(gitlab_client_mock):
+@pytest.fixture(name="metadata")
+def metadata_fixture(gitlab_client_mock):
     return {
         "gitlab_client": gitlab_client_mock,
         "gitlab_host": "gitlab.com",
     }
 
 
-@pytest.fixture
-def issue_tool_setup():
+@pytest.fixture(name="issue_tool_setup")
+def issue_tool_setup_fixture():
     """Fixture that provides a mock GitLab client and metadata with standard issue data."""
     gitlab_client_mock = AsyncMock()
-    gitlab_client_mock.aget.return_value = {
-        "id": 1,
-        "title": "Test Issue",
-        "description": "This is a test issue",
-    }
+    gitlab_client_mock.aget.return_value = GitLabHttpResponse(
+        status_code=200,
+        body={
+            "id": 1,
+            "title": "Test Issue",
+            "description": "This is a test issue",
+        },
+    )
     metadata = {
         "gitlab_client": gitlab_client_mock,
     }
@@ -130,9 +134,15 @@ async def tool_url_success_response(
     response_data,
     **kwargs,
 ):
-    gitlab_client_mock.aget = AsyncMock(return_value=response_data)
+    mock_response = GitLabHttpResponse(
+        status_code=200,
+        body=response_data,
+        headers={"content-type": "application/json"},
+    )
+
+    gitlab_client_mock.aget = AsyncMock(return_value=mock_response)
     gitlab_client_mock.apost = AsyncMock(return_value=response_data)
-    gitlab_client_mock.aput = AsyncMock(return_value=response_data)
+    gitlab_client_mock.aput = AsyncMock(return_value=mock_response)
 
     response = await tool._arun(
         url=url, project_id=project_id, issue_iid=issue_iid, **kwargs
@@ -196,6 +206,42 @@ async def test_create_issue(gitlab_client_mock, metadata, issue_data):
                 "assignee_ids": [10, 11],
                 "milestone_id": 5,
                 "due_date": "2023-12-31",
+            }
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_issue_with_epic_id(gitlab_client_mock, metadata, issue_data):
+    gitlab_client_mock.apost = AsyncMock(return_value=issue_data)
+
+    tool = CreateIssue(description="created issue description", metadata=metadata)
+
+    response = await tool._arun(
+        project_id=1,
+        title="Test Issue",
+        description="This is a test issue",
+        epic_id=42,
+    )
+
+    expected_response = json.dumps(
+        {
+            "created_issue": {
+                "id": 1,
+                "title": "Test Issue",
+                "description": "This is a test issue",
+            }
+        }
+    )
+    assert response == expected_response
+
+    gitlab_client_mock.apost.assert_called_once_with(
+        path="/api/v4/projects/1/issues",
+        body=json.dumps(
+            {
+                "title": "Test Issue",
+                "description": "This is a test issue",
+                "epic_id": 42,
             }
         ),
     )
@@ -367,7 +413,12 @@ async def test_list_issues(
     metadata,
     issues_list_data,
 ):
-    gitlab_client_mock.aget = AsyncMock(return_value=issues_list_data)
+    gitlab_client_mock.aget = AsyncMock(
+        return_value=GitLabHttpResponse(
+            status_code=200,
+            body=issues_list_data,
+        )
+    )
 
     tool = ListIssues(description="listed issue description", metadata=metadata)
 
@@ -387,7 +438,10 @@ async def test_list_issues(
     assert response == expected_response
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path="/api/v4/projects/1/issues", params=expected_params, parse_json=False
+        path="/api/v4/projects/1/issues",
+        params=expected_params,
+        parse_json=False,
+        use_http_response=True,
     )
 
 
@@ -441,6 +495,7 @@ async def test_list_issues_with_url_success(
         path=expected_path,
         params={"state": "opened"},
         parse_json=False,
+        use_http_response=True,
     )
 
 
@@ -486,7 +541,7 @@ async def test_list_issues_with_url_error(
             ListIssuesInput(
                 project_id=123,
                 assignee_id=None,
-                assignee_usernames=None,
+                assignee_username=None,
                 author_id=None,
                 author_username=None,
                 confidential=None,
@@ -508,7 +563,7 @@ async def test_list_issues_with_url_error(
             ListIssuesInput(
                 url="https://gitlab.com/namespace/project",
                 assignee_id=None,
-                assignee_usernames=None,
+                assignee_username=None,
                 author_id=None,
                 author_username=None,
                 confidential=None,
@@ -554,7 +609,7 @@ async def test_get_issue(issue_tool_setup):
     assert response == expected_response
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path="/api/v4/projects/1/issues/123", parse_json=False
+        path="/api/v4/projects/1/issues/123", parse_json=False, use_http_response=True
     )
 
 
@@ -623,7 +678,7 @@ async def test_get_issue_with_url_success(
     assert response == expected_response
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path=expected_path, parse_json=False
+        path=expected_path, parse_json=False, use_http_response=True
     )
 
 
@@ -844,14 +899,18 @@ async def test_get_issue_note_tool_validation_without_note_id(metadata, input_da
 @pytest.mark.asyncio
 async def test_update_issue(gitlab_client_mock, metadata):
     gitlab_client_mock.aput = AsyncMock(
-        return_value={
-            "id": 123,
-            "title": "Updated Test Issue",
-            "description": "This is an updated test issue",
-            "labels": ["bug", "critical"],
-            "assignee_ids": [15, 16],
-            "state": "closed",
-        }
+        return_value=GitLabHttpResponse(
+            status_code=200,
+            body={
+                "id": 123,
+                "title": "Updated Test Issue",
+                "description": "This is an updated test issue",
+                "labels": ["bug", "critical"],
+                "assignee_ids": [15, 16],
+                "state": "closed",
+            },
+            headers={"content-type": "application/json"},
+        )
     )
 
     tool = UpdateIssue(description="update issue description", metadata=metadata)
@@ -891,6 +950,84 @@ async def test_update_issue(gitlab_client_mock, metadata):
                 "state_event": "close",
             }
         ),
+        use_http_response=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_issue_with_epic_id(gitlab_client_mock, metadata):
+    gitlab_client_mock.aput = AsyncMock(
+        return_value=GitLabHttpResponse(
+            status_code=200,
+            body={
+                "id": 123,
+                "title": "Updated Test Issue",
+                "description": "This is an updated test issue",
+                "epic_id": 42,
+            },
+            headers={"content-type": "application/json"},
+        )
+    )
+
+    tool = UpdateIssue(description="update issue description", metadata=metadata)
+
+    response = await tool._arun(
+        project_id=1,
+        issue_iid=123,
+        title="Updated Test Issue",
+        description="This is an updated test issue",
+        epic_id=42,
+    )
+
+    expected_response = json.dumps(
+        {
+            "updated_issue": {
+                "id": 123,
+                "title": "Updated Test Issue",
+                "description": "This is an updated test issue",
+                "epic_id": 42,
+            }
+        }
+    )
+    assert response == expected_response
+
+    gitlab_client_mock.aput.assert_called_once_with(
+        path="/api/v4/projects/1/issues/123",
+        body=json.dumps(
+            {
+                "title": "Updated Test Issue",
+                "description": "This is an updated test issue",
+                "epic_id": 42,
+            }
+        ),
+        use_http_response=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_issue_http_error_status_code(gitlab_client_mock, metadata):
+    """Test that HTTP error status codes are properly handled with detailed error messages."""
+    gitlab_client_mock.aput = AsyncMock(
+        return_value=GitLabHttpResponse(
+            status_code=404,
+            body={"message": "404 Issue Not Found"},
+            headers={"content-type": "application/json"},
+        )
+    )
+
+    tool = UpdateIssue(description="update issue description", metadata=metadata)
+
+    response = await tool._arun(project_id=1, issue_iid=999, title="Updated Issue")
+
+    response_json = json.loads(response)
+    assert "error" in response_json
+    assert "Unexpected status code: 404" in response_json["error"]
+    assert "body: {'message': '404 Issue Not Found'}" in response_json["error"]
+
+    gitlab_client_mock.aput.assert_called_once_with(
+        path="/api/v4/projects/1/issues/999",
+        body=json.dumps({"title": "Updated Issue"}),
+        use_http_response=True,
     )
 
 
@@ -1028,10 +1165,13 @@ async def test_list_issue_notes(
     sort, order_by, page, expected_params, gitlab_client_mock, metadata
 ):
     gitlab_client_mock.aget = AsyncMock(
-        return_value=[
-            {"id": 1, "body": "Note 1"},
-            {"id": 2, "body": "Note 2"},
-        ]
+        return_value=GitLabHttpResponse(
+            status_code=200,
+            body=[
+                {"id": 1, "body": "Note 1"},
+                {"id": 2, "body": "Note 2"},
+            ],
+        )
     )
 
     tool = ListIssueNotes(description="list issue notes description", metadata=metadata)
@@ -1049,6 +1189,7 @@ async def test_list_issue_notes(
         path="/api/v4/projects/1/issues/123/notes",
         params=expected_params,
         parse_json=False,
+        use_http_response=True,
     )
 
 
@@ -1081,7 +1222,10 @@ def test_list_issue_notes_format_display_message(input_data, expected_message):
 @pytest.mark.asyncio
 async def test_get_issue_note(issue_tool_setup, note_data):
     gitlab_client_mock, metadata = issue_tool_setup
-    gitlab_client_mock.aget.return_value = note_data
+    gitlab_client_mock.aget.return_value = GitLabHttpResponse(
+        status_code=200,
+        body=note_data,
+    )
 
     tool = GetIssueNote(description="get issue note description", metadata=metadata)
 
@@ -1100,7 +1244,9 @@ async def test_get_issue_note(issue_tool_setup, note_data):
     assert response == expected_response
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path="/api/v4/projects/1/issues/123/notes/1", parse_json=False
+        path="/api/v4/projects/1/issues/123/notes/1",
+        parse_json=False,
+        use_http_response=True,
     )
 
 
@@ -1138,6 +1284,10 @@ async def test_update_issue_with_url_success(
         "title": "Updated Test Issue",
         "description": "This is an updated test issue",
     }
+    mock_response = GitLabHttpResponse(
+        status_code=200, body=update_data, headers={"content-type": "application/json"}
+    )
+    gitlab_client_mock.aput = AsyncMock(return_value=mock_response)
 
     tool = UpdateIssue(description="update issue description", metadata=metadata)
 
@@ -1171,6 +1321,7 @@ async def test_update_issue_with_url_success(
                 "description": "This is an updated test issue",
             }
         ),
+        use_http_response=True,
     )
 
 
@@ -1322,6 +1473,7 @@ async def test_list_issue_notes_with_url_success(
         path=expected_path,
         params={"sort": "asc"},
         parse_json=False,
+        use_http_response=True,
     )
 
 
@@ -1403,6 +1555,7 @@ async def test_get_issue_note_with_url_success(
     gitlab_client_mock.aget.assert_called_once_with(
         path=expected_path,
         parse_json=False,
+        use_http_response=True,
     )
 
 

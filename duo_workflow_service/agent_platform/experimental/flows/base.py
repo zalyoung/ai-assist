@@ -1,17 +1,22 @@
+import json
 from datetime import datetime, timezone
+from enum import StrEnum
 from typing import Any, Dict, Optional
 
+import jsonschema
 from dependency_injector.wiring import Provide, inject
 from gitlab_cloud_connector import CloudConnectorUser
-from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from langgraph.graph import StateGraph
 from langgraph.types import Command
 
 from ai_gateway.container import ContainerApplication
+from ai_gateway.prompts import InMemoryPromptRegistry
 from ai_gateway.prompts.registry import LocalPromptRegistry
 from contract import contract_pb2
 from duo_workflow_service.agent_platform.experimental.components.base import (
     BaseComponent,
+    EndComponent,
 )
 from duo_workflow_service.agent_platform.experimental.flows.flow_config import (
     FlowConfig,
@@ -19,7 +24,13 @@ from duo_workflow_service.agent_platform.experimental.flows.flow_config import (
 )
 from duo_workflow_service.agent_platform.experimental.routers import Router
 from duo_workflow_service.agent_platform.experimental.state import FlowState
-from duo_workflow_service.checkpointer.gitlab_workflow import WorkflowStatusEventEnum
+from duo_workflow_service.agent_platform.experimental.state.base import (
+    FlowEvent,
+    FlowEventType,
+)
+from duo_workflow_service.checkpointer.gitlab_workflow_utils import (
+    WorkflowStatusEventEnum,
+)
 from duo_workflow_service.components.tools_registry import ToolsRegistry
 from duo_workflow_service.entities.state import (
     MessageTypeEnum,
@@ -39,8 +50,14 @@ from lib.internal_events.event_enum import CategoryEnum
 __all__ = ["Flow"]
 
 
+class UserDecision(StrEnum):
+    APPROVE = "approval"
+    REJECT = "rejection"
+
+
 class Flow(AbstractWorkflow):
     _config: FlowConfig
+    _flow_prompt_registry: InMemoryPromptRegistry | LocalPromptRegistry
 
     # pylint: disable=dangerous-default-value
     @inject
@@ -64,6 +81,7 @@ class Flow(AbstractWorkflow):
         internal_event_client: InternalEventsClient = Provide[
             ContainerApplication.internal_event.client
         ],
+        **kwargs,
     ):
         super().__init__(
             workflow_id=workflow_id,
@@ -76,8 +94,18 @@ class Flow(AbstractWorkflow):
             approval=approval,
             prompt_registry=prompt_registry,
             internal_event_client=internal_event_client,
+            **kwargs,
         )
         self._config = config
+
+        self._flow_prompt_registry = InMemoryPromptRegistry(prompt_registry)
+        if self._config.prompts:
+            for prompt_config in self._config.prompts:
+                prompt_id = prompt_config["prompt_id"]
+                self._flow_prompt_registry.register_prompt(
+                    prompt_id=prompt_id,
+                    prompt_data=prompt_config,
+                )
 
     # pylint: enable=dangerous-default-value
 
@@ -98,24 +126,106 @@ class Flow(AbstractWorkflow):
             conversation_history={},
             ui_chat_log=[initial_ui_chat_log],
             context={
-                "project_id": self._project.get("id"),
+                "project_id": self._project.get("id"),  # type: ignore[union-attr]
+                "project_http_url_to_repo": self._project.get("http_url_to_repo"),  # type: ignore[union-attr]
                 "goal": goal,
+                "current_date": datetime.now().strftime("%Y-%m-%d"),
+                "workflow_id": self._workflow_id,
+                "inputs": self._process_additional_context(
+                    self._additional_context or []
+                ),
             },
         )
 
-    async def get_graph_input(self, goal: str, status_event: str) -> Any:
+    def _process_additional_context(
+        self, additional_context: list[AdditionalContext]
+    ) -> Dict:
+        processed_additional_context = {}
+
+        jsonschemas_by_category = self._config.input_json_schemas_by_category()
+        for item in additional_context:
+            if (
+                item.category == "os_information"
+            ):  # This category is passed in from the executor
+                processed_additional_context[item.category] = item.content
+                continue
+
+            if item.category not in jsonschemas_by_category.keys():
+                self.log.warn(
+                    f"Unknown additional context envelope {item.category} has been skipped",
+                    additional_context_category=item.category,
+                )
+                continue
+            try:
+                schema = jsonschemas_by_category.get(item.category)
+                if not item.content:
+                    raise ValueError(
+                        f"content must be specified for input '{item.category}'."
+                    )
+
+                content_object = json.loads(item.content)
+                jsonschema.validate(content_object, schema)
+                processed_additional_context[item.category] = content_object
+            except jsonschema.ValidationError as e:
+                raise ValueError(
+                    f"input '{item.category}' does not match specified schema: {e}"
+                )
+            except json.JSONDecodeError as e:
+                raise ValueError(f"Invalid JSON in input item, {e}")
+
+        return processed_additional_context
+
+    def _resume_command(self, goal: str) -> Command:
+        event = FlowEvent(event_type=FlowEventType.RESPONSE, message=goal)
+        if not self._approval:
+            # Handle case where approval is None
+            return Command(resume=event)
+
+        match self._approval.WhichOneof("user_decision"):
+            case UserDecision.APPROVE:
+                event = FlowEvent(event_type=FlowEventType.APPROVE)
+            case UserDecision.REJECT:
+                event = FlowEvent(
+                    event_type=FlowEventType.REJECT,
+                    message=self._approval.rejection.message,
+                )
+            case _:
+                # This should never happen according to contract.proto
+                raise ValueError(
+                    f"Unexpected approval decision: {self._approval.WhichOneof('user_decision')}"
+                )
+
+        return Command(resume=event)
+
+    async def get_graph_input(
+        self, goal: str, status_event: str, checkpoint_tuple: Optional[CheckpointTuple]
+    ) -> Any:
         match status_event:
             case WorkflowStatusEventEnum.START:
                 return self.get_workflow_state(goal)
             case WorkflowStatusEventEnum.RESUME:
-                return Command(resume=goal)
+                return self._resume_command(goal)
+            case WorkflowStatusEventEnum.RETRY:
+                if checkpoint_tuple is None:
+                    return self.get_workflow_state(
+                        goal
+                    )  # no saved checkpoints from last run
+                return None  # retry from last checkpoint
             case _:
                 return None
 
     def _build_components(
-        self, tools_registry: ToolsRegistry
+        self, tools_registry: ToolsRegistry, graph: StateGraph
     ) -> dict[str, BaseComponent]:
-        components: dict[str, BaseComponent] = {}
+        end_component = EndComponent(
+            name="end",
+            flow_id=self._workflow_id,
+            flow_type=self._workflow_type,
+        )
+        end_component.attach(graph)
+
+        components: dict[str, BaseComponent] = {"end": end_component}
+
         for comp_config in self._config.components:
             comp_name = comp_config["name"]  # explicit name field
             comp_class = load_component_class(comp_config["type"])
@@ -124,17 +234,18 @@ class Flow(AbstractWorkflow):
 
             comp_params.update(
                 {
-                    "workflow_id": self._workflow_id,
-                    "workflow_type": self._workflow_type,
+                    "prompt_registry": self._flow_prompt_registry,  # override DI
+                    "flow_id": self._workflow_id,
+                    "flow_type": self._workflow_type,
                 }
             )
 
             if "toolset" in comp_params:
                 comp_params["toolset"] = tools_registry.toolset(comp_params["toolset"])
-
-            if "output_type" in comp_params:
-                comp_params["output_type"] = load_component_class(
-                    comp_params["output_type"]
+            elif "tool_name" in comp_params:
+                # If a tool_name is specified without a toolset, create a toolset containing just that tool.
+                comp_params["toolset"] = tools_registry.toolset(
+                    [comp_params["tool_name"]]
                 )
 
             if comp_name in components:
@@ -198,11 +309,16 @@ class Flow(AbstractWorkflow):
         tools_registry: ToolsRegistry,
         checkpointer: BaseCheckpointSaver,
     ) -> Any:
+        if self._config.flow.entry_point is None:
+            raise ValueError(
+                "Can not compile flow: entry_point is not defined in the flow config."
+            )
+
         graph = StateGraph(FlowState)
-        components = self._build_components(tools_registry)
+        components = self._build_components(tools_registry, graph)
         self._build_routers(components, graph)
 
-        entry_component = components[self._config.flow["entry_point"]]
+        entry_component = components[self._config.flow.entry_point]
         graph.set_entry_point(entry_component.__entry_hook__())
 
         return graph.compile(checkpointer=checkpointer)
@@ -210,4 +326,6 @@ class Flow(AbstractWorkflow):
     async def _handle_workflow_failure(
         self, error: BaseException, compiled_graph: Any, graph_config: Any
     ):
-        log_exception(error, extra={"workflow_id": self._workflow_id})
+        log_exception(
+            error, extra={"workflow_id": self._workflow_id, "source": __name__}
+        )

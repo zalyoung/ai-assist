@@ -1,12 +1,17 @@
+import base64
 import json
-from typing import List, Optional, Tuple, Type
+from typing import Any, List, Optional, Tuple, Type
 from urllib.parse import quote
 
+import structlog
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.gitlab.url_parser import GitLabUrlParseError, GitLabUrlParser
+from duo_workflow_service.policies.file_exclusion_policy import FileExclusionPolicy
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
 from duo_workflow_service.tools.gitlab_resource_input import ProjectResourceInput
+
+log = structlog.stdlib.get_logger(__name__)
 
 
 class RepositoryFileResourceInput(ProjectResourceInput):
@@ -96,7 +101,7 @@ class GetRepositoryFile(RepositoryFileBaseTool):
 
     args_schema: Type[BaseModel] = RepositoryFileResourceInput  # type: ignore
 
-    async def _arun(self, **kwargs) -> str:
+    async def _execute(self, **kwargs) -> str:
         url = kwargs.get("url")
         project_id = kwargs.get("project_id")
         ref = kwargs.get("ref")
@@ -113,70 +118,51 @@ class GetRepositoryFile(RepositoryFileBaseTool):
             if file_path is None:
                 return json.dumps({"error": "Missing file_path"})
 
-            encoded_file_path = quote(file_path, safe="")
-
-            response = await self.gitlab_client.aget(
-                path=f"/api/v4/projects/{project_id}/repository/files/{encoded_file_path}/raw",
-                params={"ref": ref},
-                parse_json=False,
-            )
-
-            if self._is_binary_string(response):
+            # Check file exclusion policy if project is available
+            policy = FileExclusionPolicy(self.project)
+            if file_path and not policy.is_allowed(file_path):
                 return json.dumps(
                     {
-                        "error": f"Binary file detected: {file_path}. Only text files are supported."
+                        "error": FileExclusionPolicy.format_llm_exclusion_message(
+                            [file_path]
+                        )
                     }
                 )
 
-            return json.dumps({"content": response})
+            encoded_file_path = quote(file_path, safe="")
+
+            response = await self.gitlab_client.aget(
+                path=f"/api/v4/projects/{project_id}/repository/files/{encoded_file_path}",
+                params={"ref": ref},
+                parse_json=True,
+                use_http_response=True,
+            )
+
+            if not response.is_success():
+                log.error(
+                    "Get repository file request failed with status %s: %s",
+                    response.status_code,
+                    response.body,
+                )
+                return json.dumps({"error": response.body})
+
+            content = base64.b64decode(response.body["content"]).decode("utf-8")
+
+            return json.dumps({"content": content})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: RepositoryFileResourceInput) -> str:
+    def format_display_message(
+        self, args: RepositoryFileResourceInput, _tool_response: Any = None
+    ) -> str:
+        # Check file exclusion policy for display message if project is available
+        policy = FileExclusionPolicy(self.project)
+        if args.file_path and not policy.is_allowed(args.file_path):
+            return FileExclusionPolicy.format_user_exclusion_message([args.file_path])
+
         if args.url:
             return f"Get repository file content from {args.url}"
         return f"Get repository file {args.file_path} from project {args.project_id} at ref {args.ref}"
-
-    def _is_binary_string(self, content):
-        """Detect if content is binary using Perl-inspired heuristic.
-
-        https://code.activestate.com/recipes/173220-test-if-a-file-or-string-is-text-or-binary/
-        Returns True if content appears to be binary, False if it's text.
-        """
-        # Empty content is considered text
-        if not content:
-            return False
-
-        try:
-            # Check for null bytes which are common in binary files
-            if b"\x00" in content.encode("utf-8"):
-                return True
-
-            text_chars = bytes(range(32, 127)) + b"\n\r\t\b"
-
-            if isinstance(content, str):
-                try:
-                    # If we can encode/decode as UTF-8, it's likely text
-                    content.encode("utf-8").decode("utf-8")
-                    return False
-                except UnicodeError:
-                    # Not valid UTF-8 text
-                    content_bytes = content.encode("latin-1")
-            else:
-                content_bytes = content
-
-            sample = content_bytes[:1024]
-            non_text_chars = sum(byte not in text_chars for byte in sample)
-
-            # If more than 30% non-text characters, consider it binary
-            if len(sample) > 0 and float(non_text_chars) / float(len(sample)) > 0.3:
-                return True
-
-            return False
-
-        except UnicodeError:
-            # If we can't encode to UTF-8, it's likely binary
-            return True
 
 
 class RepositoryTreeResourceInput(ProjectResourceInput):
@@ -228,7 +214,7 @@ class ListRepositoryTree(DuoBaseTool):
     """
     args_schema: Type[BaseModel] = RepositoryTreeResourceInput  # type: ignore
 
-    async def _arun(self, **kwargs) -> str:
+    async def _execute(self, **kwargs) -> str:
         url = kwargs.get("url")
         project_id = kwargs.get("project_id")
 
@@ -251,12 +237,40 @@ class ListRepositoryTree(DuoBaseTool):
             response = await self.gitlab_client.aget(
                 path=f"/api/v4/projects/{project_id}/repository/tree",
                 params=params,
+                use_http_response=True,
             )
-            return json.dumps({"tree": response})
+
+            if not response.is_success():
+                log.error(
+                    "List repository tree request failed with status %s: %s",
+                    response.status_code,
+                    response.body,
+                )
+                return json.dumps(response.body)
+
+            # Filter results based on file exclusion policy
+            policy = FileExclusionPolicy(self.project)
+
+            # Extract file paths from the response objects
+            file_paths: List[str] = [
+                item.get("path", "")
+                for item in response.body
+                if isinstance(item.get("path"), str)
+            ]
+            allowed_paths, _excluded_paths = policy.filter_allowed(file_paths)
+
+            # Filter the original response to only include allowed items
+            filtered_response = [
+                item for item in response.body if item.get("path") in allowed_paths
+            ]
+
+            return json.dumps({"tree": filtered_response})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: RepositoryTreeResourceInput) -> str:
+    def format_display_message(
+        self, args: RepositoryTreeResourceInput, _tool_response: Any = None
+    ) -> str:
         path_str = f" in path '{args.path}'" if args.path else ""
         ref_str = f" at ref '{args.ref}'" if args.ref else ""
         recursive_str = " recursively" if args.recursive else ""

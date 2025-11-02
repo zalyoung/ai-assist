@@ -1,19 +1,19 @@
 # pylint: disable=direct-environment-variable-reference,too-many-lines
-import asyncio
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Type, cast
-from unittest.mock import MagicMock, Mock, call, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 import pytest
 from langchain.tools import BaseTool
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import Runnable
+from langchain_core.tools import ToolException
 from langgraph.graph import StateGraph
 from langgraph.types import Command
 from pydantic import BaseModel, Field, ValidationError
 
+from contract import contract_pb2
 from duo_workflow_service.agents import ToolsExecutor
 from duo_workflow_service.entities.state import (
     MessageTypeEnum,
@@ -23,11 +23,8 @@ from duo_workflow_service.entities.state import (
     WorkflowState,
     WorkflowStatusEnum,
 )
-from duo_workflow_service.tools import (
-    PipelineMergeRequestNotFoundError,
-    RunCommand,
-    Toolset,
-)
+from duo_workflow_service.executor.outbox import Outbox
+from duo_workflow_service.tools import RunCommand, Toolset
 from duo_workflow_service.tools.planner import (
     AddNewTask,
     AddNewTaskInput,
@@ -63,8 +60,8 @@ def prepare_container(
     pass
 
 
-@pytest.fixture
-def all_tools() -> dict[str, ToolType]:
+@pytest.fixture(name="all_tools")
+def all_tools_fixture() -> dict[str, ToolType]:
     return {
         "set_task_status": SetTaskStatus(),
         "add_new_task": AddNewTask(),
@@ -74,16 +71,16 @@ def all_tools() -> dict[str, ToolType]:
     }
 
 
-@pytest.fixture
-def toolset(all_tools: dict[str, ToolType]) -> Toolset:
+@pytest.fixture(name="toolset")
+def toolset_fixture(all_tools: dict[str, ToolType]) -> Toolset:
     return Toolset(
         pre_approved=set(),
         all_tools=all_tools,
     )
 
 
-@pytest.fixture
-def tools_executor(toolset: Toolset) -> ToolsExecutor:
+@pytest.fixture(name="tools_executor")
+def tools_executor_fixture(toolset: Toolset) -> ToolsExecutor:
     return ToolsExecutor(
         tools_agent_name="planner",
         toolset=toolset,
@@ -92,8 +89,8 @@ def tools_executor(toolset: Toolset) -> ToolsExecutor:
     )
 
 
-@pytest.fixture
-def graph(tools_executor: ToolsExecutor) -> Runnable:
+@pytest.fixture(name="graph")
+def graph_fixture(tools_executor: ToolsExecutor) -> Runnable:
     graph_builder = StateGraph(WorkflowState)
     graph_builder.add_node("exec", tools_executor.run)
     graph_builder.set_entry_point("exec")
@@ -102,17 +99,33 @@ def graph(tools_executor: ToolsExecutor) -> Runnable:
     return graph_builder.compile()
 
 
-@pytest.fixture
-def ui_chat_log():
+@pytest.fixture(name="ui_chat_log")
+def ui_chat_log_fixture():
     return []
 
 
-@pytest.fixture
-def mock_datetime(mock_now: datetime):
+@pytest.fixture(name="mock_datetime")
+def mock_datetime_fixture(mock_now: datetime):
     with patch("duo_workflow_service.agents.tools_executor.datetime") as mock:
         mock.now.return_value = mock_now
         mock.timezone = timezone
         yield mock
+
+
+@pytest.fixture(name="mock_action_response")
+def mock_action_response_fixture():
+    mock_action_response = contract_pb2.ActionResponse()
+    mock_action_response.requestID = "test-request-id"
+    mock_action_response.plainTextResponse.response = "/home output"
+    mock_action_response.plainTextResponse.error = ""  # No error
+    return mock_action_response
+
+
+@pytest.fixture(name="mock_client_event")
+def mock_client_event_fixture(mock_action_response):
+    mock_client_event = contract_pb2.ClientEvent()
+    mock_client_event.actionResponse.CopyFrom(mock_action_response)
+    return mock_client_event
 
 
 @dataclass
@@ -219,7 +232,6 @@ class ToolTestCase:
         ),
     ],
 )
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
 async def test_run(
     workflow_state, test_case: ToolTestCase, internal_event_client: Mock
 ):
@@ -858,19 +870,24 @@ async def test_state_manipulation(
             ToolInfo(name="test_tool", args={"invalid": "data"}),
         ),
         (
-            {"id": "3", "name": "test_tool", "args": {}},
-            PipelineMergeRequestNotFoundError("Merge request not found"),
-            None,
-            "Pipeline exception",
-            True,
-            "Failed: Using test_tool:  - Pipeline error: Merge request not found",
-            ToolInfo(name="test_tool", args={}),
+            {"id": "3", "name": "test_tool", "args": {"file_path": ".git/config"}},
+            ToolException(
+                "Access denied: Cannot access '.git/config' as it matches Duo Context Exclusion patterns. "
+                "Path '.git/config' matches excluded pattern: '.git'."
+            ),
+            None,  # tool_args_schema
+            "Tool test_tool raised ToolException: Access denied: Cannot access '.git/config' as it "
+            "matches Duo Context Exclusion patterns. Path '.git/config' matches excluded pattern: '.git'.",
+            False,  # expected_error
+            "Failed: Using test_tool: file_path=.git/config - Tool call failed: ToolException",
+            ToolInfo(name="test_tool", args={"file_path": ".git/config"}),
         ),
     ],
 )
 @pytest.mark.usefixtures("mock_datetime")
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
+@patch("duo_workflow_service.agents.tools_executor.duo_workflow_metrics")
 async def test_run_error_handling(
+    mock_duo_workflow_metrics,
     workflow_state,
     *,
     tool_call,
@@ -898,7 +915,11 @@ async def test_run_error_handling(
         internal_event_client=internal_event_client,
     )
     workflow_state["conversation_history"]["planner"] = [
-        AIMessage(content=[{"type": "text", "text": "test"}], tool_calls=[tool_call]),
+        AIMessage(
+            content=[{"type": "text", "text": "test"}],
+            tool_calls=[tool_call],
+            response_metadata={"stop_reason": "tool_call"},
+        ),
     ]
 
     result = await tools_executor.run(workflow_state)
@@ -913,6 +934,7 @@ async def test_run_error_handling(
                     property=mock_tool().name,
                     value="123",
                     error=str(tool_side_effect),
+                    error_type=type(tool_side_effect).__name__,
                 ),
                 category=workflow_type.value,
             ),
@@ -942,7 +964,95 @@ async def test_run_error_handling(
     assert tool_log["message_type"] == MessageTypeEnum.TOOL
     assert tool_log["content"].startswith(expected_log_prefix)
     assert tool_log["tool_info"] == expected_tool_info
+
+    mock_duo_workflow_metrics.count_agent_platform_tool_failure.assert_called_once_with(
+        flow_type=workflow_type.value,
+        tool_name=mock_tool().name,
+        failure_reason=type(tool_side_effect).__name__,
+    )
+
     tool.ainvoke.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("mock_datetime")
+@patch("duo_workflow_service.agents.tools_executor.duo_workflow_metrics")
+async def test_run_error_max_tokens(
+    mock_duo_workflow_metrics,
+    workflow_state,
+    internal_event_client: Mock,
+):
+    workflow_type = CategoryEnum.WORKFLOW_SOFTWARE_DEVELOPMENT
+
+    mock_toolset = MagicMock(spec=Toolset)
+
+    mock_toolset.__contains__ = MagicMock(return_value=True)
+    mock_toolset.__getitem__ = MagicMock(return_value=None)
+
+    tool_call = {
+        "id": "3",
+        "name": "read_file",
+        "args": {"file_path": "some-long-file-name-that-is-truncated-"},
+    }
+
+    tools_executor = ToolsExecutor(
+        tools_agent_name="planner",
+        toolset=mock_toolset,
+        workflow_id="123",
+        workflow_type=workflow_type,
+        internal_event_client=internal_event_client,
+    )
+    workflow_state["conversation_history"]["planner"] = [
+        AIMessage(
+            content=[{"type": "text", "text": "test"}],
+            tool_calls=[tool_call],
+            response_metadata={"stop_reason": "max_tokens"},
+        ),
+    ]
+
+    result = await tools_executor.run(workflow_state)
+
+    assert internal_event_client.track_event.call_count == 1
+    internal_event_client.track_event.assert_has_calls(
+        [
+            call(
+                event_name=EventEnum.WORKFLOW_TOOL_FAILURE.value,
+                additional_properties=InternalEventAdditionalProperties(
+                    label=EventLabelEnum.WORKFLOW_TOOL_CALL_LABEL.value,
+                    property="read_file",
+                    value="123",
+                    error="Max tokens reached for tool read_file. Try a simpler request or using a different tool.",
+                    error_type="IncompleteToolCallDueToMaxTokens",
+                ),
+                category=workflow_type.value,
+            ),
+        ]
+    )
+    assert len(result) == 2
+    assert result[0]["conversation_history"]["planner"][0].content.startswith(
+        "Tool read_file raised ToolException: Max tokens reached for tool read_file. "
+        "Try a simpler request or using a different tool."
+    )
+
+    ui_chat_logs = result[1].update["ui_chat_log"]
+    assert len(ui_chat_logs) == 2
+
+    tool_log = ui_chat_logs[1]
+    assert tool_log["timestamp"] == "2025-01-01T12:00:00+00:00"
+    assert tool_log["message_type"] == MessageTypeEnum.TOOL
+    assert tool_log["content"].startswith(
+        "Failed: Using read_file: file_path=some-long-file-name-that-is-truncated-"
+        " - Tool call failed: IncompleteToolCallDueToMaxTokens"
+    )
+    assert tool_log["tool_info"] == ToolInfo(
+        args={"file_path": "some-long-file-name-that-is-truncated-"}, name="read_file"
+    )
+
+    mock_duo_workflow_metrics.count_agent_platform_tool_failure.assert_called_once_with(
+        flow_type=workflow_type.value,
+        tool_name="read_file",
+        failure_reason="IncompleteToolCallDueToMaxTokens",
+    )
 
 
 class MockGetIssueInput(BaseModel):
@@ -955,13 +1065,15 @@ class MockGetIssue(BaseTool):
     description: str = "Get a single issue in a GitLab project"
     args_schema: Type[BaseModel] = MockGetIssueInput
 
-    async def _arun(self) -> str:
+    async def _execute(self) -> str:
         return ""
 
     def _run(self) -> str:
         return ""
 
-    def format_display_message(self, args: MockGetIssueInput) -> str:
+    def format_display_message(
+        self, args: MockGetIssueInput, _tool_response: Any = None
+    ) -> str:
         return f"Read issue #{args.issue_id} in project {args.project_id}"
 
 
@@ -999,14 +1111,20 @@ def test_get_tool_display_message_unknown_tool(tools_executor: ToolsExecutor):
         {
             "run_command": RunCommand(
                 metadata={
-                    "outbox": MagicMock(spec=asyncio.Queue),
-                    "inbox": MagicMock(spec=asyncio.Queue),
+                    "outbox": MagicMock(spec=Outbox),
                 }
             )
         }
     ],
 )
-async def test_run_command_output(workflow_state, tools_executor):
+async def test_run_command_output(workflow_state, tools_executor, mock_client_event):
+    # Configure the inbox mock to return the mock ClientEvent
+    outbox_mock = tools_executor._toolset["run_command"].metadata["outbox"]
+
+    outbox_mock.put_action_and_wait_for_response = AsyncMock(
+        return_value=mock_client_event
+    )
+
     workflow_state["conversation_history"]["planner"] = [
         AIMessage(
             content=[{"type": "text", "text": "testing"}],
@@ -1039,7 +1157,7 @@ async def test_run_command_output(workflow_state, tools_executor):
     "all_tools",
     [
         {
-            "a": mock_tool(name="a", content="tool a"),
+            "a": mock_tool(name="a", content="a" * 10000),
             "b": mock_tool(name="b", content="tool b"),
         }
     ],
@@ -1059,7 +1177,7 @@ async def test_multiple_tool_calls(workflow_state, graph):
     result = await graph.ainvoke(workflow_state)
 
     assert result["conversation_history"]["planner"][-2:] == [
-        HumanMessage(content="tool a"),
+        HumanMessage(content="a" * 10000),
         HumanMessage(content="tool b"),
     ]
 
@@ -1070,7 +1188,13 @@ async def test_multiple_tool_calls(workflow_state, graph):
             "content": "Using a: a1=1",
             "timestamp": "2025-01-01T12:00:00+00:00",
             "status": ToolStatus.SUCCESS,
-            "tool_info": {"name": "a", "args": {"a1": 1}},
+            "tool_info": {
+                "name": "a",
+                "args": {"a1": 1},
+                "tool_response": ToolMessage(
+                    content="a" * 4096, name="a", tool_call_id="fake-call-1"
+                ),
+            },
             "correlation_id": None,
             "additional_context": None,
         },
@@ -1080,8 +1204,36 @@ async def test_multiple_tool_calls(workflow_state, graph):
             "content": "Using b: b1=1",
             "timestamp": "2025-01-01T12:00:00+00:00",
             "status": ToolStatus.SUCCESS,
-            "tool_info": {"name": "b", "args": {"b1": 1}},
+            "tool_info": {
+                "name": "b",
+                "args": {"b1": 1},
+                "tool_response": ToolMessage(
+                    content="tool b", name="b", tool_call_id="fake-call-1"
+                ),
+            },
             "correlation_id": None,
             "additional_context": None,
         },
     ]
+
+
+@pytest.mark.asyncio
+async def test_run_with_missing_plan_key(tools_executor):
+    state_without_plan = {
+        "conversation_history": {
+            "planner": [
+                AIMessage(
+                    content=[{"type": "text", "text": "test"}],
+                    tool_calls=[
+                        {"id": "1", "name": "test_tool", "args": {"param": "value"}}
+                    ],
+                )
+            ]
+        },
+        "status": WorkflowStatusEnum.EXECUTION,
+    }
+
+    result = await tools_executor.run(state_without_plan)
+
+    assert result is not None
+    assert isinstance(result, list)

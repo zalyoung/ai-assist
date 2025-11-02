@@ -1,3 +1,4 @@
+import asyncio
 import os
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
@@ -39,8 +40,8 @@ def prepare_container(mock_duo_workflow_service_container):
     pass
 
 
-@pytest.fixture
-def workflow():
+@pytest.fixture(name="workflow")
+def workflow_fixture():
     workflow_id = "test-workflow-id"
     metadata = {
         "extended_logging": True,
@@ -55,8 +56,8 @@ def workflow():
     )
 
 
-@pytest.fixture
-def mock_project():
+@pytest.fixture(name="mock_project")
+def mock_project_fixture():
     return {
         "id": MagicMock(),
         "description": MagicMock(),
@@ -64,6 +65,21 @@ def mock_project():
         "http_url_to_repo": MagicMock(),
         "web_url": "https://example.com/project",
     }
+
+
+@pytest.fixture(name="mock_namespace")
+def mock_namespace_fixture():
+    return {
+        "id": MagicMock(),
+        "description": MagicMock(),
+        "name": MagicMock(),
+        "web_url": "https://example.com/group",
+    }
+
+
+@pytest.fixture
+def mock_action():
+    return contract_pb2.Action()
 
 
 @pytest.mark.asyncio
@@ -87,8 +103,6 @@ async def test_init():
     assert workflow._workflow_id == workflow_id
     assert workflow._workflow_metadata == metadata
     assert workflow.is_done is False
-    assert workflow._outbox.maxsize == 1
-    assert workflow._inbox.maxsize == 1
     assert len(workflow._mcp_tools) == 1
     tool = workflow._mcp_tools[0](metadata={})
     assert tool.name == "get_issue"
@@ -97,54 +111,34 @@ async def test_init():
 
 
 @pytest.mark.asyncio
-async def test_outbox_empty(workflow):
-    await workflow._outbox.put("test_item")
-    assert not workflow.outbox_empty()
-
-    item = await workflow.get_from_outbox()
-
-    assert item == "test_item"
-    assert workflow.outbox_empty()
-
-
-@pytest.mark.asyncio
-async def test_get_from_outbox(workflow):
+async def test_get_from_outbox(workflow, mock_action):
     # Put an item in the outbox
-    await workflow._outbox.put("test_item")
+    workflow._outbox.put_action(mock_action)
 
     # Get the item
     item = await workflow.get_from_outbox()
 
-    assert item == "test_item"
-    assert workflow._outbox.empty()
+    assert item == mock_action
+    assert workflow._outbox._queue.empty()
 
 
 @pytest.mark.asyncio
-async def test_get_from_streaming_outbox(workflow):
-    await workflow._streaming_outbox.put("test_item")
+async def test_set_action_response(workflow):
+    request_id = workflow._outbox.put_action(contract_pb2.Action())
 
-    item = workflow.get_from_streaming_outbox()
-
-    assert item == "test_item"
-    assert workflow._streaming_outbox.empty()
-
-
-@pytest.mark.asyncio
-async def test_add_to_inbox(workflow):
-    # Create a mock event
-    mock_event = MagicMock()
-
-    # Add to inbox
-    workflow.add_to_inbox(mock_event)
-
-    # Check if it was added
-    assert workflow._inbox.qsize() == 1
-    assert await workflow._inbox.get() == mock_event
+    # Set action response that has the corresponding request ID
+    workflow.set_action_response(
+        contract_pb2.ClientEvent(
+            actionResponse=contract_pb2.ActionResponse(
+                response="the response", requestID=request_id
+            )
+        )
+    )
 
 
 @pytest.mark.asyncio
 @patch(
-    "duo_workflow_service.workflows.abstract_workflow.fetch_workflow_and_project_data"
+    "duo_workflow_service.workflows.abstract_workflow.fetch_workflow_and_container_data"
 )
 @patch(
     "duo_workflow_service.workflows.abstract_workflow.convert_mcp_tools_to_langchain_tool_classes"
@@ -156,7 +150,7 @@ async def test_compile_and_run_graph(
     mock_tools_registry,
     mock_gitlab_workflow,
     mock_convert_mcp_tools,
-    mock_fetch_project,
+    mock_fetch_workflow,
     mock_project,
     mcp_enabled,
 ):
@@ -166,8 +160,9 @@ async def test_compile_and_run_graph(
     mock_checkpointer.aget_tuple = AsyncMock(return_value=None)
     mock_checkpointer.initial_status_event = "START"
     mock_gitlab_workflow.return_value.__aenter__.return_value = mock_checkpointer
-    mock_fetch_project.return_value = (
+    mock_fetch_workflow.return_value = (
         mock_project,
+        None,
         {"project_id": 1, "mcp_enabled": mcp_enabled},
     )
 
@@ -187,14 +182,17 @@ async def test_compile_and_run_graph(
 
     # Assertions
     assert workflow.is_done
-    mock_fetch_project.assert_called_once()
+    assert (
+        workflow._session_url
+        == "https://example.com/project/-/automate/agent-sessions/id"
+    )
+    mock_fetch_workflow.assert_called_once()
     mock_tools_registry.assert_called_once_with(
         outbox=workflow._outbox,
-        inbox=workflow._inbox,
         workflow_config=workflow._workflow_config,
         gl_http_client=workflow._http_client,
-        gitlab_host="example.com",
         mcp_tools=[mcp_tool] if mcp_enabled else [],
+        project=mock_project,
         user=None,
         language_server_version=None,
     )
@@ -204,15 +202,13 @@ async def test_compile_and_run_graph(
 @patch("duo_workflow_service.workflows.abstract_workflow.log_exception")
 async def test_cleanup(mock_log_exception, workflow):
     # Add items to queues
-    await workflow._outbox.put("outbox_item")
-    await workflow._inbox.put("inbox_item")
+    workflow._outbox.put_action(contract_pb2.Action())
 
     # Run cleanup
     await workflow.cleanup(workflow._workflow_id)
 
     # Check queues are empty
-    assert workflow._outbox.empty()
-    assert workflow._inbox.empty()
+    assert workflow._outbox._queue.empty()
     assert workflow.is_done is True
     mock_log_exception.assert_not_called()
 
@@ -220,10 +216,10 @@ async def test_cleanup(mock_log_exception, workflow):
 @pytest.mark.asyncio
 @patch("duo_workflow_service.workflows.abstract_workflow.log_exception")
 async def test_cleanup_with_exception(mock_log_exception, workflow):
-    await workflow._outbox.put("test_item")
+    workflow._outbox.put_action(contract_pb2.Action())
     # Make drain_queue raise an exception
     with patch.object(
-        workflow._outbox, "get_nowait", side_effect=RuntimeError("Test error")
+        workflow._outbox._queue, "get_nowait", side_effect=RuntimeError("Test error")
     ):
         # Catch exception raised during cleanup
         try:
@@ -232,19 +228,11 @@ async def test_cleanup_with_exception(mock_log_exception, workflow):
             pass
 
     # Two log_exception calls: one from _drain_queue and one from cleanup
-    assert mock_log_exception.call_count == 2
+    assert mock_log_exception.call_count == 1
 
-    # Check the first call (from _drain_queue)
+    # Check the first call (from cleanup)
     first_call = mock_log_exception.call_args_list[0]
     args, kwargs = first_call
-    assert isinstance(args[0], RuntimeError)
-    assert str(args[0]) == "Test error"
-    assert kwargs["extra"]["workflow_id"] == workflow._workflow_id
-    assert kwargs["extra"]["context"] == "Error draining outbox queue"
-
-    # Check the second call (from cleanup)
-    second_call = mock_log_exception.call_args_list[1]
-    args, kwargs = second_call
     assert isinstance(args[0], RuntimeError)
     assert kwargs["extra"]["workflow_id"] == workflow._workflow_id
     assert kwargs["extra"]["context"] == "Workflow cleanup failed"
@@ -272,36 +260,35 @@ def test_track_internal_event(workflow, internal_event_client: Mock):
 
 @pytest.mark.asyncio
 @patch(
-    "duo_workflow_service.workflows.abstract_workflow.fetch_workflow_and_project_data"
+    "duo_workflow_service.workflows.abstract_workflow.fetch_workflow_and_container_data"
 )
 @patch("duo_workflow_service.workflows.abstract_workflow.GitLabWorkflow")
 @patch("duo_workflow_service.workflows.abstract_workflow.ToolsRegistry.configure")
 async def test_compile_and_run_graph_with_exception(
     mock_tools_registry,
     mock_gitlab_workflow,
-    mock_fetch_project,
+    mock_fetch_workflow,
     workflow,
     mock_project,
 ):
     # Setup mocks to raise an exception
     mock_tools_registry.side_effect = Exception("Test exception")
-    mock_fetch_project.return_value = (mock_project, {"project_id": 1})
-    workflow._inbox.get = AsyncMock(
-        return_value=MagicMock(actionResponse=MagicMock(requestID="", response=""))
-    )
-    workflow._inbox.task_done = AsyncMock()
+    mock_fetch_workflow.return_value = (mock_project, None, {"project_id": 1})
 
     with pytest.raises(TraceableException) as exc_info:
         await workflow._compile_and_run_graph("Test goal")
 
     mock_tools_registry.assert_called_once()
-    mock_fetch_project.assert_called_once()
+    mock_fetch_workflow.assert_called_once()
     assert workflow.is_done
     assert isinstance(exc_info.value.original_exception, Exception)
     assert str(exc_info.value.original_exception) == "Test exception"
 
 
 @pytest.mark.asyncio
+# pylint: disable=direct-environment-variable-reference
+@patch.dict(os.environ, {"LANGCHAIN_TRACING_V2": "true"})
+# pylint: enable=direct-environment-variable-reference
 @patch.object(MockWorkflow, "_compile_and_run_graph")
 async def test_run_passes_correct_metadata_to_langsmith_extra(
     mock_compile_and_run_graph, workflow
@@ -318,7 +305,7 @@ async def test_run_passes_correct_metadata_to_langsmith_extra(
 
 
 @pytest.mark.asyncio
-@patch.dict(os.environ, {"DUO_WORKFLOW__VERTEX_PROJECT_ID": ""})
+@patch.dict(os.environ, {"AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT": ""})
 async def test_workflow_get_chat_model_without_vertex():
     """Test _get_model_config returns standard model when VERTEX_PROJECT_ID is not set."""
     workflow = Workflow(
@@ -335,7 +322,7 @@ async def test_workflow_get_chat_model_without_vertex():
 @patch.dict(
     os.environ,
     {
-        "DUO_WORKFLOW__VERTEX_PROJECT_ID": "123",
+        "AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT": "123",
         "DUO_WORKFLOW__VERTEX_LOCATION": "us-central",
     },
 )
@@ -349,3 +336,78 @@ async def test_workflow_get_chat_model_with_vertex():
 
     vertex_model: VertexConfig = workflow._get_model_config()
     assert vertex_model.model_name == "claude-sonnet-4@20250514"
+
+
+@pytest.mark.asyncio
+@patch(
+    "duo_workflow_service.workflows.abstract_workflow.fetch_workflow_and_container_data"
+)
+@patch("duo_workflow_service.workflows.abstract_workflow.GitLabWorkflow")
+@patch("duo_workflow_service.workflows.abstract_workflow.ToolsRegistry.configure")
+async def test_namespace_level_workflow(
+    mock_tools_registry,
+    mock_gitlab_workflow,
+    mock_fetch_workflow,
+    workflow,
+    mock_namespace,
+):
+    # Setup mocks
+    mock_tools_registry.return_value = MagicMock()
+    mock_checkpointer = AsyncMock()
+    mock_checkpointer.aget_tuple = AsyncMock(return_value=None)
+    mock_checkpointer.initial_status_event = "START"
+    mock_gitlab_workflow.return_value.__aenter__.return_value = mock_checkpointer
+    mock_fetch_workflow.return_value = (None, mock_namespace, {"namespace_id": 1})
+
+    # Run the method
+    with pytest.raises(TraceableException) as exc_info:
+        await workflow._compile_and_run_graph("Test goal")
+
+    # Assertions
+    assert workflow.is_done
+    assert workflow._session_url is None
+    assert isinstance(exc_info.value.original_exception, Exception)
+    assert (
+        str(exc_info.value.original_exception)
+        == "This workflow software_development does not support namespace-level workflow"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("env_var_value", "extended_logging", "expected_tracing_enabled"),
+    [
+        ("false", True, False),  # Explicitly disabled
+        ("false", False, False),  # Explicitly disabled regardless of extended_logging
+        ("true", True, True),  # Explicitly enabled with extended_logging
+        ("true", False, False),  # Explicitly enabled but extended_logging is False
+        ("", True, True),  # Not set, follows extended_logging
+        ("", False, False),  # Not set, follows extended_logging
+    ],
+)
+@patch("duo_workflow_service.workflows.abstract_workflow.tracing_context")
+@patch.object(MockWorkflow, "_compile_and_run_graph")
+async def test_tracing_enabled_based_on_env_and_extended_logging(
+    mock_compile_and_run_graph,
+    mock_tracing_context,
+    env_var_value,
+    extended_logging,
+    expected_tracing_enabled,
+):
+    """Test that tracing is enabled/disabled based on LANGSMITH_TRACING_V2 and extended_logging."""
+    workflow_id = "test-workflow-id"
+    metadata = {
+        "extended_logging": extended_logging,
+        "git_url": "https://example.com",
+        "git_sha": "abc123",
+    }
+    workflow_type = CategoryEnum.WORKFLOW_SOFTWARE_DEVELOPMENT
+    workflow = MockWorkflow(workflow_id, metadata, workflow_type)
+
+    with patch.dict(os.environ, {"LANGSMITH_TRACING_V2": env_var_value}, clear=False):
+        await workflow.run("Test goal")
+
+    # Verify tracing_context was called with the expected enabled value
+    mock_tracing_context.assert_called_once()
+    call_kwargs = mock_tracing_context.call_args[1]
+    assert call_kwargs["enabled"] == expected_tracing_enabled

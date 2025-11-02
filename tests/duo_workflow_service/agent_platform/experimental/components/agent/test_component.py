@@ -1,11 +1,12 @@
 """Test suite for AgentComponent class."""
 
+from typing import Literal
 from unittest.mock import Mock, patch
 
 import pytest
 from langchain_core.messages import AIMessage
-from langgraph.constants import END
 
+from ai_gateway.model_metadata import ModelMetadata, current_model_metadata_context
 from duo_workflow_service.agent_platform.experimental.components.agent.component import (
     AgentComponent,
     RoutingError,
@@ -13,28 +14,45 @@ from duo_workflow_service.agent_platform.experimental.components.agent.component
 from duo_workflow_service.agent_platform.experimental.components.agent.nodes.agent_node import (
     AgentFinalOutput,
 )
+from duo_workflow_service.agent_platform.experimental.components.agent.ui_log import (
+    UILogEventsAgent,
+)
 from duo_workflow_service.agent_platform.experimental.state import FlowStateKeys
+from duo_workflow_service.agent_platform.experimental.state.base import IOKey
+from duo_workflow_service.agent_platform.experimental.ui_log import UIHistory
 
 
-@pytest.fixture
-def prompt_id():
+@pytest.fixture(name="prompt_id")
+def prompt_id_fixture():
     """Fixture for prompt ID."""
     return "test_prompt_id"
 
 
-@pytest.fixture
-def prompt_version():
+@pytest.fixture(name="prompt_version")
+def prompt_version_fixture():
     """Fixture for prompt version."""
     return "v1.0"
 
 
-@pytest.fixture
-def agent_component(
+@pytest.fixture(name="ui_log_events")
+def ui_log_events_fixture():
+    return []
+
+
+@pytest.fixture(name="ui_role_as")
+def ui_role_as_fixture() -> Literal["agent", "tool"]:
+    return "agent"
+
+
+@pytest.fixture(name="agent_component")
+def agent_component_fixture(
     component_name,
     flow_id,
     flow_type,
     prompt_id,
     prompt_version,
+    ui_log_events,
+    ui_role_as,
     mock_toolset,
     mock_prompt_registry,
     mock_internal_event_client,
@@ -48,19 +66,22 @@ def agent_component(
         prompt_id=prompt_id,
         prompt_version=prompt_version,
         toolset=mock_toolset,
-        output="context:result",
         prompt_registry=mock_prompt_registry,
         internal_event_client=mock_internal_event_client,
+        ui_log_events=ui_log_events,
+        ui_role_as=ui_role_as,
     )
 
 
-@pytest.fixture
-def agent_component_no_output(
+@pytest.fixture(name="agent_component_no_output")
+def agent_component_no_output_fixture(
     component_name,
     flow_id,
     flow_type,
     prompt_id,
     prompt_version,
+    ui_log_events,
+    ui_role_as,
     mock_toolset,
     mock_prompt_registry,
     mock_internal_event_client,
@@ -76,11 +97,13 @@ def agent_component_no_output(
         toolset=mock_toolset,
         prompt_registry=mock_prompt_registry,
         internal_event_client=mock_internal_event_client,
+        ui_log_events=ui_log_events,
+        ui_role_as=ui_role_as,
     )
 
 
-@pytest.fixture
-def mock_agent_node_cls(component_name):
+@pytest.fixture(name="mock_agent_node_cls")
+def mock_agent_node_cls_fixture(component_name):
     """Fixture for mocked AgentNode class."""
     with patch(
         "duo_workflow_service.agent_platform.experimental.components.agent.component.AgentNode"
@@ -92,8 +115,8 @@ def mock_agent_node_cls(component_name):
         yield mock_cls
 
 
-@pytest.fixture
-def mock_tool_node_cls(component_name):
+@pytest.fixture(name="mock_tool_node_cls")
+def mock_tool_node_cls_fixture(component_name):
     """Fixture for mocked ToolNode class."""
     with patch(
         "duo_workflow_service.agent_platform.experimental.components.agent.component.ToolNode"
@@ -105,8 +128,8 @@ def mock_tool_node_cls(component_name):
         yield mock_cls
 
 
-@pytest.fixture
-def mock_final_response_node_cls(component_name):
+@pytest.fixture(name="mock_final_response_node_cls")
+def mock_final_response_node_cls_fixture(component_name):
     """Fixture for mocked FinalResponseNode class."""
     with patch(
         "duo_workflow_service.agent_platform.experimental.components.agent.component.FinalResponseNode"
@@ -142,14 +165,13 @@ class TestAgentComponentInitialization:
         mock_internal_event_client,
         input_output,
     ):
-        """Test that component validates input and output targets correctly."""
+        """Test that component validates input targets correctly."""
         # This should succeed without raising an exception
         AgentComponent(
             name=component_name,
             flow_id=flow_id,
             flow_type=flow_type,
             inputs=[input_output],
-            output=input_output,
             prompt_id=prompt_id,
             prompt_version=prompt_version,
             toolset=mock_toolset,
@@ -172,6 +194,25 @@ class TestAgentComponentEntryHook:
 class TestAgentComponentAttachNodes:
     """Test suite for AgentComponent attach method."""
 
+    @pytest.mark.parametrize(
+        ("ui_log_events", "ui_role_as"),
+        [
+            ([], "agent"),
+            # Default values
+            ([UILogEventsAgent.ON_AGENT_FINAL_ANSWER], "agent"),
+            # Custom events, default role
+            ([], "tool"),
+            # Default events, custom role
+            (
+                [
+                    UILogEventsAgent.ON_AGENT_FINAL_ANSWER,
+                    UILogEventsAgent.ON_TOOL_EXECUTION_SUCCESS,
+                ],
+                "tool",
+            ),
+            # Custom values
+        ],
+    )
     def test_attach_creates_nodes_with_correct_parameters(
         self,
         mock_final_response_node_cls,
@@ -184,12 +225,13 @@ class TestAgentComponentAttachNodes:
         flow_id,
         flow_type,
         inputs,
-        simple_output,
         mock_toolset,
         mock_internal_event_client,
         mock_prompt_registry,
         prompt_id,
         prompt_version,
+        ui_log_events,
+        ui_role_as,
     ):
         """Test that nodes are created with correct parameters."""
         agent_component.attach(mock_state_graph, mock_router)
@@ -227,12 +269,24 @@ class TestAgentComponentAttachNodes:
         assert tool_call_kwargs["flow_type"] == flow_type
         assert tool_call_kwargs["internal_event_client"] == mock_internal_event_client
 
+        # Tool Node UI logging
+        assert "ui_history" in tool_call_kwargs
+        assert isinstance(tool_call_kwargs["ui_history"], UIHistory)
+        assert tool_call_kwargs["ui_history"].events == ui_log_events
+
         # Verify FinalResponseNode creation
         mock_final_response_node_cls.assert_called_once()
         final_call_kwargs = mock_final_response_node_cls.call_args[1]
         assert final_call_kwargs["name"] == f"{component_name}#final_response"
         assert final_call_kwargs["component_name"] == component_name
-        assert final_call_kwargs["output"] == simple_output
+        assert final_call_kwargs["output"] == IOKey(
+            target="context", subkeys=[component_name, "final_answer"]
+        )
+
+        # FinalResponse Node UI logging
+        assert "ui_history" in final_call_kwargs
+        assert isinstance(final_call_kwargs["ui_history"], UIHistory)
+        assert final_call_kwargs["ui_history"].events == ui_log_events
 
 
 class TestAgentComponentAttachEdges:
@@ -454,3 +508,61 @@ class TestAgentComponentAttachEdges:
             RoutingError, match=f"Tool calls not found for component {component_name}"
         ):
             router_function(state_with_no_tools)
+
+
+class TestAgentComponentModelMetadata:
+    """Test suite for AgentComponent model metadata handling."""
+
+    def test_attach_passes_model_metadata_from_context_to_prompt_registry(
+        self,
+        agent_component,
+        mock_state_graph,
+        mock_router,
+        mock_prompt_registry,
+        prompt_id,
+        prompt_version,
+        mock_agent_node_cls,
+        mock_tool_node_cls,
+        mock_final_response_node_cls,
+    ):
+        mock_model_metadata = ModelMetadata(
+            name="gpt_5",
+            provider="gitlab",
+            friendly_name="OpenAI GPT-5",
+        )
+
+        metadata_token = current_model_metadata_context.set(mock_model_metadata)
+
+        try:
+            agent_component.attach(mock_state_graph, mock_router)
+
+            mock_prompt_registry.get.assert_called_once()
+            call_kwargs = mock_prompt_registry.get.call_args[1]
+
+            assert "model_metadata" in call_kwargs
+            assert call_kwargs["model_metadata"] == mock_model_metadata
+        finally:
+            current_model_metadata_context.reset(metadata_token)
+
+    def test_attach_passes_none_when_no_model_metadata_in_context(
+        self,
+        agent_component,
+        mock_state_graph,
+        mock_router,
+        mock_prompt_registry,
+        mock_agent_node_cls,
+        mock_tool_node_cls,
+        mock_final_response_node_cls,
+    ):
+        metadata_token = current_model_metadata_context.set(None)
+
+        try:
+            agent_component.attach(mock_state_graph, mock_router)
+
+            mock_prompt_registry.get.assert_called_once()
+            call_kwargs = mock_prompt_registry.get.call_args[1]
+
+            assert "model_metadata" in call_kwargs
+            assert call_kwargs["model_metadata"] is None
+        finally:
+            current_model_metadata_context.reset(metadata_token)

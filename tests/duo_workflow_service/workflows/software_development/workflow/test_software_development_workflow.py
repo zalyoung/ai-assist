@@ -2,10 +2,9 @@ import asyncio
 import os
 from typing import Any
 from unittest.mock import ANY, AsyncMock, MagicMock, Mock, call, patch
-from uuid import uuid4
 
 import pytest
-from gitlab_cloud_connector import CloudConnectorUser, UserClaims
+from gitlab_cloud_connector import CloudConnectorUser
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.checkpoint.base import CheckpointTuple
 from langgraph.checkpoint.memory import MemorySaver
@@ -18,6 +17,7 @@ from duo_workflow_service.components.tools_registry import (
     ToolsRegistry,
 )
 from duo_workflow_service.entities import Plan, WorkflowStatusEnum
+from duo_workflow_service.executor.outbox import Outbox
 from duo_workflow_service.gitlab.http_client import GitlabHttpClient
 from duo_workflow_service.llm_factory import AnthropicConfig, VertexConfig
 from duo_workflow_service.workflows.software_development.workflow import (
@@ -26,7 +26,6 @@ from duo_workflow_service.workflows.software_development.workflow import (
     PLANNER_TOOLS,
     Workflow,
 )
-from lib.feature_flags.context import current_feature_flag_context
 from lib.internal_events.event_enum import CategoryEnum
 
 
@@ -58,19 +57,8 @@ def prepare_container(mock_duo_workflow_service_container):
     pass
 
 
-@pytest.fixture
-def user():
-    return CloudConnectorUser(
-        authenticated=True,
-        claims=UserClaims(
-            scopes=["duo_workflow_execute_workflow"],
-            issuer="gitlab-duo-workflow-service",
-        ),
-    )
-
-
-@pytest.fixture
-def workflow(
+@pytest.fixture(name="workflow")
+def workflow_fixture(
     mock_duo_workflow_service_container: Mock,
     gl_http_client: GitlabHttpClient,
     user: CloudConnectorUser,
@@ -87,8 +75,8 @@ def workflow(
     return workflow
 
 
-@pytest.fixture
-def workflow_config():
+@pytest.fixture(name="workflow_config")
+def workflow_config_fixture():
     return {
         "first_checkpoint": None,
         "workflow_status": "created",
@@ -99,34 +87,16 @@ def workflow_config():
     }
 
 
-@pytest.fixture
-def checkpoint_tuple():
-    return CheckpointTuple(
-        config={"configurable": {"thread_id": "123", "checkpoint_id": str(uuid4())}},
-        checkpoint={
-            "channel_values": {"status": WorkflowStatusEnum.NOT_STARTED},
-            "id": str(uuid4()),
-            "channel_versions": {},
-            "pending_sends": [],
-            "versions_seen": {},
-            "ts": "",
-            "v": 0,
-        },
-        metadata={"step": 0},
-        parent_config={"configurable": {"thread_id": "123", "checkpoint_id": None}},
-    )
-
-
-@pytest.fixture
-def mock_log_exception():
+@pytest.fixture(name="mock_log_exception")
+def mock_log_exception_fixture():
     with patch(
         "duo_workflow_service.workflows.abstract_workflow.log_exception"
     ) as mock:
         yield mock
 
 
-@pytest.fixture
-def agent_responses() -> list[dict[str, Any]]:
+@pytest.fixture(name="agent_responses")
+def agent_responses_fixture() -> list[dict[str, Any]]:
     status = WorkflowStatusEnum.PLANNING
     agent_name = "context_builder"
 
@@ -187,35 +157,8 @@ def agent_responses() -> list[dict[str, Any]]:
     ]
 
 
-@pytest.fixture
-def duo_workflow_prompt_registry_enabled() -> bool:
-    return False
-
-
-@pytest.fixture(autouse=True)
-def stub_feature_flags(duo_workflow_prompt_registry_enabled: bool):
-    if duo_workflow_prompt_registry_enabled:
-        current_feature_flag_context.set({"duo_workflow_prompt_registry"})
-
-    yield
-
-
-@pytest.fixture
-def mock_agent(
-    agent_responses: list[dict[str, Any]], duo_workflow_prompt_registry_enabled: bool
-):
-    if duo_workflow_prompt_registry_enabled:
-        factory = "ai_gateway.prompts.registry.LocalPromptRegistry.get_on_behalf"
-    else:
-        factory = "duo_workflow_service.workflows.software_development.workflow.Agent"
-
-    with patch(factory) as mock:
-        mock.return_value.run.side_effect = agent_responses
-        yield mock
-
-
-@pytest.fixture
-def mock_handover_agent():
+@pytest.fixture(name="mock_handover_agent")
+def mock_handover_agent_fixture():
     with patch(
         "duo_workflow_service.workflows.software_development.workflow.HandoverAgent"
     ) as mock:
@@ -227,8 +170,8 @@ def mock_handover_agent():
         yield mock
 
 
-@pytest.fixture
-def mock_plan_supervisor_agent():
+@pytest.fixture(name="mock_plan_supervisor_agent")
+def mock_plan_supervisor_agent_fixture():
     with patch(
         "duo_workflow_service.workflows.software_development.workflow.PlanSupervisorAgent"
     ) as mock:
@@ -240,25 +183,16 @@ def mock_plan_supervisor_agent():
         yield mock
 
 
-@pytest.fixture
-def mock_tools_executor():
+@pytest.fixture(name="mock_tools_executor")
+def mock_tools_executor_fixture():
     with patch(
         "duo_workflow_service.workflows.software_development.workflow.ToolsExecutor"
     ) as mock:
         yield mock
 
 
-@pytest.fixture
-def mock_chat_client():
-    with patch(
-        "duo_workflow_service.workflows.software_development.workflow.create_chat_model",
-        autospec=True,
-    ) as mock:
-        yield mock
-
-
-@pytest.fixture
-def mock_executor_component():
+@pytest.fixture(name="mock_executor_component")
+def mock_executor_component_fixture():
     with patch(
         "duo_workflow_service.workflows.software_development.workflow.ExecutorComponent",
         autospec=True,
@@ -267,8 +201,8 @@ def mock_executor_component():
         yield mock
 
 
-@pytest.fixture
-def mock_planner_component():
+@pytest.fixture(name="mock_planner_component")
+def mock_planner_component_fixture():
     with patch(
         "duo_workflow_service.workflows.software_development.workflow.PlannerComponent",
         autospec=True,
@@ -277,8 +211,8 @@ def mock_planner_component():
         yield mock
 
 
-@pytest.fixture
-def mock_tools_approval_component():
+@pytest.fixture(name="mock_tools_approval_component")
+def mock_tools_approval_component_fixture():
     with patch(
         "duo_workflow_service.workflows.software_development.workflow.ToolsApprovalComponent",
         autospec=True,
@@ -286,8 +220,8 @@ def mock_tools_approval_component():
         yield mock
 
 
-@pytest.fixture
-def mock_goal_disambiguation_component():
+@pytest.fixture(name="mock_goal_disambiguation_component")
+def mock_goal_disambiguation_component_fixture():
     with patch(
         "duo_workflow_service.workflows.software_development.workflow.GoalDisambiguationComponent",
         autospec=True,
@@ -296,10 +230,14 @@ def mock_goal_disambiguation_component():
         yield mock
 
 
+@pytest.fixture
+def mock_action():
+    return contract_pb2.Action()
+
+
 @pytest.mark.asyncio
 async def test_workflow_initialization(workflow):
-    assert isinstance(workflow._outbox, asyncio.Queue)
-    assert isinstance(workflow._inbox, asyncio.Queue)
+    assert isinstance(workflow._outbox, Outbox)
 
 
 @pytest.mark.asyncio
@@ -309,8 +247,6 @@ async def test_workflow_initialization(workflow):
     "duo_workflow_service.checkpointer.gitlab_workflow.GitLabStatusUpdater",
     autospec=True,
 )
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
 async def test_workflow_run(
     mock_status_updater,
     mock_gitlab_workflow_aput,
@@ -320,13 +256,13 @@ async def test_workflow_run(
     mock_tools_approval_component,
     mock_planner_component,
     mock_executor_component,
-    mock_chat_client,
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_tools_executor,
     mock_plan_supervisor_agent,
     mock_handover_agent,
     mock_agent,
     mock_tools_registry_cls,
+    mock_tools_registry,
     checkpoint_tuple,
     workflow,
 ):
@@ -355,6 +291,17 @@ async def test_workflow_run(
 
     await workflow.run("test_goal")
 
+    mock_goal_disambiguation_component.assert_called_once_with(
+        user=workflow._user,
+        goal="test_goal",
+        model_config=workflow._model_config,
+        http_client=workflow._http_client,
+        workflow_id=workflow._workflow_id,
+        tools_registry=mock_tools_registry,
+        allow_agent_to_request_user=True,
+        workflow_type=workflow._workflow_type,
+    )
+
     assert mock_goal_disambiguation_component.return_value.attach.call_count == 1
     assert mock_planner_component.return_value.attach.call_count == 1
     assert mock_executor_component.return_value.attach.call_count == 1
@@ -373,8 +320,7 @@ async def test_workflow_run(
 
     assert mock_tools_approval_component.return_value.attach.call_count == 1
 
-    assert mock_agent.call_count == 1
-    assert mock_agent.return_value.run.call_count >= 3
+    assert mock_agent.run.call_count >= 3
 
     assert mock_tools_executor.call_count == 1
     assert mock_tools_executor.return_value.run.call_count >= 1
@@ -397,17 +343,14 @@ async def test_workflow_run(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
 @pytest.mark.parametrize("offline_mode", [True])
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
 async def test_workflow_run_with_memory_saver(
     mock_checkpoint_notifier,
     mock_executor_component,
     mock_planner_component,
     mock_goal_disambiguation_component,
     mock_gitlab_workflow,
-    mock_chat_client,
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_tools_executor,
     mock_plan_supervisor_agent,
     mock_handover_agent,
@@ -428,8 +371,7 @@ async def test_workflow_run_with_memory_saver(
 
     await workflow.run("test_goal")
 
-    assert mock_agent.call_count == 1
-    assert mock_agent.return_value.run.call_count == 3
+    assert mock_agent.run.call_count == 3
 
     assert mock_tools_executor.call_count == 1
     assert mock_tools_executor.return_value.run.call_count >= 1
@@ -449,15 +391,12 @@ async def test_workflow_run_with_memory_saver(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
 async def test_workflow_run_when_exception(
     mock_log_exception,
     mock_planner_component,
     mock_executor_component,
     mock_goal_disambiguation_component,
-    mock_chat_client,
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_gitlab_workflow,
     mock_tools_executor,
     mock_plan_supervisor_agent,
@@ -496,8 +435,6 @@ async def test_workflow_run_when_exception(
     "duo_workflow_service.checkpointer.gitlab_workflow.GitLabStatusUpdater",
     autospec=True,
 )
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
 async def test_workflow_run_with_error_state(
     mock_status_updater,
     mock_gitlab_workflow_aput,
@@ -507,7 +444,7 @@ async def test_workflow_run_with_error_state(
     mock_tools_approval_component,
     mock_executor_component,
     mock_goal_disambiguation_component,
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_tools_executor,
     mock_agent,
     workflow,
@@ -529,8 +466,7 @@ async def test_workflow_run_with_error_state(
 
     await workflow.run("test_goal")
 
-    assert mock_agent.call_count == 1
-    assert mock_agent.return_value.run.call_count == 2
+    assert mock_agent.run.call_count == 2
 
     assert mock_tools_executor.call_count == 1
     assert mock_tools_executor.return_value.run.call_count == 1
@@ -541,15 +477,13 @@ async def test_workflow_run_with_error_state(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
 async def test_workflow_run_with_tools_registry(
     mock_log_exception,
     mock_executor_component,
     mock_planner_component,
     mock_goal_disambiguation_component,
     mock_gitlab_workflow,
-    mock_chat_client,
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_tools_executor,
     mock_plan_supervisor_agent,
     mock_handover_agent,
@@ -592,8 +526,8 @@ async def test_workflow_run_with_tools_registry(
     )
 
 
-@pytest.fixture
-def tools_registry(tool_metadata):
+@pytest.fixture(name="tools_registry")
+def tools_registry_fixture(tool_metadata):
     """Create a tools registry with all privileges enabled."""
     return ToolsRegistry(
         enabled_tools=list(_AGENT_PRIVILEGES.keys()),
@@ -619,22 +553,19 @@ def assert_tools_in_tools_registry(tools_registry, tools):
 # calls made when the workflow is run.
 # The next test check that the tools defined in the agent setup methods in the workflow are actually in
 # the registry and match the list in the test.
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
 def test_context_builder_tools(tools_registry, workflow):
     """Test that all tools used by the context builder agent are available in the tools registry."""
-    agent_components = workflow._setup_context_builder("test goal", tools_registry)
+    agent_components = workflow._setup_context_builder(tools_registry)
     assert agent_components["toolset"] == tools_registry.toolset(CONTEXT_BUILDER_TOOLS)
     assert_tools_in_tools_registry(tools_registry, agent_components["toolset"])
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
 async def test_workflow_run_with_setup_error(
     mock_executor_component,
     mock_planner_component,
     mock_goal_disambiguation_component,
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_gitlab_workflow,
     mock_git_lab_workflow_instance,
     mock_tools_registry_cls,
@@ -654,16 +585,14 @@ async def test_workflow_run_with_setup_error(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
 async def test_workflow_run_with_missing_web_url(
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_gitlab_workflow,
     mock_git_lab_workflow_instance,
     checkpoint_tuple,
     workflow,
 ):
-    mock_fetch_workflow_and_project_data.return_value = (
+    mock_fetch_workflow_and_container_data.return_value = (
         {
             "id": 1,
             "name": "test-project",
@@ -671,6 +600,7 @@ async def test_workflow_run_with_missing_web_url(
             "http_url_to_repo": "https://example.com/project",
             # web_url is missing
         },
+        None,
         {"project_id": 1},
     )
 
@@ -682,21 +612,17 @@ async def test_workflow_run_with_missing_web_url(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
-@patch(
-    "duo_workflow_service.workflows.abstract_workflow.GitLabUrlParser", autospec=True
-)
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
+@patch("duo_workflow_service.gitlab.gitlab_api.GitLabUrlParser", autospec=True)
 async def test_workflow_run_with_invalid_web_url(
     mock_gitlab_url_parser,
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_gitlab_workflow,
     mock_git_lab_workflow_instance,
     checkpoint_tuple,
     workflow,
 ):
     # Test case for invalid web_url (cannot extract gitlab_host)
-    mock_fetch_workflow_and_project_data.return_value = (
+    mock_fetch_workflow_and_container_data.return_value = (
         {
             "id": 1,
             "name": "test-project",
@@ -704,6 +630,7 @@ async def test_workflow_run_with_invalid_web_url(
             "http_url_to_repo": "https://example.com/project",
             "web_url": "invalid-url",  # Invalid URL format
         },
+        None,
         {"project_id": 1},
     )
 
@@ -717,15 +644,12 @@ async def test_workflow_run_with_invalid_web_url(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
 async def test_workflow_run_with_retry(
     mock_log_exception,
     mock_executor_component,
     mock_planner_component,
     mock_goal_disambiguation_component,
-    mock_chat_client,
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_gitlab_workflow,
     mock_git_lab_workflow_instance,
     mock_tools_executor,
@@ -802,8 +726,6 @@ async def test_workflow_run_with_retry(
 
 
 @pytest.mark.asyncio
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
 @pytest.mark.parametrize(
     "agent_responses",
     [
@@ -856,8 +778,7 @@ async def test_workflow_run_with_tool_approvals(
     mock_tools_approval_component,
     mock_gitlab_workflow,
     mock_git_lab_workflow_instance,
-    mock_chat_client,
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_tools_executor,
     mock_planner_component,
     mock_goal_disambiguation_component,
@@ -875,14 +796,12 @@ async def test_workflow_run_with_tool_approvals(
 
     await workflow.run("test_goal")
 
-    assert mock_agent.call_count == 1
     assert mock_tools_approval_execution.call_count == 1
 
     assert workflow.is_done
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
 @pytest.mark.parametrize(
     "workflow_config", [{"project_id": 1, "allow_agent_to_request_user": False}]
 )
@@ -890,14 +809,12 @@ async def test_workflow_run_with_tool_approvals(
     "duo_workflow_service.workflows.software_development.workflow.PlanApprovalComponent",
     autospec=True,
 )
-@patch.dict(os.environ, {"DW_INTERNAL_EVENT__ENABLED": "true"})
 async def test_workflow_run_without_plan_approval_component(
     mock_plan_approval_component,
     mock_executor_component,
     mock_tools_approval_component,
     mock_gitlab_workflow,
-    mock_chat_client,
-    mock_fetch_workflow_and_project_data,
+    mock_fetch_workflow_and_container_data,
     mock_tools_executor,
     mock_planner_component,
     mock_goal_disambiguation_component,
@@ -926,7 +843,6 @@ async def test_workflow_run_without_plan_approval_component(
         instance.compile.return_value = compiled_graph
         await workflow.run("test_goal")
 
-    assert mock_agent.call_count == 1
     assert mock_planner_component.return_value.attach.call_count == 1
     assert mock_executor_component.return_value.attach.call_count == 1
 
@@ -944,50 +860,28 @@ async def test_workflow_run_without_plan_approval_component(
     assert workflow.is_done
 
 
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
 @pytest.mark.asyncio
-async def test_get_from_outbox(workflow):
-    workflow._outbox.put_nowait("test_item")
-    item = await workflow.get_from_outbox()
-    assert item == "test_item"
+async def test_workflow_cleanup(workflow, mock_action):
+    assert workflow._outbox._queue.empty()
 
+    workflow._outbox.put_action(mock_action)
 
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
-def test_add_to_inbox(workflow):
-    event = contract_pb2.ClientEvent()
-    workflow.add_to_inbox(event)
-    assert workflow._inbox.qsize() == 1
-    assert workflow._inbox.get_nowait() == event
-
-
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
-@pytest.mark.asyncio
-async def test_workflow_cleanup(workflow):
-    assert workflow._outbox.empty()
-    assert workflow._inbox.empty()
-
-    workflow._outbox.put_nowait("test_outbox_item_1")
-    workflow._inbox.put_nowait("test_inbox_item_1")
-
-    assert workflow._outbox.qsize() == 1
-    assert workflow._inbox.qsize() == 1
+    assert workflow._outbox._queue.qsize() == 1
     assert not workflow.is_done
 
     await workflow.cleanup("123")
 
     assert workflow.is_done
-    assert workflow._outbox.qsize() == 0
-    assert workflow._inbox.qsize() == 0
+    assert workflow._outbox._queue.qsize() == 0
 
 
-@pytest.mark.parametrize("duo_workflow_prompt_registry_enabled", [False, True])
 @pytest.mark.parametrize(
     "env_vars,expected_config_type,expected_model",
     [
         # Vertex (falls back to parent's hardcoded model)
         (
             {
-                "DUO_WORKFLOW__VERTEX_PROJECT_ID": "test-project",
+                "AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT": "test-project",
                 "DUO_WORKFLOW__VERTEX_LOCATION": "us-central1",
             },
             VertexConfig,
@@ -1008,10 +902,6 @@ def test_software_development_workflow_model_config(
     workflow,
 ):
     """Test that software development workflow uses correct model based on feature flags."""
-    from duo_workflow_service.interceptors.feature_flag_interceptor import (
-        current_feature_flag_context,
-    )
-
     with patch.dict(os.environ, env_vars, clear=True):
         config = workflow._get_model_config()
 

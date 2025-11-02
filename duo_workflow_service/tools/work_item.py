@@ -1,20 +1,22 @@
 import json
-import urllib
-from typing import Any, Literal, NamedTuple, Optional, Type, Union
+from enum import Enum
+from typing import Annotated, Any, List, Optional, Type, Union
 
-from gitlab_cloud_connector import GitLabUnitPrimitive
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
-from duo_workflow_service.gitlab.url_parser import GitLabUrlParseError, GitLabUrlParser
-from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
-from duo_workflow_service.tools.queries.work_items import (
-    GET_GROUP_WORK_ITEM_NOTES_QUERY,
-    GET_GROUP_WORK_ITEM_QUERY,
-    GET_PROJECT_WORK_ITEM_NOTES_QUERY,
-    GET_PROJECT_WORK_ITEM_QUERY,
-    LIST_GROUP_WORK_ITEMS_QUERY,
-    LIST_PROJECT_WORK_ITEMS_QUERY,
+from duo_workflow_service.security.quick_actions import validate_no_quick_actions
+from duo_workflow_service.tools.duo_base_tool import DESCRIPTION_CHARACTER_LIMIT
+from duo_workflow_service.tools.work_items.base_tool import (
+    ResolvedWorkItem,
+    WorkItemBaseTool,
 )
+from duo_workflow_service.tools.work_items.queries.work_items import (
+    CREATE_NOTE_MUTATION,
+)
+
+# Supported work item types in GitLab
+GROUP_ONLY_TYPES = {"Epic", "Objective", "Key Result"}
+ALL_TYPES = {"Issue", "Task", *GROUP_ONLY_TYPES}
 
 PARENT_IDENTIFICATION_DESCRIPTION = """To identify the parent (group or project) you must provide either:
 - group_id parameter, or
@@ -37,115 +39,17 @@ WORK_ITEM_IDENTIFICATION_DESCRIPTION = """To identify a work item you must provi
     - https://gitlab.com/namespace/project/-/work_items/42
 """
 
+WORK_ITEM_QUICK_ACTION_NOTE = """You are NOT allowed to ever use a GitLab quick action in work item description
+or work item note body. Quick actions are text-based shortcuts for common GitLab actions. They are commands that are
+on their own line and start with a backslash. Examples include /merge, /approve, /close, etc."""
 
-class ResolvedParent(NamedTuple):
-    type: Literal["group", "project"]
-    full_path: str
-
-
-class ResolvedWorkItem(NamedTuple):
-    parent: ResolvedParent
-    work_item_iid: int
+DateString = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
 
 
-class WorkItemBaseTool(DuoBaseTool):
-    unit_primitive: GitLabUnitPrimitive = GitLabUnitPrimitive.ASK_WORK_ITEM
-
-    def _validate_parent_url(
-        self,
-        url: Optional[str],
-        group_id: Optional[Union[int, str]],
-        project_id: Optional[Union[int, str]],
-    ) -> Union[ResolvedParent, str]:
-        """Resolve parent information (group or project) from URL or IDs."""
-        if url:
-            return self._parse_parent_work_item_url(url)
-        if group_id:
-            return self._create_parent_work_item(
-                parent_type="group", identifier=group_id
-            )
-
-        if project_id:
-            return self._create_parent_work_item(
-                parent_type="project", identifier=project_id
-            )
-
-        return "Must provide either URL, group_id, or project_id"
-
-    def _validate_work_item_url(
-        self,
-        url: Optional[str],
-        group_id: Optional[Union[int, str]],
-        project_id: Optional[Union[int, str]],
-        work_item_iid: Optional[int],
-    ) -> Union[ResolvedWorkItem, str]:
-        """Resolve work item information from URL or IDs."""
-        if not work_item_iid and not url:
-            return "Must provide work_item_iid if no URL is given"
-
-        if url:
-            return self._parse_work_item_url(url)
-
-        parent = self._validate_parent_url(
-            url=None, group_id=group_id, project_id=project_id
-        )
-        if isinstance(parent, str):
-            return parent
-
-        if not work_item_iid:
-            return "Must provide work_item_iid if no URL is given"
-
-        return ResolvedWorkItem(parent=parent, work_item_iid=work_item_iid)
-
-    def _decode_path(self, path: str) -> str:
-        """Make sure the path is safe for GraphQL (i.e., decoded slashes)."""
-
-        return urllib.parse.unquote(path)
-
-    def _parse_parent_work_item_url(self, url: str) -> Union[ResolvedParent, str]:
-        """Parse parent work item (by group or project) from URL."""
-        try:
-            parent_type = GitLabUrlParser.detect_parent_type(url)
-
-            parser_map = {
-                "group": GitLabUrlParser.parse_group_url,
-                "project": GitLabUrlParser.parse_project_url,
-            }
-
-            parsed_url = parser_map.get(parent_type)
-            if not parsed_url:
-                return f"Unknown parent type: {parent_type}"
-
-            path = parsed_url(url, self.gitlab_host)
-            return self._create_parent_work_item(parent_type, path)
-        except GitLabUrlParseError as e:
-            return f"Failed to parse parent work item URL: {e}"
-
-    def _create_parent_work_item(
-        self, parent_type: Literal["group", "project"], identifier: Union[int, str]
-    ):
-        """Create a ResolvedParent with decoded path."""
-        return ResolvedParent(
-            type=parent_type, full_path=self._decode_path(str(identifier))
-        )
-
-    def _parse_work_item_url(self, url: str) -> Union[ResolvedWorkItem, str]:
-        """Parse work item from URL."""
-        if "/-/work_items/" not in url:
-            return "URL is not a work item URL"
-
-        try:
-            work_item = GitLabUrlParser.parse_work_item_url(url, self.gitlab_host)
-
-            return ResolvedWorkItem(
-                parent=ResolvedParent(
-                    type=work_item.parent_type,
-                    full_path=self._decode_path(work_item.full_path),
-                ),
-                work_item_iid=work_item.work_item_iid,
-            )
-        except GitLabUrlParseError as e:
-            return f"Failed to parse work item URL: {e}"
+class HealthStatus(str, Enum):
+    ON_TRACK = "onTrack"
+    NEEDS_ATTENTION = "needsAttention"
+    AT_RISK = "atRisk"
 
 
 class ParentResourceInput(BaseModel):
@@ -202,13 +106,34 @@ class ListWorkItemsInput(ParentResourceInput):
         default=None,
         description="Sort results by field and direction (e.g., 'CREATED_DESC', 'UPDATED_ASC').",
     )
+    first: Optional[int] = Field(
+        default=20,
+        description="Number of work items to return per page (max 100).",
+        le=100,
+        ge=1,
+    )
+    after: Optional[str] = Field(
+        default=None,
+        description="Cursor for pagination. Use endCursor from a previous response.",
+    )
+    types: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Filter by work item types. Must be one of: "
+            + ", ".join(sorted(type.upper().replace(" ", "_") for type in ALL_TYPES))
+        ),
+    )
 
 
 class ListWorkItems(WorkItemBaseTool):
     name: str = "list_work_items"
-    description: str = f"""Get all work items of the requested group or project.
+    description: str = f"""List work items in a GitLab project or group.
+    By default, only returns the first 20 work items. Use 'after' parameter with the
+    endCursor from previous responses to fetch subsequent pages.
 
     {PARENT_IDENTIFICATION_DESCRIPTION}
+
+    This tool only supports the following types: ({', '.join(sorted(ALL_TYPES))})
 
     For example:
     - Given group_id 'namespace/group', the tool call would be:
@@ -222,42 +147,86 @@ class ListWorkItems(WorkItemBaseTool):
     """
     args_schema: Type[BaseModel] = ListWorkItemsInput
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         group_id = kwargs.pop("group_id", None)
         project_id = kwargs.pop("project_id", None)
+        types = kwargs.pop("types", None)
 
-        resolved = self._validate_parent_url(url, group_id, project_id)
-
+        resolved = await self._validate_parent_url(url, group_id, project_id)
         if isinstance(resolved, str):
             return json.dumps({"error": resolved})
 
-        query = (
-            LIST_GROUP_WORK_ITEMS_QUERY
-            if resolved.type == "group"
-            else LIST_PROJECT_WORK_ITEMS_QUERY
-        )
+        query, root_key = self._LIST_WORK_ITEMS_QUERIES[resolved.type]
 
-        variables = {
+        query_variables = {
             "fullPath": resolved.full_path,
-            **{k: v for k, v in kwargs.items() if v is not None},
+            "first": kwargs.get("first"),
+            "after": kwargs.get("after"),
         }
 
-        try:
-            response = await self.gitlab_client.graphql(query, variables)
-            data = response.get("data", response)
-            root_key = "namespace" if resolved.type == "group" else "project"
+        # Handle optional filters
+        for key in [
+            "state",
+            "search",
+            "authorUsername",
+            "createdAfter",
+            "createdBefore",
+            "updatedAfter",
+            "updatedBefore",
+            "dueAfter",
+            "dueBefore",
+            "sort",
+        ]:
+            arg_key = key[0].lower() + key[1:]  # match Pydantic input
+            value = kwargs.get(arg_key)
+            if value is not None:
+                query_variables[key] = value
 
-            if root_key not in data:
+        warnings = []
+
+        if types:
+            normalized_input = [type.upper().replace(" ", "_") for type in types]
+            valid_types = [
+                type
+                for type in normalized_input
+                if type in {type.upper().replace(" ", "_") for type in ALL_TYPES}
+            ]
+            invalid_types = [
+                type
+                for type in normalized_input
+                if type not in {type.upper().replace(" ", "_") for type in ALL_TYPES}
+            ]
+
+            if valid_types:
+                query_variables["types"] = valid_types
+
+            if invalid_types:
+                warnings.append(
+                    f"Some types were invalid and skipped: {', '.join(invalid_types)}"
+                )
+
+        try:
+            response = await self.gitlab_client.graphql(query, query_variables)
+
+            if root_key not in response:
                 return json.dumps({"error": f"No {root_key} found in response"})
 
-            work_items = data.get(root_key, {}).get("workItems", {}).get("nodes", [])
+            work_items_data = response[root_key].get("workItems", {})
+            result = {
+                "work_items": work_items_data.get("nodes", []),
+                "page_info": work_items_data.get("pageInfo", {}),
+            }
+            if warnings:
+                result["warnings"] = warnings
+            return json.dumps(result)
 
-            return json.dumps({"work_items": work_items})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: ListWorkItemsInput) -> str:
+    def format_display_message(
+        self, args: ListWorkItemsInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"List work items in {args.url}"
         if args.group_id:
@@ -291,8 +260,8 @@ class GetWorkItem(WorkItemBaseTool):
     """
     args_schema: Type[BaseModel] = WorkItemResourceInput
 
-    async def _arun(self, **kwargs: Any) -> str:
-        resolved = self._validate_work_item_url(
+    async def _execute(self, **kwargs: Any) -> str:
+        resolved = await self._validate_work_item_url(
             url=kwargs.get("url"),
             group_id=kwargs.get("group_id"),
             project_id=kwargs.get("project_id"),
@@ -302,35 +271,20 @@ class GetWorkItem(WorkItemBaseTool):
         if isinstance(resolved, str):
             return json.dumps({"error": resolved})
 
-        # Select the appropriate query based on parent type
-        query = (
-            GET_GROUP_WORK_ITEM_QUERY
-            if resolved.parent.type == "group"
-            else GET_PROJECT_WORK_ITEM_QUERY
-        )
-
-        variables = {
-            "fullPath": resolved.parent.full_path,
-            "iid": str(resolved.work_item_iid),
-        }
-
         try:
-            response = await self.gitlab_client.graphql(query, variables)
-            root_key = "namespace" if resolved.parent.type == "group" else "project"
+            if (work_item := await self._get_work_item_data(resolved)) is None:
+                return json.dumps({"error": "Work item not found"})
 
-            if root_key not in response:
-                return json.dumps({"error": f"No {root_key} found in response"})
-
-            work_items = (
-                response.get(root_key, {}).get("workItems", {}).get("nodes", [])
-            )
-            work_item = work_items[0] if work_items else None
+            if work_item.get("error"):
+                return json.dumps(work_item)
 
             return json.dumps({"work_item": work_item})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: WorkItemResourceInput) -> str:
+    def format_display_message(
+        self, args: WorkItemResourceInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Read work item {args.url}"
         if args.group_id:
@@ -368,33 +322,28 @@ class GetWorkItemNotes(WorkItemBaseTool):
     """
     args_schema: Type[BaseModel] = GetWorkItemNotesInput
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         group_id = kwargs.pop("group_id", None)
         project_id = kwargs.pop("project_id", None)
         work_item_iid = kwargs.pop("work_item_iid", None)
 
-        resolved = self._validate_work_item_url(
+        resolved = await self._validate_work_item_url(
             url, group_id, project_id, work_item_iid
         )
 
         if isinstance(resolved, str):
             return json.dumps({"error": resolved})
 
-        query = (
-            GET_GROUP_WORK_ITEM_NOTES_QUERY
-            if resolved.parent.type == "group"
-            else GET_PROJECT_WORK_ITEM_NOTES_QUERY
-        )
+        query, root_key = self._GET_WORK_ITEM_NOTES_QUERIES[resolved.parent.type]
 
-        variables = {
+        query_variables = {
             "fullPath": resolved.parent.full_path,
             "workItemIid": str(resolved.work_item_iid),
         }
 
         try:
-            response = await self.gitlab_client.graphql(query, variables)
-            root_key = "namespace" if resolved.parent.type == "group" else "project"
+            response = await self.gitlab_client.graphql(query, query_variables)
             nodes = response.get(root_key, {}).get("workItems", {}).get("nodes", [])
 
             if not nodes:
@@ -410,10 +359,294 @@ class GetWorkItemNotes(WorkItemBaseTool):
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: GetWorkItemNotesInput) -> str:
+    def format_display_message(
+        self, args: GetWorkItemNotesInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Read comments on work item {args.url}"
         if args.group_id:
             return f"Read comments on work item #{args.work_item_iid} in group {args.group_id}"
 
         return f"Read comments on work item #{args.work_item_iid} in project {args.project_id}"
+
+
+class CreateWorkItemInput(ParentResourceInput):
+    title: str = Field(description="Title of the work item.")
+    type_name: str = Field(
+        description="Work item type. One of: 'Issue', 'Epic', 'Task', 'Objective', 'Key Result'."
+    )
+    description: Optional[str] = Field(
+        default=None,
+        description=f"The description of the work item. Limited to {DESCRIPTION_CHARACTER_LIMIT} characters.",
+    )
+    assignee_ids: Optional[List[int]] = Field(
+        default=None, description="IDs of users to assign"
+    )
+    label_ids: Optional[List[str]] = Field(
+        default=None, description="IDs of labels to assign"
+    )
+    confidential: Optional[bool] = Field(
+        default=None, description="Set to true to create a confidential work item."
+    )
+    start_date: Optional[str] = Field(
+        default=None, description="Start date in YYYY-MM-DD format."
+    )
+    due_date: Optional[str] = Field(
+        default=None, description="Due date in YYYY-MM-DD format."
+    )
+    is_fixed: Optional[bool] = Field(
+        default=None, description="Whether the start and due dates are fixed."
+    )
+    health_status: Optional[str] = Field(
+        default=None,
+        description="Health status: 'onTrack', 'needsAttention', 'atRisk'.",
+    )
+    state: Optional[str] = Field(
+        default=None, description="Work item state. Use 'opened' or 'closed'."
+    )
+
+
+class CreateWorkItem(WorkItemBaseTool):
+    name: str = "create_work_item"
+    description: str = f"""Create a new work item in a GitLab group or project.
+
+    {WORK_ITEM_QUICK_ACTION_NOTE}
+
+    {PARENT_IDENTIFICATION_DESCRIPTION}
+
+    For example:
+    - Given group_id 'namespace/group' and title "Implement feature X", the tool call would be:
+        create_work_item(group_id='namespace/group', title="Implement feature X", type_name="issue")
+    """
+    args_schema: Type[BaseModel] = CreateWorkItemInput
+
+    async def _execute(self, type_name: str, **kwargs: Any) -> str:
+        kwargs["type_name"] = type_name
+        url = kwargs.pop("url", None)
+        group_id = kwargs.pop("group_id", None)
+        project_id = kwargs.pop("project_id", None)
+
+        resolved = await self._validate_parent_url(url, group_id, project_id)
+        if isinstance(resolved, str):
+            return json.dumps({"error": resolved})
+
+        return await self._create_work_item(resolved, type_name, kwargs)
+
+    def format_display_message(
+        self, args: CreateWorkItemInput, _tool_response: Any = None
+    ) -> str:
+        if args.url:
+            return f"Create work item '{args.title}' in {args.url}"
+        if args.group_id:
+            return f"Create work item '{args.title}' in group {args.group_id}"
+        return f"Create work item '{args.title}' in project {args.project_id}"
+
+
+class UpdateWorkItemInput(WorkItemResourceInput):
+    title: Optional[str] = Field(default=None, description="Title of the work item")
+    description: Optional[str] = Field(
+        default=None, description="Description of the work item."
+    )
+    assignee_ids: Optional[List[int]] = Field(
+        default=None, description="IDs of users to assign."
+    )
+    confidential: Optional[bool] = Field(
+        default=None, description="Set to true to make the work item confidential."
+    )
+    start_date: Optional[DateString] = Field(
+        default=None,
+        description="The start date. Date time string in the format YYYY-MM-DD.",
+    )
+    due_date: Optional[DateString] = Field(
+        default=None,
+        description="The due date. Date time string in the format YYYY-MM-DD.",
+    )
+    is_fixed: Optional[bool] = Field(
+        default=None, description="Whether the start and due dates are fixed."
+    )
+    health_status: Optional[HealthStatus] = Field(
+        default=None,
+        description="Health status of the work item. Values: 'onTrack', 'needsAttention', 'atRisk'.",
+    )
+    state: Optional[str] = Field(
+        default=None,
+        description="The state of the work item. Use 'opened' or 'closed'.",
+    )
+    add_label_ids: Optional[List[str]] = Field(
+        default=None,
+        description="Label global IDs or numeric IDs to add to the work item.",
+    )
+    remove_label_ids: Optional[List[str]] = Field(
+        default=None,
+        description="Label global IDs or numeric IDs to remove from the work item.",
+    )
+
+
+class UpdateWorkItem(WorkItemBaseTool):
+    name: str = "update_work_item"
+    description: str = f"""Update an existing work item in a GitLab group or project.
+
+    {WORK_ITEM_QUICK_ACTION_NOTE}
+
+    {WORK_ITEM_IDENTIFICATION_DESCRIPTION}
+
+    For example:
+    - update_work_item(group_id='parent/child', work_item_iid=42, title="Updated title")
+    - update_work_item(project_id='namespace/project', work_item_iid=42, title="Updated title")
+    - update_work_item(url="https://gitlab.com/groups/namespace/group/-/work_items/42", title="Updated title")
+    - update_work_item(url="https://gitlab.com/namespace/project/-/work_items/42", title="Updated title")
+    """
+    args_schema: Type[BaseModel] = UpdateWorkItemInput
+
+    async def _execute(self, **kwargs: Any) -> str:
+        resolved = await self._resolve_work_item_data(
+            url=kwargs.get("url"),
+            group_id=kwargs.get("group_id"),
+            project_id=kwargs.get("project_id"),
+            work_item_iid=kwargs.get("work_item_iid"),
+        )
+
+        if isinstance(resolved, str):
+            return json.dumps({"error": resolved})
+
+        return await self._update_work_item(resolved, kwargs)
+
+    def format_display_message(
+        self, args: UpdateWorkItemInput, _tool_response: Any = None
+    ) -> str:
+        if args.url:
+            return f"Update work item in {args.url}"
+        if args.group_id:
+            return f"Update work item #{args.work_item_iid} in group {args.group_id}"
+        return f"Update work item #{args.work_item_iid} in project {args.project_id}"
+
+
+class CreateWorkItemNoteInput(WorkItemResourceInput):
+    body: str = Field(
+        description=f"The content of the note. Limited to {DESCRIPTION_CHARACTER_LIMIT} characters.",
+        max_length=1_048_576,
+    )
+    internal: Optional[bool] = Field(
+        default=None, description="Internal flag for a note. Default is false."
+    )
+    discussion_id: Optional[str] = Field(
+        default=None, description="Global ID of the discussion the note is in reply to."
+    )
+
+
+class CreateWorkItemNote(WorkItemBaseTool):
+    name: str = "create_work_item_note"
+    description: str = f"""Create a new note (comment) on a GitLab work item.
+
+    {WORK_ITEM_QUICK_ACTION_NOTE}
+
+    {WORK_ITEM_IDENTIFICATION_DESCRIPTION}
+
+    For example:
+    - Given group_id 'namespace/group', work_item_iid 42, and body "This is a comment", the tool call would be:
+        create_work_item_note(group_id='namespace/group', work_item_iid=42, body="This is a comment")
+    - Given project_id 'namespace/project', work_item_iid 42, and body "This is a comment", the tool call would be:
+        create_work_item_note(project_id='namespace/project', work_item_iid=42, body="This is a comment")
+    - Given the URL https://gitlab.com/groups/namespace/group/-/work_items/42 and body "This is a comment", the tool call would be:
+        create_work_item_note(url="https://gitlab.com/groups/namespace/group/-/work_items/42", body="This is a comment")
+    - Given the URL https://gitlab.com/namespace/project/-/work_items/42 and body "This is a comment", the tool call would be:
+        create_work_item_note(url="https://gitlab.com/namespace/project/-/work_items/42", body="This is a comment")
+
+    The body parameter is always required.
+    """
+    args_schema: Type[BaseModel] = CreateWorkItemNoteInput
+
+    async def _execute(self, body: str, **kwargs: Any) -> str:
+        url = kwargs.pop("url", None)
+        group_id = kwargs.pop("group_id", None)
+        project_id = kwargs.pop("project_id", None)
+        work_item_iid = kwargs.pop("work_item_iid", None)
+        internal = kwargs.pop("internal", None)
+        discussion_id = kwargs.pop("discussion_id", None)
+
+        if err := validate_no_quick_actions(body, field="body"):
+            return json.dumps({"error": err})
+
+        resolved = await self._validate_work_item_url(
+            url, group_id, project_id, work_item_iid
+        )
+
+        if isinstance(resolved, str):
+            return json.dumps({"error": resolved})
+
+        try:
+            if "error" in (result := await self._get_work_item_id(resolved)):
+                return json.dumps(result)
+
+            note_input = {"noteableId": result["id"], "body": body}
+
+            if internal is not None:
+                note_input["internal"] = internal
+
+            if discussion_id is not None:
+                note_input["discussionId"] = discussion_id
+
+            note_response = await self.gitlab_client.graphql(
+                CREATE_NOTE_MUTATION, {"input": note_input}
+            )
+
+            return self._process_note_response(note_response)
+
+        except Exception as e:
+            return json.dumps({"error": str(e)})
+
+    async def _get_work_item_id(self, resolved: ResolvedWorkItem) -> dict:
+        """Get work item ID from resolved work item."""
+        try:
+            work_item = await self._get_work_item_data(resolved)
+            if isinstance(work_item, dict) and "error" in work_item:
+                return work_item
+
+            if not work_item:
+                return {"error": "Work item not found"}
+            if not work_item.get("id"):
+                return {"error": "Work item exists but has no ID field"}
+
+            return {"id": work_item["id"]}
+
+        except Exception as e:
+            return {"error": f"Failed to get work item ID: {str(e)}"}
+
+    def _process_note_response(self, note_response: dict) -> str:
+        """Process the GraphQL response from creating a note."""
+        # Top-level GraphQL errors (e.g., auth, syntax, variables)
+        if top_errors := note_response.get("errors"):
+            return json.dumps({"error": top_errors})
+
+        create_note = note_response.get("createNote", {})
+        created_note = create_note.get("note", {})
+        note_errors = create_note.get("errors", [])
+
+        # Application-level errors (mutation ran but failed validation)
+        if note_errors or not created_note.get("id"):
+            return json.dumps(
+                {
+                    "error": "Failed to create note",
+                    "details": {
+                        "graphql_errors": top_errors,
+                        "note_errors": note_errors,
+                    },
+                }
+            )
+
+        return json.dumps(
+            {
+                "status": "success",
+                "message": "Note created successfully.",
+                "note": created_note,
+            }
+        )
+
+    def format_display_message(
+        self, args: CreateWorkItemNoteInput, _tool_response: Any = None
+    ) -> str:
+        if args.url:
+            return f"Add comment to work item {args.url}"
+        if args.group_id:
+            return f"Add comment to work item #{args.work_item_iid} in group {args.group_id}"
+        return f"Add comment to work item #{args.work_item_iid} in project {args.project_id}"

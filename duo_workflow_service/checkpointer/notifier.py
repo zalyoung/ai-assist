@@ -1,11 +1,10 @@
-import asyncio
 from copy import deepcopy
 from datetime import datetime, timezone
 from json import dumps
 from typing import Union
 
+import structlog
 from langchain_core.messages import BaseMessage
-from langchain_core.output_parsers.string import StrOutputParser
 
 from contract import contract_pb2
 from duo_workflow_service.checkpointer.gitlab_workflow import (
@@ -16,13 +15,14 @@ from duo_workflow_service.entities.state import (
     UiChatLog,
     WorkflowStatusEnum,
 )
+from duo_workflow_service.executor.outbox import Outbox
 from duo_workflow_service.json_encoder.encoder import CustomEncoder
 
 
 class UserInterface:
     def __init__(
         self,
-        outbox: asyncio.Queue,
+        outbox: Outbox,
         goal: str,
     ):
         self.outbox = outbox
@@ -55,6 +55,7 @@ class UserInterface:
                 return await self._execute_action()
 
     async def _execute_action(self):
+
         action = contract_pb2.Action(
             newCheckpoint=contract_pb2.NewCheckpoint(
                 goal=self.goal,
@@ -71,7 +72,12 @@ class UserInterface:
             ),
         )
 
-        return await self.outbox.put(action)
+        log = structlog.stdlib.get_logger("workflow")
+        log.info("Attempting to add NewCheckpoint to outbox")
+
+        self.outbox.put_action(action)
+
+        log.info("Added NewCheckpoint to outbox")
 
     def _append_chunk_to_ui_chat_log(self, message: BaseMessage) -> bool:
         """Append a message chunk to the UI chat log.
@@ -86,10 +92,6 @@ class UserInterface:
             bool: True if content was successfully added to the chat log, False if
                 the message had no content to add.
         """
-        content = StrOutputParser().invoke(message) or ""
-        if not content:
-            return False
-
         if (
             not self.ui_chat_log
             or self.ui_chat_log[-1]["message_type"] != MessageTypeEnum.AGENT
@@ -109,6 +111,6 @@ class UserInterface:
         else:
             last_message = self.ui_chat_log[-1]
 
-        last_message["content"] = last_message["content"] + content
+        last_message["content"] = last_message["content"] + message.text()
 
         return True

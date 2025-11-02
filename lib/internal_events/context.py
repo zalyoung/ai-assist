@@ -29,12 +29,14 @@ class EventContext(BaseModel):
     host_name: Optional[str] = None
     instance_version: Optional[str] = None
     global_user_id: Optional[str] = None
+    user_id: Optional[str] = None
     context_generated_at: Optional[str] = None
     extra: Dict[str, Any] = Field(default_factory=dict)
     is_gitlab_team_member: Optional[bool] = None
     feature_enabled_by_namespace_ids: Optional[List[int]] = None
     project_id: Optional[int] = None
     namespace_id: Optional[int] = None
+    ultimate_parent_namespace_id: Optional[int] = None
     plan: Optional[str] = None
     correlation_id: Optional[str] = None
     feature_enablement_type: Optional[str] = None
@@ -48,6 +50,7 @@ class EventContext(BaseModel):
     model_engine: Optional[str] = None
     model_name: Optional[str] = None
     model_provider: Optional[str] = None
+    deployment_type: Optional[str] = None
 
 
 @dataclass

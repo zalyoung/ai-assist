@@ -1,15 +1,29 @@
-from typing import Any, List, NamedTuple, Optional
+from abc import abstractmethod
+from typing import Any, List, NamedTuple, Optional, final
 
 from gitlab_cloud_connector import GitLabUnitPrimitive
-from langchain.tools import BaseTool
-from pydantic import BaseModel
+from langchain_core.tools import BaseTool, ToolException
+from pydantic import BaseModel, Field
 
-from duo_workflow_service.gitlab.http_client import GitlabHttpClient
+from duo_workflow_service.gitlab.gitlab_api import Project
+from duo_workflow_service.gitlab.http_client import GitlabHttpClient, GitLabHttpResponse
 from duo_workflow_service.gitlab.url_parser import GitLabUrlParseError, GitLabUrlParser
+from duo_workflow_service.tools.tool_output_manager import (
+    TruncationConfig,
+    truncate_tool_response,
+)
+
+DESCRIPTION_CHARACTER_LIMIT = 1_048_576
 
 
 class ProjectURLValidationResult(NamedTuple):
     project_id: Optional[str]
+    errors: List[str]
+
+
+class PipelineValidationResult(NamedTuple):
+    project_id: Optional[str]
+    pipeline_iid: Optional[int]
     errors: List[str]
 
 
@@ -19,7 +33,9 @@ class MergeRequestValidationResult(NamedTuple):
     errors: List[str]
 
 
-def format_tool_display_message(tool: BaseTool, args: Any) -> Optional[str]:
+def format_tool_display_message(
+    tool: BaseTool, args: Any, tool_response: Any = None
+) -> Optional[str]:
     if not hasattr(tool, "format_display_message"):
         return None
 
@@ -29,16 +45,20 @@ def format_tool_display_message(tool: BaseTool, args: Any) -> Optional[str]:
         if isinstance(schema, type) and issubclass(schema, BaseModel):
             # type: ignore[arg-type]
             parsed = schema(**args)
-            return tool.format_display_message(parsed)
+            return tool.format_display_message(parsed, tool_response)
 
     except Exception:
-        return DuoBaseTool.format_display_message(tool, args)  # type: ignore[arg-type]
+        return DuoBaseTool.format_display_message(tool, args, tool_response)  # type: ignore[arg-type]
 
-    return tool.format_display_message(args)
+    return tool.format_display_message(args, tool_response)
 
 
 class DuoBaseTool(BaseTool):
     unit_primitive: Optional[GitLabUnitPrimitive] = None
+    eval_prompts: Optional[List[str]] = None
+
+    # Default truncation configuration - tools can override this class attribute
+    truncation_config: TruncationConfig = Field(default_factory=TruncationConfig)
 
     @property
     def gitlab_client(self) -> GitlabHttpClient:
@@ -54,8 +74,41 @@ class DuoBaseTool(BaseTool):
             raise RuntimeError("gitlab_host is not set")
         return host
 
+    @property
+    def project(self) -> Project:
+        return self.metadata and self.metadata.get("project")  # type: ignore
+
     def _run(self, *args: Any, **kwargs: Any) -> Any:
         raise NotImplementedError("This tool can only be run asynchronously")
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if "_arun" in cls.__dict__:
+            raise TypeError(
+                f"{cls.__name__} must not override _arun. "
+                f"Implement _execute instead."
+            )
+
+    @final
+    async def _arun(self, *args: Any, **kwargs: Any) -> Any:
+        """Wrapper that applies truncation to all tool results.
+
+        This method should NOT be overridden by subclasses.
+        """
+        tool_result = await self._execute(*args, **kwargs)
+        tool_response = truncate_tool_response(
+            tool_response=tool_result,
+            tool_name=self.name,
+            truncation_config=self.truncation_config,
+        )
+        return tool_response
+
+    @abstractmethod
+    async def _execute(self, *args: Any, **kwargs: Any) -> Any:
+        """Subclasses MUST implement this method instead of _arun.
+
+        This is where the actual tool logic goes.
+        """
 
     def _validate_project_url(
         self, url: Optional[str], project_id: Optional[int | str]
@@ -158,7 +211,42 @@ class DuoBaseTool(BaseTool):
                 errors,
             )
 
-    def format_display_message(self, args: Any) -> Optional[str]:
+    def _validate_pipeline_url(
+        self,
+        url: str,
+    ) -> PipelineValidationResult:
+        """Validate pipeline URL and extract project_id and pipeline_iid.
+
+        Args:
+            url: The GitLab URL to parse
+
+        Returns:
+            PipelineValidationResult containing:
+                - The validated project_id (or None if validation failed)
+                - The validated pipeline_iid (or None if validation failed)
+                - A list of error messages (empty if validation succeeded)
+        """
+        errors: List[str] = []
+
+        try:
+            # Parse URL and validate netloc against gitlab_host
+            url_project_id, url_pipeline_iid = GitLabUrlParser.parse_pipeline_url(
+                url, self.gitlab_host
+            )
+
+            # Use the IDs from the URL
+            return PipelineValidationResult(url_project_id, url_pipeline_iid, errors)
+        except GitLabUrlParseError as e:
+            errors.append(f"Failed to parse URL: {str(e)}")
+            return PipelineValidationResult(
+                None,
+                None,
+                errors,
+            )
+
+    def format_display_message(
+        self, args: Any, _tool_response: Any = None
+    ) -> Optional[str]:
         # Handle both dictionary and Pydantic model arguments
         if isinstance(args, dict):
             args_str = ", ".join(f"{k}={v}" for k, v in args.items())
@@ -169,3 +257,15 @@ class DuoBaseTool(BaseTool):
             args_str = str(args)
 
         return f"Using {self.name}: {args_str}"
+
+    @staticmethod
+    def _process_http_response(identifier: str, response: Any) -> Any:
+        if not isinstance(response, GitLabHttpResponse):
+            return response
+
+        if response.status_code >= 400:
+            raise ToolException(
+                f"Request failed ({identifier}): HTTP {response.status_code}: {str(response.body)[:300]}"
+            )
+
+        return response.body

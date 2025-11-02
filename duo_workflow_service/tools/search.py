@@ -1,11 +1,15 @@
 import json
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from typing import Any, Literal, Optional, Type
 
+import structlog
 from gitlab_cloud_connector import GitLabUnitPrimitive
 from pydantic import BaseModel, Field
 
+from duo_workflow_service.policies.file_exclusion_policy import FileExclusionPolicy
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
+
+log = structlog.stdlib.get_logger("search")
 
 
 class BaseSearchInput(BaseModel):
@@ -22,7 +26,7 @@ class BaseSearchInput(BaseModel):
     )
 
 
-class GitLabSearchBase(DuoBaseTool, ABC):
+class GitLabSearchBase(DuoBaseTool):
     name: str = ""
     description: str = ""
     args_schema: Type[BaseModel] = BaseModel
@@ -33,7 +37,11 @@ class GitLabSearchBase(DuoBaseTool, ABC):
         return f"""
         {unique_description}
 
-        Search Term Syntax:
+        Search Term Syntax (for code search only):
+        - filename: Search by filename: filename:*spec.rb
+        - path: Search by repository location (full or partial matches): path:spec/workers/
+        - extension: Search by file extension without . (exact matches only): extension:js
+        - blob: Search by Git object ID (exact matches only): blob:998707*
         - Use quotes for exact phrase matches: "exact phrase"
         - Use + to specify AND condition: term1+term2
         - Use | for OR condition: term1|term2
@@ -46,6 +54,11 @@ class GitLabSearchBase(DuoBaseTool, ABC):
         - Parentheses can be used for grouping: (term1+term2)|term3
 
         Examples:
+        - rails -filename:gemfile.lock: Returns rails in all files except the gemfile.lock file
+        - RSpec.describe Resolvers -*builder: Returns RSpec.describe Resolvers that does not start with builder
+        - bug | (display +banner): Returns bug or both display and banner
+        - helper -extension:yml -extension:js: Returns helper in all files except files with a .yml or .js extension
+        - helper path:lib/git: Returns helper in all files with a lib/git* path (for example, spec/lib/gitlab)
         - "hello world": Exact phrase match
         - hello+world: Contains both "hello" AND "world"
         - hello|world: Contains either "hello" OR "world"
@@ -62,18 +75,31 @@ class GitLabSearchBase(DuoBaseTool, ABC):
         # codespell:ignore-end
 
     @abstractmethod
-    async def _arun(self, *args: Any, **kwargs: Any) -> str:
+    async def _execute(self, *args: Any, **kwargs: Any) -> str:
         pass
 
     async def _perform_search(self, id: str, params: dict, search_type: str) -> str:
         url = f"/api/v4/{search_type}/{id}/search"
         try:
-            response = await self.gitlab_client.aget(path=url, params=params)
-            return json.dumps({"search_results": response})
+            response = await self.gitlab_client.aget(
+                path=url, params=params, use_http_response=True
+            )
+
+            if not response.is_success():
+                log.error(
+                    "Search request failed with status %s: %s",
+                    response.status_code,
+                    response.body,
+                )
+                return json.dumps({"error": str(response.body)})
+
+            return json.dumps({"search_results": response.body})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: BaseSearchInput) -> str:
+    def format_display_message(
+        self, args: BaseSearchInput, _tool_response: Any = None
+    ) -> str:
         return self.format_gitlab_search(self.name, args)
 
     def format_gitlab_search(self, tool_name, args: BaseSearchInput) -> str:
@@ -132,7 +158,7 @@ class GroupProjectSearch(GitLabSearchBase):
     description: str = GitLabSearchBase._get_description(unique_description)
     args_schema: Type[BaseModel] = BaseSearchInput
 
-    async def _arun(
+    async def _execute(
         self,
         id: str,
         search: str,
@@ -191,7 +217,7 @@ class IssueSearch(GitLabSearchBase):
 
     unit_primitive: GitLabUnitPrimitive = GitLabUnitPrimitive.ASK_ISSUE
 
-    async def _arun(
+    async def _execute(
         self,
         *,
         id: str,
@@ -208,66 +234,6 @@ class IssueSearch(GitLabSearchBase):
         }
         if confidential is not None:
             params["confidential"] = str(confidential).lower()
-        if order_by:
-            params["order_by"] = order_by
-        if sort:
-            params["sort"] = sort
-        if state:
-            params["state"] = state
-
-        return await self._perform_search(id, params, search_type)
-
-
-class MergeRequestSearchInput(BaseSearchInput):
-    state: Optional[str] = Field(description="Filter by state", default=None)
-
-
-class MergeRequestSearch(GitLabSearchBase):
-    name: str = "gitlab_merge_request_search"
-    unique_description: str = """
-    Search for merge requests in the specified GitLab project or group.
-
-    Parameters:
-    - id: The ID of the project or group. In GitLab, a namespace and group are used interchangeably,
-            so either a group_id or namespace_id can be used to fill this argument. (required)
-    - search_type: Whether to search in a project or a group (required)
-    - search: The search term (required)
-    - order_by: Sort results. Allowed value is created_at
-    - sort: Sort order. Allowed values are asc or desc
-    - state: Filter by state
-
-    An example tool_call is presented below
-    {
-        'id': 'toolu_01KqpqRQhTM2pxJrhtTscMWu',
-        'name': 'gitlab_merge_request_search',
-        'type': 'tool_use'
-        'input': {
-            'id': 123,
-            'search_type': 'groups',
-            'scope': 'merge_requests',
-            'search': 'Duo Workflow',
-        },
-    }
-    """
-    description: str = GitLabSearchBase._get_description(unique_description)
-    args_schema: Type[BaseModel] = MergeRequestSearchInput
-
-    unit_primitive: GitLabUnitPrimitive = GitLabUnitPrimitive.ASK_MERGE_REQUEST
-
-    async def _arun(
-        self,
-        *,
-        id: str,
-        search: str,
-        search_type: Literal["projects", "groups"],
-        order_by: Optional[str] = None,
-        sort: Optional[str] = None,
-        state: Optional[str] = None,
-    ) -> str:
-        params = {
-            "scope": "merge_requests",
-            "search": search,
-        }
         if order_by:
             params["order_by"] = order_by
         if sort:
@@ -307,7 +273,7 @@ class MilestoneSearch(GitLabSearchBase):
     description: str = GitLabSearchBase._get_description(unique_description)
     args_schema: Type[BaseModel] = BaseSearchInput
 
-    async def _arun(
+    async def _execute(
         self,
         *,
         id: str,
@@ -357,7 +323,7 @@ class UserSearch(GitLabSearchBase):
     description: str = GitLabSearchBase._get_description(unique_description)
     args_schema: Type[BaseModel] = BaseSearchInput
 
-    async def _arun(
+    async def _execute(
         self,
         *,
         id: str,
@@ -417,7 +383,22 @@ class BlobSearch(GitLabSearchBase):
     description: str = GitLabSearchBase._get_description(unique_description)
     args_schema: Type[BaseModel] = RefSearchInput
 
-    async def _arun(
+    def _filter_blob_results(self, results: list) -> list:
+        """Filter blob search results using FileExclusionPolicy."""
+        if not results:
+            return results
+
+        # Apply file exclusion policy and filter results
+        policy = FileExclusionPolicy(self.project)
+        filtered_results = []
+        for result in results:
+            file_path = result.get("path") or result.get("filename")
+            if not file_path or policy.is_allowed(file_path):
+                filtered_results.append(result)
+
+        return filtered_results
+
+    async def _execute(
         self,
         *,
         id: str,
@@ -438,7 +419,24 @@ class BlobSearch(GitLabSearchBase):
         if sort:
             params["sort"] = sort
 
-        return await self._perform_search(id, params, search_type)
+        url = f"/api/v4/{search_type}/{id}/search"
+        try:
+            response = await self.gitlab_client.aget(
+                path=url, params=params, use_http_response=True, parse_json=True
+            )
+
+            if not response.is_success():
+                log.error(
+                    "Blob search request failed",
+                    status_code=response.status_code,
+                    error=response.body,
+                )
+                return json.dumps({"search_results": []})
+            # Filter blob results using FileExclusionPolicy
+            filtered_response = self._filter_blob_results(response.body)
+            return json.dumps({"search_results": filtered_response})
+        except Exception as e:
+            return json.dumps({"error": str(e)})
 
 
 class CommitSearch(GitLabSearchBase):
@@ -474,7 +472,7 @@ class CommitSearch(GitLabSearchBase):
 
     unit_primitive: GitLabUnitPrimitive = GitLabUnitPrimitive.ASK_COMMIT
 
-    async def _arun(
+    async def _execute(
         self,
         *,
         id: str,
@@ -530,7 +528,7 @@ class WikiBlobSearch(GitLabSearchBase):
     description: str = GitLabSearchBase._get_description(unique_description)
     args_schema: Type[BaseModel] = RefSearchInput
 
-    async def _arun(
+    async def _execute(
         self,
         *,
         id: str,
@@ -583,7 +581,7 @@ class NoteSearch(GitLabSearchBase):
     description: str = GitLabSearchBase._get_description(unique_description)
     args_schema: Type[BaseModel] = BaseSearchInput
 
-    async def _arun(
+    async def _execute(
         self,
         *,
         id: str,

@@ -6,6 +6,7 @@ import pytest
 from ai_gateway.models import KindAnthropicModel
 from duo_workflow_service.llm_factory import (
     AnthropicConfig,
+    AnthropicStopReason,
     VertexConfig,
     create_chat_model,
     validate_llm_access,
@@ -17,7 +18,7 @@ from duo_workflow_service.llm_factory import (
     [
         (
             {
-                "DUO_WORKFLOW__VERTEX_PROJECT_ID": "test-proj",
+                "AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT": "test-proj",
                 "DUO_WORKFLOW__VERTEX_LOCATION": "test-loc",
             },
             does_not_raise(),
@@ -32,7 +33,7 @@ from duo_workflow_service.llm_factory import (
         ),
         (
             {
-                "DUO_WORKFLOW__VERTEX_PROJECT_ID": "test-proj",
+                "AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT": "test-proj",
             },
             pytest.raises(
                 RuntimeError,
@@ -86,7 +87,11 @@ def test_validate_anthropic_variables(
 
             call_kwargs = mock_anthropic_client.call_args.kwargs
             assert call_kwargs["model_name"] == KindAnthropicModel.CLAUDE_SONNET_4.value
-            assert call_kwargs["betas"] == ["extended-cache-ttl-2025-04-11"]
+            assert call_kwargs["betas"] == [
+                "extended-cache-ttl-2025-04-11",
+                "context-1m-2025-08-07",
+                "fine-grained-tool-streaming-2025-05-14",
+            ]
         else:
             mock_vertex_client.assert_not_called()
             mock_anthropic_client.assert_not_called()
@@ -97,7 +102,7 @@ def test_validate_anthropic_variables(
     [
         (
             {
-                "DUO_WORKFLOW__VERTEX_PROJECT_ID": "test-proj",
+                "AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT": "test-proj",
                 "DUO_WORKFLOW__VERTEX_LOCATION": "test-loc",
             },
             VertexConfig,
@@ -152,7 +157,11 @@ def test_clients_receive_max_retries_from_config(
             mock_anthropic_client.assert_called_once()
             call_kwargs = mock_anthropic_client.call_args.kwargs
             assert call_kwargs["max_retries"] == expected_retries
-            assert call_kwargs["betas"] == ["extended-cache-ttl-2025-04-11"]
+            assert call_kwargs["betas"] == [
+                "extended-cache-ttl-2025-04-11",
+                "context-1m-2025-08-07",
+                "fine-grained-tool-streaming-2025-05-14",
+            ]
             mock_vertex_client.assert_not_called()
 
 
@@ -161,7 +170,7 @@ def test_clients_receive_max_retries_from_config(
     [
         (
             {
-                "DUO_WORKFLOW__VERTEX_PROJECT_ID": "test-proj",
+                "AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT": "test-proj",
                 "DUO_WORKFLOW__VERTEX_LOCATION": "test-loc",
             },
             "vertex",
@@ -171,7 +180,7 @@ def test_clients_receive_max_retries_from_config(
         ),
         (
             {
-                "DUO_WORKFLOW__VERTEX_PROJECT_ID": "test-proj",
+                "AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT": "test-proj",
                 "DUO_WORKFLOW__VERTEX_LOCATION": "test-loc",
             },
             "vertex",
@@ -238,5 +247,54 @@ def test_new_chat_client_with_custom_model(
             mock_anthropic_client.assert_called_once()
             call_kwargs = mock_anthropic_client.call_args.kwargs
             assert call_kwargs["model_name"] == expected_model
-            assert call_kwargs["betas"] == ["extended-cache-ttl-2025-04-11"]
+            assert call_kwargs["betas"] == [
+                "extended-cache-ttl-2025-04-11",
+                "context-1m-2025-08-07",
+                "fine-grained-tool-streaming-2025-05-14",
+            ]
             mock_vertex_client.assert_not_called()
+
+
+class TestAnthropicStopReason:
+    """Test cases for AnthropicStopReason enum."""
+
+    def test_enum_values(self):
+        """Test that all enum values are correctly defined."""
+        assert AnthropicStopReason.END_TURN == "end_turn"
+        assert AnthropicStopReason.MAX_TOKENS == "max_tokens"
+        assert AnthropicStopReason.STOP_SEQUENCE == "stop_sequence"
+        assert AnthropicStopReason.TOOL_USE == "tool_use"
+        assert AnthropicStopReason.PAUSE_TURN == "pause_turn"
+        assert AnthropicStopReason.REFUSAL == "refusal"
+
+    def test_values_class_method(self):
+        """Test that values() returns all enum values as a list."""
+        expected_values = [
+            "end_turn",
+            "max_tokens",
+            "stop_sequence",
+            "tool_use",
+            "pause_turn",
+            "refusal",
+        ]
+        actual_values = AnthropicStopReason.values()
+
+        assert isinstance(actual_values, list)
+        assert len(actual_values) == 6
+        assert set(actual_values) == set(expected_values)
+
+    def test_abnormal_values_class_method(self):
+        """Test that abnormal_values() returns only abnormal stop reasons."""
+        expected_abnormal = ["max_tokens", "refusal"]
+        actual_abnormal = AnthropicStopReason.abnormal_values()
+
+        assert isinstance(actual_abnormal, list)
+        assert len(actual_abnormal) == 2
+        assert set(actual_abnormal) == set(expected_abnormal)
+
+    def test_abnormal_values_subset_of_all_values(self):
+        """Test that abnormal values are a subset of all values."""
+        all_values = set(AnthropicStopReason.values())
+        abnormal_values = set(AnthropicStopReason.abnormal_values())
+
+        assert abnormal_values.issubset(all_values)

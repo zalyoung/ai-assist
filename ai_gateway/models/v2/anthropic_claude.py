@@ -42,7 +42,7 @@ class ChatAnthropic(_LChatAnthropic):
         headers = dict(self.default_headers) if self.default_headers else {}
 
         # Add beta header if beta features are specified
-        if self.betas and len(self.betas) > 0:
+        if self.betas:
             headers["anthropic-beta"] = ",".join(self.betas)
 
         return headers or None

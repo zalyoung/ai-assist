@@ -1,6 +1,7 @@
 import importlib
+from functools import cache
 from pathlib import Path
-from typing import Any, List, NamedTuple, Optional, Type
+from typing import Any, List, NamedTuple, Optional, Type, cast
 
 import structlog
 import yaml
@@ -8,19 +9,182 @@ from langchain.tools import BaseTool
 from poetry.core.constraints.version import Version, parse_constraint
 
 from ai_gateway.config import ConfigModelLimits
-from ai_gateway.model_metadata import ModelMetadata, TypeModelMetadata
+from ai_gateway.model_metadata import (
+    ModelMetadata,
+    TypeModelMetadata,
+    create_model_metadata,
+)
 from ai_gateway.prompts.base import BasePromptRegistry, Prompt
 from ai_gateway.prompts.config import BaseModelConfig, ModelClassProvider, PromptConfig
-from ai_gateway.prompts.typing import TypeModelFactory
+from ai_gateway.prompts.typing import TypeModelFactory, TypePromptTemplateFactory
 from lib.internal_events.client import InternalEventsClient
+from lib.internal_events.context import current_event_context
 
 __all__ = ["LocalPromptRegistry", "PromptRegistered"]
 
 log = structlog.stdlib.get_logger("prompts")
 
 
+LEGACY_MODEL_MAPPING = {
+    "chat/agent": {
+        "1.0.0": "claude_sonnet_4_20250514",
+    },
+    "chat/build_reader": {
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/commit_reader": {
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/documentation_search": {
+        "1.0.0": "claude_3_5_sonnet_20240620",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/epic_reader": {
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/explain_code": {
+        "0.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0-dev": "claude_sonnet_4_20250514",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/explain_vulnerability": {
+        "0.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0": "claude_sonnet_3_7_20250219",
+    },
+    "chat/fix_code": {
+        "0.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.0": "claude_3_5_sonnet_20240620",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0-dev": "claude_sonnet_4_20250514",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/issue_reader": {
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/merge_request_reader": {
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/react": {
+        "1.0.0": "claude_3_5_sonnet_20240620",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.0.2-dev": "claude_sonnet_4_20250514",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/refactor_code": {
+        "0.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0-dev": "claude_sonnet_4_20250514",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/summarize_comments": {
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/troubleshoot_job": {
+        "0.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.0": "claude_3_sonnet_20240229",
+        "1.0.1-alpha": "claude_3_5_sonnet_20241022",
+        "1.0.2": "claude_sonnet_3_7_20250219",
+        "1.1.0-dev": "claude_sonnet_4_20250514",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/write_tests": {
+        "0.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.1.0-dev": "claude_sonnet_4_20250514",
+        "1.1.0": "claude_sonnet_4_20250514",
+    },
+    "chat/work_item_reader": {
+        "1.0.0": "claude_sonnet_4_20250514",
+    },
+    "code_suggestions/generations": {
+        "1.0.0": "claude_3_5_sonnet_20240620",
+        "1.0.1": "claude_3_5_sonnet_20241022",
+        "1.0.2": "claude_sonnet_3_7_20250219",
+        "1.1.0-dev": "claude_sonnet_4_20250514",
+        "1.1.0": "claude_sonnet_4_20250514",
+        "1.2.0-dev": "gemini_2_5_flash_vertex",
+        "2.0.0": "claude_3_5_sonnet_20240620_vertex",
+        "2.0.1": "claude_3_5_sonnet_20241022_vertex",
+        "2.0.2-dev": "claude_sonnet_3_7_20250219_vertex",
+        "2.0.2": "claude_sonnet_3_7_20250219_vertex",
+        "2.0.3": "claude_sonnet_3_7_20250219",
+        "3.0.2-dev": "claude_sonnet_3_7_20250219",
+    },
+    "generate_commit_message": {
+        "1.0.0": "claude_3_5_sonnet_20241022",
+        "1.1.0": "claude_sonnet_3_7_20250219",
+        "1.2.0": "claude_sonnet_4_20250514",
+    },
+    "glab_ask_git_command": {
+        "1.0.0": "claude_3_haiku_20240307",
+        "1.0.1": "claude_3_5_haiku_20241022",
+    },
+    "measure_comment_temperature": {
+        "1.0.0": "gemini_1_5_flash_vertex",
+        "1.0.1": "gemini_2_0_flash_lite_vertex",
+        "1.0.2": "gemini_2_0_flash_lite_vertex",
+    },
+    "resolve_vulnerability": {
+        "0.0.1-dev": "claude_sonnet_3_7_20250219",
+        "1.0.0": "claude_3_5_sonnet_20240620",
+        "1.0.1": "claude_sonnet_3_7_20250219",
+        "1.0.2": "claude_sonnet_4_20250514",
+    },
+    "review_merge_request": {
+        "0.9.0": "claude_3_5_sonnet_20240620",
+        "1.0.0": "claude_sonnet_3_7_20250219",
+        "1.1.0": "claude_sonnet_4_20250514",
+        "1.2.0": "claude_sonnet_4_20250514",
+        "1.3.0": "claude_sonnet_4_20250514",
+    },
+    "summarize_new_merge_request": {
+        "1.0.0": "claude_3_5_sonnet_20240620",
+        "2.0.0": "claude_sonnet_3_7_20250219",
+        "2.0.1": "claude_3_5_sonnet_20240620",
+        "2.0.2-dev": "claude_sonnet_3_7_20250219",
+        "2.0.2": "claude_sonnet_3_7_20250219",
+        "2.1.0-dev": "claude_sonnet_4_20250514",
+        "2.1.0": "claude_sonnet_4_20250514",
+    },
+    "summarize_review": {
+        "1.0.0": "claude_3_5_sonnet_20240620",
+        "2.0.0": "claude_sonnet_3_7_20250219",
+        "2.1.0": "claude_sonnet_4_20250514",
+    },
+}
+
+
+def feature_setting_for_prompt_id(prompt_id: str) -> str:
+    feature_setting = prompt_id.split("/", 1)[0]
+
+    # the folder for chat in the definitions doesn't match the feature_setting name
+    return "duo_chat" if feature_setting == "chat" else feature_setting
+
+
 class PromptRegistered(NamedTuple):
-    klass: Type[Prompt]
     versions: dict[str, PromptConfig]
 
 
@@ -29,17 +193,15 @@ class LocalPromptRegistry(BasePromptRegistry):
 
     def __init__(
         self,
-        prompts_registered: dict[str, PromptRegistered],
+        prompt_template_factories: dict[str, TypePromptTemplateFactory | str],
         model_factories: dict[ModelClassProvider, TypeModelFactory],
-        default_prompts: dict[str, str],
         internal_event_client: InternalEventsClient,
         model_limits: ConfigModelLimits,
         custom_models_enabled: bool,
         disable_streaming: bool = False,
     ):
-        self.prompts_registered = prompts_registered
+        self.prompt_template_factories = prompt_template_factories
         self.model_factories = model_factories
-        self.default_prompts = default_prompts
         self.internal_event_client = internal_event_client
         self.model_limits = model_limits
         self.custom_models_enabled = custom_models_enabled
@@ -48,13 +210,38 @@ class LocalPromptRegistry(BasePromptRegistry):
     def _resolve_id(
         self,
         prompt_id: str,
-        model_metadata: Optional[TypeModelMetadata] = None,
-    ) -> str:
-        if model_metadata:
-            return f"{prompt_id}/{model_metadata.name}"
+        family: list[str],
+    ) -> Path:
+        base_path = Path(__file__).parent
+        prompts_definitions_dir = base_path / "definitions" / prompt_id
 
-        type = self.default_prompts.get(prompt_id, self.key_prompt_type_base)
-        return f"{prompt_id}/{type}"
+        # Look for the first existing prompt definition in the family, or `base` as a last option
+        for prompt_folder in family + [self.key_prompt_type_base]:
+            prompt_path = prompts_definitions_dir / prompt_folder
+            if prompt_path.exists() and prompt_path.is_dir():
+                return prompt_path
+
+        raise FileNotFoundError(
+            f"Prompt definition directory not found: {prompts_definitions_dir}"
+        )
+
+    @cache  # pylint: disable=method-cache-max-size-none
+    def _load_prompt_definition(
+        self,
+        prompt_id: str,
+        prompt_path: Path,
+    ) -> PromptRegistered:
+        versions = {
+            version.stem: self._process_version_file(version)
+            for version in prompt_path.glob("*.yml")
+        }
+
+        if not versions:
+            raise ValueError(f"No version YAML files found for prompt id: {prompt_id}")
+
+        return PromptRegistered(
+            versions=versions,
+        )
 
     def _get_prompt_config(
         self, versions: dict[str, PromptConfig], prompt_version: str
@@ -84,21 +271,65 @@ class LocalPromptRegistry(BasePromptRegistry):
 
         return versions[str(compatible_versions[0])]
 
+    def _default_model_metadata(
+        self, prompt_id: str, prompt_version: str
+    ) -> TypeModelMetadata | None:
+        # For backwards compatibility with client code that doesn't send model_metadata and would've used the model from
+        # the `base` prompt, create model metadata from know version mappings or the feature setting default
+        if identifier := LEGACY_MODEL_MAPPING.get(prompt_id, {}).get(
+            prompt_version, None
+        ):
+            model_metadata = create_model_metadata(
+                {"provider": "gitlab", "identifier": identifier}
+            )
+            if model_metadata:
+                # For these legacy prompt version tied to a model, we always used the `base` prompt, so we override the
+                # `family` in case the current model from models.yml specifies a different value for this property
+                model_metadata.family = [self.key_prompt_type_base]
+            return model_metadata
+
+        return create_model_metadata(
+            {
+                "provider": "gitlab",
+                "feature_setting": feature_setting_for_prompt_id(prompt_id),
+            }
+        )
+
+    # prompt_version is never None when called on LocalPromptRegistry
+    # but it must be set to str | None to match the abstract signature
     def get(
         self,
         prompt_id: str,
-        prompt_version: str,
+        prompt_version: str | None,
         model_metadata: Optional[TypeModelMetadata] = None,
         tools: Optional[List[BaseTool]] = None,
+        tool_choice: Optional[str] = None,  # auto, any, <tool name>. By default, auto.
         **kwargs: Any,
     ) -> Prompt:
-        prompt_id = self._resolve_id(prompt_id, model_metadata)
+        try:
+            if not model_metadata:
+                model_metadata = self._default_model_metadata(prompt_id, prompt_version)  # type: ignore[arg-type]
 
-        log.info("Resolved prompt id", prompt_id=prompt_id)
+            family = model_metadata.family if model_metadata else []
+            prompt_path = self._resolve_id(prompt_id, family)
 
-        prompt_registered = self.prompts_registered[prompt_id]
-        config = self._get_prompt_config(prompt_registered.versions, prompt_version)
-        model_class_provider = config.model.params.model_class_provider
+            log.info("Resolved prompt id", prompt_id=prompt_id, prompt_path=prompt_path)
+
+            prompt_registered = self._load_prompt_definition(prompt_id, prompt_path)
+        except (FileNotFoundError, ValueError) as e:
+            raise ValueError(
+                f"Failed to load prompt definition for '{prompt_id}': {e}"
+            ) from e
+
+        config = self._get_prompt_config(prompt_registered.versions, prompt_version)  # type: ignore[arg-type]
+        model_class_provider = (
+            model_metadata.llm_definition_params.get(
+                "model_class_provider"
+            )  # From model definition in models.yml
+            if model_metadata and model_metadata.llm_definition_params
+            else None
+        ) or config.model.params.model_class_provider  # From prompt file
+
         model_factory = self.model_factories.get(model_class_provider, None)
 
         if not model_factory:
@@ -111,93 +342,65 @@ class LocalPromptRegistry(BasePromptRegistry):
             prompt_id=prompt_id,
             prompt_name=config.name,
             prompt_version=prompt_version,
+            model_class_provider=model_class_provider,
             model_identifier=(
-                model_metadata.identifier
+                # identifier works for custom models, name works for gitlab models
+                getattr(model_metadata, "identifier", None)
+                or getattr(model_metadata, "name", None)
                 if isinstance(model_metadata, ModelMetadata)
                 else None
             ),
+            gitlab_feature_enabled_by_namespace_ids=getattr(
+                current_event_context.get(), "feature_enabled_by_namespace_ids", None
+            ),
         )
 
-        return prompt_registered.klass(
+        prompt_template_override = self.prompt_template_factories.get(prompt_id, None)
+        prompt_template_factory: TypePromptTemplateFactory | None
+        if isinstance(prompt_template_override, str):
+            prompt_template_factory = cast(
+                TypePromptTemplateFactory,
+                self._resolve_string_class_name(prompt_template_override),
+            )
+        else:
+            prompt_template_factory = cast(
+                TypePromptTemplateFactory | None, prompt_template_override
+            )
+
+        return Prompt(
             model_factory,
             config,
             model_metadata,
+            prompt_template_factory,
             disable_streaming=self.disable_streaming,
             tools=tools,
+            tool_choice=tool_choice,
             **kwargs,
         )
 
     @classmethod
     def from_local_yaml(
         cls,
-        class_overrides: dict[str, Type[Prompt] | str],
+        prompt_template_factories: dict[str, TypePromptTemplateFactory | str],
         model_factories: dict[ModelClassProvider, TypeModelFactory],
-        default_prompts: dict[str, str],
         internal_event_client: InternalEventsClient,
         model_limits: ConfigModelLimits,
         custom_models_enabled: bool = False,
         disable_streaming: bool = False,
     ) -> "LocalPromptRegistry":
-        """Iterate over all prompt definition files matching [usecase]/[type]/[version].yml, and create a corresponding
-        prompt for each one.
+        """Create a LocalPromptRegistry with lazy loading enabled.
 
-        The base Prompt class is
-        used if no matching override is provided in `class_overrides`.
+        Prompt definition files matching [usecase]/[type]/[version].yml are loaded on-demand when requested.
         """
 
-        base_path = Path(__file__).parent
-        prompts_definitions_dir = base_path / "definitions"
-        model_configs_dir = (
-            base_path / "model_configs"
-        )  # New directory for model configs
-        prompts_registered: dict[str, PromptRegistered] = {}
-
-        # Parse model config YAML files
-        model_configs = {
-            file.stem: cls._parse_base_model(file)
-            for file in model_configs_dir.glob("*.yml")
-        }
-
-        # Iterate over each folder
-        for path in prompts_definitions_dir.glob("**"):
-            # Iterate over each version file
-            versions = {
-                version.stem: cls._process_version_file(version, model_configs)
-                for version in path.glob("*.yml")
-            }
-
-            # If there were no yml files in this folder, skip it
-            if not versions:
-                continue
-
-            # E.g., "chat/react/base", "generate_description/mistral", etc.
-            prompt_id_with_model_name = path.relative_to(prompts_definitions_dir)
-
-            klass = class_overrides.get(str(prompt_id_with_model_name.parent), Prompt)
-
-            # Support string path for overrides
-            if isinstance(klass, str):
-                klass = cls._resolve_string_class_name(klass)
-
-            if not issubclass(klass, Prompt):
-                raise ValueError(
-                    f"The specified klass must be a subclass of Prompt: {klass}"
-                )
-
-            prompts_registered[str(prompt_id_with_model_name)] = PromptRegistered(
-                klass=klass, versions=versions
-            )
-
         log.info(
-            "Initializing prompt registry from local yaml",
-            default_prompts=default_prompts,
+            "Initializing prompt registry with lazy loading",
             custom_models_enabled=custom_models_enabled,
         )
 
         return cls(
-            prompts_registered,
+            prompt_template_factories,
             model_factories,
-            default_prompts,
             internal_event_client,
             model_limits,
             custom_models_enabled,
@@ -205,7 +408,9 @@ class LocalPromptRegistry(BasePromptRegistry):
         )
 
     @classmethod
-    def _resolve_string_class_name(cls, path: str) -> Type[Prompt]:
+    def _resolve_string_class_name(
+        cls, path: str
+    ) -> Type[Prompt] | TypePromptTemplateFactory:
         parts = path.split(".")
         module = importlib.import_module(".".join(parts[:-1]))
         return getattr(module, parts[-1])
@@ -219,7 +424,7 @@ class LocalPromptRegistry(BasePromptRegistry):
         conversion of YAML data types to appropriate Python types.
 
         Args:
-            file (Path): A Path object pointing to the YAML file to be parsed.
+            file_name (Path): A Path object pointing to the YAML file to be parsed.
 
         Returns:
             BaseModelConfig: An instance of BaseModelConfig containing the
@@ -230,45 +435,15 @@ class LocalPromptRegistry(BasePromptRegistry):
             return BaseModelConfig(**yaml.safe_load(fp))
 
     @classmethod
-    def _process_version_file(
-        cls, version_file: Path, model_configs: dict[str, BaseModelConfig]
-    ) -> PromptConfig:
+    def _process_version_file(cls, version_file: Path) -> PromptConfig:
         """Processes a single version YAML file and returns a PromptConfig.
 
         Args:
             version_file: Path to the version YAML file
-            model_configs: Dictionary of model configurations
 
         Returns:
             PromptConfig: Processed prompt configuration
         """
 
         with open(version_file, "r") as fp:
-            prompt_config_params = yaml.safe_load(fp)
-
-            if "config_file" in prompt_config_params["model"]:
-                model_config = prompt_config_params["model"]["config_file"]
-                config_for_general_model = model_configs.get(model_config)
-                if config_for_general_model:
-                    prompt_config_params = cls._patch_model_configuration(
-                        config_for_general_model, prompt_config_params
-                    )
-
-            return PromptConfig(**prompt_config_params)
-
-    @classmethod
-    def _patch_model_configuration(
-        cls, config_for_general_model: BaseModelConfig, prompt_config_params: dict
-    ) -> dict:
-        params = {
-            **config_for_general_model.params.model_dump(),
-            **prompt_config_params["model"].get("params", {}),
-        }
-
-        return {
-            **prompt_config_params,
-            "model": {
-                "name": config_for_general_model.name,
-                "params": params,
-            },
-        }
+            return PromptConfig(**yaml.safe_load(fp))

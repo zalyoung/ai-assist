@@ -1,16 +1,18 @@
 # pylint: disable=super-init-not-called,direct-environment-variable-reference,no-else-return,broad-exception-raised,attribute-defined-outside-init
 
+import asyncio
 import base64
 import functools
 import json
 import os
 from contextlib import AbstractAsyncContextManager
-from enum import StrEnum
 from typing import (
     Any,
     AsyncIterator,
+    Callable,
     Dict,
     Iterator,
+    NoReturn,
     Optional,
     Sequence,
     Tuple,
@@ -19,6 +21,7 @@ from typing import (
 
 import structlog
 from dependency_injector.wiring import Provide, inject
+from gitlab_cloud_connector import CloudConnectorUser
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import (
     BaseCheckpointSaver,
@@ -32,20 +35,32 @@ from langgraph.checkpoint.memory import MemorySaver
 from ai_gateway.container import ContainerApplication
 from duo_workflow_service.checkpointer.gitlab_workflow_utils import (
     STATUS_TO_EVENT_PROPERTY,
+    WorkflowStatusEventEnum,
 )
+from duo_workflow_service.checkpointer.utils.serializer import CheckpointSerializer
 from duo_workflow_service.entities import WorkflowStatusEnum
-from duo_workflow_service.gitlab.gitlab_project import WorkflowConfig
+from duo_workflow_service.gitlab.gitlab_api import WorkflowConfig
 from duo_workflow_service.gitlab.http_client import (
     GitlabHttpClient,
     GitLabHttpResponse,
     checkpoint_decoder,
 )
+from duo_workflow_service.interceptors.authentication_interceptor import current_user
 from duo_workflow_service.json_encoder.encoder import CustomEncoder
 from duo_workflow_service.monitoring import duo_workflow_metrics
 from duo_workflow_service.status_updater.gitlab_status_updater import (
     GitLabStatusUpdater,
+    UnsupportedStatusEvent,
+)
+from duo_workflow_service.tracking.duo_workflow_metrics import (
+    SessionTypeEnum,
+    session_type_context,
 )
 from duo_workflow_service.tracking.errors import log_exception
+from duo_workflow_service.workflows.type_definitions import (
+    AIO_CANCEL_STOP_WORKFLOW_REQUEST,
+)
+from lib.billing_events import BillingEventsClient
 from lib.internal_events import InternalEventAdditionalProperties, InternalEventsClient
 from lib.internal_events.event_enum import (
     CategoryEnum,
@@ -69,19 +84,13 @@ def not_implemented_sync_method(func: T) -> T:
 
 NOOP_WORKFLOW_STATUSES = [WorkflowStatusEnum.APPROVAL_ERROR]
 
-
-class WorkflowStatusEventEnum(StrEnum):
-    START = "start"
-    FINISH = "finish"
-    DROP = "drop"
-    RESUME = "resume"
-    PAUSE = "pause"
-    STOP = "stop"
-    RETRY = "retry"
-    REQUIRE_INPUT = "require_input"
-    REQUIRE_PLAN_APPROVAL = "require_plan_approval"
-    REQUIRE_TOOL_CALL_APPROVAL = "require_tool_call_approval"
-
+BILLABLE_STATUSES = frozenset(
+    [
+        WorkflowStatusEnum.FINISHED,
+        WorkflowStatusEnum.STOPPED,
+        WorkflowStatusEnum.INPUT_REQUIRED,
+    ]
+)
 
 # Maps current checkpoint status to the rails workflow state machine's event (if applicable)
 CheckpointStatusToStatusEvent = {
@@ -123,7 +132,9 @@ def _attribute_dirty(attribute: str, metadata: CheckpointMetadata) -> bool:
     )
 
 
-class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any]):
+class GitLabWorkflow(
+    BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any]
+):  # pylint: disable=too-many-instance-attributes
     _client: GitlabHttpClient
     _logger: structlog.stdlib.BoundLogger
     _workflow_config: WorkflowConfig
@@ -135,18 +146,29 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
         workflow_id: str,
         workflow_type: CategoryEnum,
         workflow_config: WorkflowConfig,
+        gitlab_status_update_callback: (
+            Callable[[WorkflowStatusEventEnum], NoReturn] | None
+        ) = None,
         internal_event_client: InternalEventsClient = Provide[
             ContainerApplication.internal_event.client
+        ],
+        billing_event_client: BillingEventsClient = Provide[
+            ContainerApplication.billing_event.client
         ],
     ):
         self._offline_mode = os.getenv("USE_MEMSAVER")
         self._client = client
         self._workflow_id = workflow_id
-        self._status_handler = GitLabStatusUpdater(client)
+        self._status_handler = GitLabStatusUpdater(
+            client, status_update_callback=gitlab_status_update_callback
+        )
         self._logger = structlog.stdlib.get_logger("workflow_checkpointer")
         self._workflow_type = workflow_type
         self._workflow_config = workflow_config
         self._internal_event_client = internal_event_client
+        self._billing_event_client = billing_event_client
+        self._llm_operations: list[dict[str, Any]] = []
+        self.serde = CheckpointSerializer()
 
     @not_implemented_sync_method
     def get_tuple(self, config: RunnableConfig) -> Optional[CheckpointTuple]:
@@ -198,6 +220,11 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
         if self._offline_mode:
             return
 
+        self._record_metric(
+            event_name=event_name,
+            additional_properties=additional_properties,
+        )
+
         self._logger.info("Tracking Internal event %s", event_name.value)
         self._internal_event_client.track_event(
             event_name=event_name.value,
@@ -205,24 +232,80 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
             category=self._workflow_type.value,
         )
 
+    def _record_metric(
+        self,
+        event_name: EventEnum,
+        additional_properties: InternalEventAdditionalProperties,
+    ) -> None:
+        """Records metrics to prometheus for real-time monitoring."""
+
+        # For flow start events
+        if event_name == EventEnum.WORKFLOW_START:
+            duo_workflow_metrics.count_agent_platform_session_start(
+                flow_type=self._workflow_type.value,
+            )
+
+        # For flow retry events
+        if event_name == EventEnum.WORKFLOW_RETRY:
+            duo_workflow_metrics.count_agent_platform_session_retry(
+                flow_type=self._workflow_type.value,
+            )
+
+        # For flow reject events
+        if event_name == EventEnum.WORKFLOW_REJECT:
+            duo_workflow_metrics.count_agent_platform_session_reject(
+                flow_type=self._workflow_type.value,
+            )
+
+        # For flow resume events
+        if event_name == EventEnum.WORKFLOW_RESUME:
+            duo_workflow_metrics.count_agent_platform_session_resume(
+                flow_type=self._workflow_type.value,
+            )
+
+        # For session success events
+        if event_name == EventEnum.WORKFLOW_FINISH_SUCCESS:
+            duo_workflow_metrics.count_agent_platform_session_success(
+                flow_type=self._workflow_type.value,
+            )
+
+        if event_name == EventEnum.WORKFLOW_FINISH_FAILURE:
+            error_type = additional_properties.extra.get("error_type", "unknown")
+            if not error_type or error_type == "str":
+                error_type = "unknown"
+            duo_workflow_metrics.count_agent_platform_session_failure(
+                flow_type=self._workflow_type.value,
+                failure_reason=error_type,
+            )
+
+        if event_name == EventEnum.WORKFLOW_ABORTED:
+            duo_workflow_metrics.count_agent_platform_session_abort(
+                flow_type=self._workflow_type.value,
+            )
+
     async def __aenter__(self) -> BaseCheckpointSaver:
         try:
             if self._offline_mode:
                 return MemorySaver()
 
             config: RunnableConfig = {"configurable": {}}
-            self.initial_status_event, event_property = await self._status_event(config)
+            self.initial_status_event, event_property = (
+                await self._get_initial_status_event(config)
+            )
             await self._update_workflow_status(self.initial_status_event)
 
             if self.initial_status_event == WorkflowStatusEventEnum.START:
                 label = EventLabelEnum.WORKFLOW_START_LABEL
                 event_name = EventEnum.WORKFLOW_START
+                session_type_context.set(SessionTypeEnum.START.value)
             elif self.initial_status_event == WorkflowStatusEventEnum.RETRY:
                 label = EventLabelEnum.WORKFLOW_RESUME_LABEL
                 event_name = EventEnum.WORKFLOW_RETRY
+                session_type_context.set(SessionTypeEnum.RETRY.value)
             elif self.initial_status_event == WorkflowStatusEventEnum.RESUME:
                 label = EventLabelEnum.WORKFLOW_RESUME_LABEL
                 event_name = EventEnum.WORKFLOW_RESUME
+                session_type_context.set(SessionTypeEnum.RESUME.value)
             else:
                 # no event to track
                 return self
@@ -237,12 +320,26 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
                 additional_properties=additional_properties,
             )
             return self
+        except UnsupportedStatusEvent as e:
+            reject_properties = InternalEventAdditionalProperties(
+                label=EventLabelEnum.WORKFLOW_REJECT_LABEL.value,
+                property=repr(e),
+                value=self._workflow_id,
+            )
+            log_exception(e, extra={"additional_properties": str(reject_properties)})
+            self._track_internal_event(
+                event_name=EventEnum.WORKFLOW_REJECT,
+                additional_properties=reject_properties,
+            )
+            raise e
         except Exception as e:
             failure_properties = InternalEventAdditionalProperties(
                 label=EventLabelEnum.WORKFLOW_FINISH_LABEL.value,
                 property=repr(e),
                 value=self._workflow_id,
+                error_type=type(e).__name__,
             )
+            log_exception(e, extra={"additional_properties": str(failure_properties)})
             self._track_internal_event(
                 event_name=EventEnum.WORKFLOW_FINISH_FAILURE,
                 additional_properties=failure_properties,
@@ -261,7 +358,7 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
 
             raise
 
-    async def _status_event(
+    async def _get_initial_status_event(
         self, config: RunnableConfig  # pylint: disable=unused-argument
     ) -> tuple[WorkflowStatusEventEnum, EventPropertyEnum]:
         """Determine the workflow status event and event property.
@@ -296,14 +393,18 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
                 status, EventPropertyEnum.WORKFLOW_RESUME_BY_PLAN
             )
 
-        if not checkpoint_tuple:
+        if status == WorkflowStatusEnum.CREATED:
+            if checkpoint_tuple:
+                raise UnsupportedStatusEvent(
+                    f"Workflow with status 'created' should not have existing checkpoints. "
+                    f"Found checkpoint: {checkpoint_tuple}"
+                )
             return WorkflowStatusEventEnum.START, EventPropertyEnum.WORKFLOW_ID
-        else:
-            # existing workflows which were not interrupted are retried
-            return (
-                WorkflowStatusEventEnum.RETRY,
-                EventPropertyEnum.WORKFLOW_RESUME_BY_USER,
-            )
+
+        return (
+            WorkflowStatusEventEnum.RETRY,
+            EventPropertyEnum.WORKFLOW_RESUME_BY_USER,
+        )
 
     async def __aexit__(self, exc_type, exc_value, trcback):
         """Handle workflow completion and tracking in both success and failure scenarios.
@@ -315,8 +416,29 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
         # update status to DROP, track failure event,
         # and return False
         if exc_type:
-            await self._handle_workflow_exception(exc_value)
-            await self._update_workflow_status_safely()
+            stop_exception = str(exc_value) == AIO_CANCEL_STOP_WORKFLOW_REQUEST
+
+            if not stop_exception:
+                log_exception(
+                    exc_value,
+                    extra={"workflow_id": self._workflow_id, "source": __name__},
+                )
+
+            event = EventEnum.WORKFLOW_FINISH_FAILURE
+            status = WorkflowStatusEventEnum.DROP
+
+            if isinstance(exc_value, asyncio.exceptions.CancelledError):
+                if stop_exception:
+                    event = EventEnum.WORKFLOW_STOP
+                    status = WorkflowStatusEventEnum.STOP
+                else:
+                    # When this workflow task is cancelled by `workflow_task.cancel`, `CancelledError` is raised.
+                    event = EventEnum.WORKFLOW_ABORTED
+
+            if not stop_exception:
+                await self._handle_workflow_exception(exc_value, event)
+
+            await self._update_workflow_status_safely(status)
             return False
 
         if not self._offline_mode:
@@ -331,20 +453,76 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
         await self._track_workflow_completion(status)
         return True
 
-    async def _handle_workflow_exception(self, exc_value: Any) -> None:
+    async def _handle_workflow_exception(
+        self, exc_value: Any, event: EventEnum = EventEnum.WORKFLOW_FINISH_FAILURE
+    ) -> None:
         """Track workflow failure event."""
         properties = InternalEventAdditionalProperties(
             label=EventLabelEnum.WORKFLOW_FINISH_LABEL.value,
             property=repr(exc_value),
             value=self._workflow_id,
+            error_type=type(exc_value).__name__,
         )
+
         self._track_internal_event(
-            event_name=EventEnum.WORKFLOW_FINISH_FAILURE,
+            event_name=event,
             additional_properties=properties,
         )
 
+    def track_llm_operation(
+        self,
+        token_count: int,
+        model_id: str,
+        model_engine: str,
+        model_provider: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+    ) -> None:
+        """Track LLM operation for billing metadata."""
+        operation = {
+            "token_count": token_count,
+            "model_id": model_id,
+            "model_engine": model_engine,
+            "model_provider": model_provider,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+        }
+        self._llm_operations.append(operation)
+
     async def _track_workflow_completion(self, status: str) -> None:
         """Track successful workflow completion based on status."""
+
+        # Track billing event for workflow completion
+        if status in BILLABLE_STATUSES:
+            try:
+                user: CloudConnectorUser = current_user.get()
+                billing_metadata = {
+                    "workflow_id": self._workflow_id,
+                    "execution_environment": "duo_agent_platform",
+                    "llm_operations": self._llm_operations,
+                }
+                self._billing_event_client.track_billing_event(
+                    user=user,
+                    event_type="duo_agent_platform_workflow_completion",
+                    category=self.__class__.__name__,
+                    unit_of_measure="request",
+                    quantity=1,
+                    metadata=billing_metadata,
+                )
+                self._logger.info(
+                    "Successfully sent billing event for workflow %s", self._workflow_id
+                )
+            except Exception as e:
+                log_exception(
+                    e,
+                    extra={
+                        "context": "Error sending billing event for workflow",
+                    },
+                )
+        else:
+            self._logger.info(
+                f"Billing Status '{status}' does not match billing event conditions"
+            )
 
         if status == WorkflowStatusEnum.INPUT_REQUIRED:
             event = EventEnum.WORKFLOW_PAUSE
@@ -355,6 +533,7 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
             label = EventLabelEnum.WORKFLOW_PAUSE_LABEL.value
             prop = EventPropertyEnum.WORKFLOW_PAUSE_BY_PLAN_AWAIT_APPROVAL.value
         elif status in ("finished", "stopped"):
+            self.log_if_finished_due_to_stopped(status)
             event = EventEnum.WORKFLOW_FINISH_SUCCESS
             label = EventLabelEnum.WORKFLOW_FINISH_LABEL.value
             prop = STATUS_TO_EVENT_PROPERTY.get(
@@ -371,14 +550,16 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
             ),
         )
 
-    async def _update_workflow_status_safely(self):
+    async def _update_workflow_status_safely(
+        self, status: WorkflowStatusEventEnum = WorkflowStatusEventEnum.DROP
+    ):
         """Attempt to update workflow status to DROP, handling any exceptions.
 
         Returns:
             bool: False to indicate non-successful completion
         """
         try:
-            await self._update_workflow_status(WorkflowStatusEventEnum.DROP)
+            await self._update_workflow_status(status)
         except Exception as e:
             log_exception(e, extra={"workflow_id": self._workflow_id})
         return False
@@ -399,30 +580,49 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
                 f"/api/v4/ai/duo_workflows/workflows/{self._workflow_id}/checkpoints"
             )
             with duo_workflow_metrics.time_gitlab_response(
-                endpoint=endpoint, method="GET"
+                endpoint="/api/v4/ai/duo_workflows/workflows/:id/checkpoints",
+                method="GET",
             ):
-                gl_checkpoints = await self._client.aget(
+                response = await self._client.aget(
                     path=endpoint,
                     object_hook=checkpoint_decoder,
+                    use_http_response=True,
                 )
+
+                if not response.is_success():
+                    self._logger.error(
+                        "Failed to fetch checkpoints",
+                        workflow_id=self._workflow_id,
+                        status_code=response.status_code,
+                        response_body=response.body,
+                    )
+
+                gl_checkpoints = response.body
             checkpoint = next(
                 (c for c in gl_checkpoints if c["thread_ts"] == checkpoint_id), None
             )
         else:
             endpoint = f"/api/v4/ai/duo_workflows/workflows/{self._workflow_id}/checkpoints?per_page=1"
             with duo_workflow_metrics.time_gitlab_response(
-                endpoint=endpoint, method="GET"
+                endpoint="/api/v4/ai/duo_workflows/workflows/:id/checkpoints?per_page=1",
+                method="GET",
             ):
-                gl_checkpoints = await self._client.aget(
+                response = await self._client.aget(
                     path=endpoint,
                     object_hook=checkpoint_decoder,
+                    use_http_response=True,
                 )
-            if (
-                isinstance(gl_checkpoints, dict)
-                and "status" in gl_checkpoints
-                and gl_checkpoints["status"] != 200
-            ):
-                raise Exception(f"Failed to fetch checkpoints: {gl_checkpoints}")
+
+                if not response.is_success():
+                    self._logger.error(
+                        "Failed to fetch checkpoints",
+                        workflow_id=self._workflow_id,
+                        status_code=response.status_code,
+                        response_body=response.body,
+                    )
+                    raise Exception(f"Failed to fetch checkpoints: {response.body}")
+
+                gl_checkpoints = response.body
             checkpoint = gl_checkpoints[0] if gl_checkpoints else None
 
         if checkpoint:
@@ -438,16 +638,29 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
         limit: Optional[int] = None,
     ) -> AsyncIterator[CheckpointTuple]:
         endpoint = f"/api/v4/ai/duo_workflows/workflows/{self._workflow_id}/checkpoints"
-        with duo_workflow_metrics.time_gitlab_response(endpoint=endpoint, method="GET"):
-            gl_checkpoints = await self._client.aget(
+        with duo_workflow_metrics.time_gitlab_response(
+            endpoint="/api/v4/ai/duo_workflows/workflows/:id/checkpoints", method="GET"
+        ):
+            response = await self._client.aget(
                 path=endpoint,
                 object_hook=checkpoint_decoder,
+                use_http_response=True,
             )
+
+            if not response.is_success():
+                self._logger.error(
+                    "Failed to fetch checkpoints for list",
+                    workflow_id=self._workflow_id,
+                    status_code=response.status_code,
+                    response_body=response.body,
+                )
+
+            gl_checkpoints = response.body
         for gl_checkpoint in gl_checkpoints:
             try:
                 yield self._convert_gitlab_checkpoint_to_checkpoint_tuple(gl_checkpoint)
             except ValueError as e:
-                self._logger.info(f"Skipping malformed checkpoint: {e}")
+                log_exception(e, extra={"context": "Skipping malformed checkpoint"})
                 continue
 
     async def aput(
@@ -474,7 +687,7 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
         # thread_ts and parent_ts have been renamed to checkpoint_id and parent_checkpoint_id , respectively
         endpoint = f"/api/v4/ai/duo_workflows/workflows/{self._workflow_id}/checkpoints"
         with duo_workflow_metrics.time_gitlab_response(
-            endpoint=endpoint, method="POST"
+            endpoint="/api/v4/ai/duo_workflows/workflows/:id/checkpoints", method="POST"
         ):
             response = await self._client.apost(
                 path=endpoint,
@@ -489,12 +702,15 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
                     cls=CustomEncoder,
                 ),
             )
-            if isinstance(response, GitLabHttpResponse) and response.status_code >= 400:
-                duo_workflow_metrics.count_checkpoint_error(
-                    endpoint=endpoint,
-                    status_code=response.status_code,
-                    method="POST",
-                )
+            duo_workflow_metrics.count_checkpoints(
+                endpoint="/api/v4/ai/duo_workflows/workflows/:id/checkpoints",
+                status_code=(
+                    response.status_code
+                    if isinstance(response, GitLabHttpResponse)
+                    else "unknown"
+                ),
+                method="POST",
+            )
         self._logger.info(
             "Checkpoint saved",
             thread_ts=checkpoint["id"],
@@ -541,7 +757,8 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
             f"/api/v4/ai/duo_workflows/workflows/{workflow_id}/checkpoint_writes_batch"
         )
         with duo_workflow_metrics.time_gitlab_response(
-            endpoint=endpoint, method="POST"
+            endpoint="/api/v4/ai/duo_workflows/workflows/:id/checkpoint_writes_batch",
+            method="POST",
         ):
             result = await self._client.apost(
                 path=endpoint,
@@ -607,7 +824,7 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
         For example, `drop` status event changes a workflow status from
         `created`, `running` or `paused` to `failed`.
         For workflow status `not started`, there is no status event
-        Resume, Retry and start workflow events are handled with  self._status_event method
+        Resume, Retry and start workflow events are handled with  self._get_initial_status_event method
         """
         status_event = None
         if _attribute_dirty("status", metadata):
@@ -621,3 +838,7 @@ class GitLabWorkflow(BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any])
                 status_event = CheckpointStatusToStatusEvent.get(checkpoint_status)
 
         return status_event
+
+    def log_if_finished_due_to_stopped(self, status: str):
+        if status == "stopped":
+            self._logger.warning("Marking session successful because it's stopped")

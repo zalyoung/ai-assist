@@ -1,14 +1,18 @@
 import json
+import logging
 from typing import Any, List, Optional, Tuple, Type
 
 from gitlab_cloud_connector import GitLabUnitPrimitive
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.gitlab.url_parser import GitLabUrlParseError, GitLabUrlParser
-from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
+from duo_workflow_service.tools.duo_base_tool import (
+    DESCRIPTION_CHARACTER_LIMIT,
+    DuoBaseTool,
+)
 from duo_workflow_service.tools.gitlab_resource_input import ProjectResourceInput
 
-DESCRIPTION_CHARACTER_LIMIT = 1_048_576
+logger = logging.getLogger(__name__)
 
 # editorconfig-checker-disable
 PROJECT_IDENTIFICATION_DESCRIPTION = """To identify the project you must provide either:
@@ -113,6 +117,10 @@ If a label does not already exist, this creates a new project label and assigns 
         default=None,
         description="The type of issue. One of issue, incident, test_case or task. Default is issue.",
     )
+    epic_id: Optional[int] = Field(
+        default=None,
+        description="The ID of an epic to add the issue to as a child issue. Use only when epic id is available.",
+    )
 
 
 class CreateIssue(IssueBaseTool):
@@ -126,10 +134,12 @@ For example:
     create_issue(project_id=13, title="Fix bug in login form")
 - Given the URL https://gitlab.com/namespace/project and the title "Fix bug in login form", the tool call would be:
     create_issue(url="https://gitlab.com/namespace/project", title="Fix bug in login form")
+- Given the URL https://gitlab.com/namespace/project and the parent epic id equal 42, the tool call would be:
+    create_issue(url="https://gitlab.com/namespace/project", epic_id: 42)
 """
     args_schema: Type[BaseModel] = CreateIssueInput  # type: ignore
 
-    async def _arun(self, title: str, **kwargs: Any) -> str:
+    async def _execute(self, title: str, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         project_id = kwargs.pop("project_id", None)
 
@@ -141,15 +151,22 @@ For example:
         data = {"title": title, **{k: v for k, v in kwargs.items() if v is not None}}
 
         try:
-            response = await self.gitlab_client.apost(
+            response: object = await self.gitlab_client.apost(
                 path=f"/api/v4/projects/{project_id}/issues",
                 body=json.dumps(data),
             )
+
+            response = self._process_http_response(
+                identifier=f"/api/v4/projects/{project_id}/issues", response=response
+            )
+
             return json.dumps({"created_issue": response})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: CreateIssueInput) -> str:
+    def format_display_message(
+        self, args: CreateIssueInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Create issue '{args.title}' in {args.url}"
         return f"Create issue '{args.title}' in project {args.project_id}"
@@ -161,11 +178,10 @@ class ListIssuesInput(ProjectResourceInput):
         description="""Return issues assigned to the given user ID. It can't be used together with assignee_usernames.
 None returns unassigned issues. Any returns issues with an assignee.""",
     )
-    assignee_usernames: Optional[List[str]] = Field(
+    assignee_username: Optional[str] = Field(
         default=None,
         # pylint: disable=line-too-long
-        description="""Return issues assigned to the given username. This works like assignee_id but can't be used together with it. In GitLab CE,
-assignee_username can only have one value. If there's more than one, an error will be returned.""",
+        description="""Return issues assigned to the given username. This works like assignee_id but can't be used together with it.""",
     )
     author_id: Optional[int] = Field(
         default=None,
@@ -233,6 +249,10 @@ None lists all issues with no labels. Any lists all issues with at least one lab
         default=1,
         description="Page number. Default is 1.",
     )
+    epic_id: Optional[int] = Field(
+        default=None,
+        description="The ID of an epic to filter issues by. Use only when epic id is available.",
+    )
 
 
 class ListIssues(IssueBaseTool):
@@ -250,7 +270,7 @@ class ListIssues(IssueBaseTool):
     """
     args_schema: Type[BaseModel] = ListIssuesInput  # type: ignore
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         project_id = kwargs.pop("project_id", None)
 
@@ -266,12 +286,23 @@ class ListIssues(IssueBaseTool):
                 path=f"/api/v4/projects/{project_id}/issues",
                 params=params,
                 parse_json=False,
+                use_http_response=True,
             )
-            return json.dumps({"issues": response})
+
+            if not response.is_success():
+                logger.error(
+                    "API error - Status: %s, Body: %s",
+                    response.status_code,
+                    response.body,
+                )
+
+            return json.dumps({"issues": response.body})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: ListIssuesInput) -> str:
+    def format_display_message(
+        self, args: ListIssuesInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"List issues in {args.url}"
         return f"List issues in project {args.project_id}"
@@ -291,7 +322,7 @@ class GetIssue(IssueBaseTool):
     """
     args_schema: Type[BaseModel] = IssueResourceInput  # type: ignore
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.get("url")
         project_id = kwargs.get("project_id")
         issue_iid = kwargs.get("issue_iid")
@@ -307,12 +338,23 @@ class GetIssue(IssueBaseTool):
             response = await self.gitlab_client.aget(
                 path=f"/api/v4/projects/{project_id}/issues/{issue_iid}",
                 parse_json=False,
+                use_http_response=True,
             )
-            return json.dumps({"issue": response})
+
+            if not response.is_success():
+                logger.error(
+                    "API error - Status: %s, Body: %s",
+                    response.status_code,
+                    response.body,
+                )
+
+            return json.dumps({"issue": response.body})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: IssueResourceInput) -> str:
+    def format_display_message(
+        self, args: IssueResourceInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Read issue {args.url}"
         return f"Read issue #{args.issue_iid} in project {args.project_id}"
@@ -347,6 +389,10 @@ class UpdateIssueInput(IssueResourceInput):
         description="Flag indicating if the issue's discussion is locked. If the discussion is locked only project "
         "members can add or edit comments.",
     )
+    epic_id: Optional[int] = Field(
+        default=None,
+        description="The ID of an epic to add the issue to as a child issue. Use only when epic id is available.",
+    )
 
 
 class UpdateIssue(IssueBaseTool):
@@ -363,7 +409,7 @@ class UpdateIssue(IssueBaseTool):
     """
     args_schema: Type[BaseModel] = UpdateIssueInput  # type: ignore
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         project_id = kwargs.pop("project_id", None)
         issue_iid = kwargs.pop("issue_iid", None)
@@ -381,12 +427,23 @@ class UpdateIssue(IssueBaseTool):
             response = await self.gitlab_client.aput(
                 path=f"/api/v4/projects/{project_id}/issues/{issue_iid}",
                 body=json.dumps(data),
+                use_http_response=True,
             )
-            return json.dumps({"updated_issue": response})
+
+            if not response.is_success():
+                return json.dumps(
+                    {
+                        "error": f"Unexpected status code: {response.status_code} body: {response.body}"
+                    }
+                )
+
+            return json.dumps({"updated_issue": response.body})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: UpdateIssueInput) -> str:
+    def format_display_message(
+        self, args: UpdateIssueInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Update issue {args.url}"
         return f"Update issue #{args.issue_iid} in project {args.project_id}"
@@ -414,7 +471,7 @@ The body parameter is always required.
 """
     args_schema: Type[BaseModel] = CreateIssueNoteInput  # type: ignore
 
-    async def _arun(self, body: str, **kwargs: Any) -> str:
+    async def _execute(self, body: str, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         project_id = kwargs.pop("project_id", None)
         issue_iid = kwargs.pop("issue_iid", None)
@@ -435,11 +492,19 @@ The body parameter is always required.
                     }
                 ),
             )
+
+            response = self._process_http_response(
+                identifier=f"/api/v4/projects/{project_id}/issues/{issue_iid}/notes",
+                response=response,
+            )
+
             return json.dumps({"status": "success", "body": body, "response": response})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: CreateIssueNoteInput) -> str:
+    def format_display_message(
+        self, args: CreateIssueNoteInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Add comment to issue {args.url}"
         return f"Add comment to issue #{args.issue_iid} in project {args.project_id}"
@@ -475,7 +540,7 @@ class ListIssueNotes(IssueBaseTool):
     """
     args_schema: Type[BaseModel] = ListIssueNotesInput  # type: ignore
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         project_id = kwargs.pop("project_id", None)
         issue_iid = kwargs.pop("issue_iid", None)
@@ -494,12 +559,23 @@ class ListIssueNotes(IssueBaseTool):
                 path=f"/api/v4/projects/{project_id}/issues/{issue_iid}/notes",
                 params=params,
                 parse_json=False,
+                use_http_response=True,
             )
-            return json.dumps({"notes": response})
+
+            if not response.is_success():
+                logger.error(
+                    "API error - Status: %s, Body: %s",
+                    response.status_code,
+                    response.body,
+                )
+
+            return json.dumps({"notes": response.body})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: ListIssueNotesInput) -> str:
+    def format_display_message(
+        self, args: ListIssueNotesInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Read comments on issue {args.url}"
         return f"Read comments on issue #{args.issue_iid} in project {args.project_id}"
@@ -525,7 +601,7 @@ class GetIssueNote(IssueBaseTool):
     """
     args_schema: Type[BaseModel] = GetIssueNoteInput  # type: ignore
 
-    async def _arun(self, note_id: int, **kwargs: Any) -> str:
+    async def _execute(self, note_id: int, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         project_id = kwargs.pop("project_id", None)
         issue_iid = kwargs.pop("issue_iid", None)
@@ -541,12 +617,23 @@ class GetIssueNote(IssueBaseTool):
             response = await self.gitlab_client.aget(
                 path=f"/api/v4/projects/{project_id}/issues/{issue_iid}/notes/{note_id}",
                 parse_json=False,
+                use_http_response=True,
             )
-            return json.dumps({"note": response})
+
+            if not response.is_success():
+                logger.error(
+                    "API error - Status: %s, Body: %s",
+                    response.status_code,
+                    response.body,
+                )
+
+            return json.dumps({"note": response.body})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: GetIssueNoteInput) -> str:
+    def format_display_message(
+        self, args: GetIssueNoteInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Read comment #{args.note_id} on issue {args.url}"
         return f"Read comment #{args.note_id} on issue #{args.issue_iid} in project {args.project_id}"

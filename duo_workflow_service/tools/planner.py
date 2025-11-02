@@ -1,5 +1,6 @@
 import json
-from typing import List, Optional, Type
+from abc import abstractmethod
+from typing import Any, List, Optional, Type
 
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command as LangGraphCommand
@@ -66,6 +67,10 @@ class PlannerTool(DuoBaseTool):
     def tools_agent_name(self, tools_agent_name: str):
         self._tools_agent_name = tools_agent_name
 
+    @abstractmethod
+    async def _execute(self, *args, **kwargs):
+        """Planner tool doesn't need async execution."""
+
     def _command(self, steps: List[Task], tool_message: str, reset: bool = False):
         return LangGraphCommand(
             update={
@@ -95,7 +100,7 @@ class AddNewTask(PlannerTool):
 
     args_schema: Type[BaseModel] = AddNewTaskInput
 
-    def _run(self, description: str) -> LangGraphCommand:
+    async def _execute(self, description: str) -> LangGraphCommand:
         new_task = Task(
             id=f"task-{len(self.plan['steps'])}",
             description=description,
@@ -104,7 +109,9 @@ class AddNewTask(PlannerTool):
 
         return self._command([new_task], f"Step added: {new_task['id']}")
 
-    def format_display_message(self, args: AddNewTaskInput) -> str:
+    def format_display_message(
+        self, args: AddNewTaskInput, _tool_response: Any = None
+    ) -> str:
         return f"Add new task to the plan: {format_short_task_description(args.description, char_limit=100)}"
 
 
@@ -120,7 +127,7 @@ class RemoveTask(PlannerTool):
     This tool removes a task from the list of tasks."""
     args_schema: Type[BaseModel] = RemoveTaskInput
 
-    def _run(
+    async def _execute(
         self, task_id: str, description: str  # pylint: disable=unused-argument
     ) -> LangGraphCommand:
         steps: List[Task]
@@ -137,7 +144,9 @@ class RemoveTask(PlannerTool):
 
         return self._command(steps, f"Task removed: {task_id}")
 
-    def format_display_message(self, args: RemoveTaskInput) -> str:
+    def format_display_message(
+        self, args: RemoveTaskInput, _tool_response: Any = None
+    ) -> str:
         short_description = format_short_task_description(
             args.description, word_limit=5, char_limit=50
         )
@@ -156,7 +165,9 @@ class UpdateTaskDescription(PlannerTool):
     This tool updates the description of a task but should never update the status of a task."""
     args_schema: Type[BaseModel] = UpdateTaskDescriptionInput
 
-    def _run(self, task_id: str, new_description: str) -> LangGraphCommand | str:
+    async def _execute(
+        self, task_id: str, new_description: str
+    ) -> LangGraphCommand | str:
         for step in self.plan["steps"]:
             if step["id"] == task_id:
                 if new_description:
@@ -165,7 +176,9 @@ class UpdateTaskDescription(PlannerTool):
 
         return f"Task not found: {task_id}"
 
-    def format_display_message(self, args: UpdateTaskDescriptionInput) -> str:
+    def format_display_message(
+        self, args: UpdateTaskDescriptionInput, _tool_response: Any = None
+    ) -> str:
         short_new_description = format_short_task_description(
             args.new_description, word_limit=5, char_limit=50
         )
@@ -177,7 +190,7 @@ class GetPlan(PlannerTool):
     description: str = """Fetch a list of tasks for a workflow.
     A plan consists of a list of tasks and the status of each task."""
 
-    def _run(self) -> str:
+    async def _execute(self) -> str:
         return json.dumps(self.plan["steps"])
 
 
@@ -196,7 +209,7 @@ class SetTaskStatus(PlannerTool):
     description: str = "Set the status of a single task in the plan"
     args_schema: Type[BaseModel] = SetTaskStatusInput
 
-    def _run(
+    async def _execute(
         self,
         task_id: str,
         status: str,
@@ -209,7 +222,9 @@ class SetTaskStatus(PlannerTool):
 
         return f"Task not found: {task_id}"
 
-    def format_display_message(self, args: SetTaskStatusInput) -> str:
+    def format_display_message(
+        self, args: SetTaskStatusInput, _tool_response: Any = None
+    ) -> str:
         task_description = format_short_task_description(
             args.description, word_limit=5, char_limit=50
         )
@@ -236,7 +251,7 @@ class CreatePlan(PlannerTool):
 
     args_schema: Type[BaseModel] = CreatePlanInput
 
-    def _run(self, tasks: List[str]) -> LangGraphCommand:
+    async def _execute(self, tasks: List[str]) -> LangGraphCommand:
         steps: List[Task] = []
         for i, task_description in enumerate(tasks):
             steps.append(
@@ -249,5 +264,7 @@ class CreatePlan(PlannerTool):
 
         return self._command(steps, "Plan created", reset=True)
 
-    def format_display_message(self, args: CreatePlanInput) -> str:
+    def format_display_message(
+        self, args: CreatePlanInput, _tool_response: Any = None
+    ) -> str:
         return f"Create plan with {len(args.tasks)} tasks"

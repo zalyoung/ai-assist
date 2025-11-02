@@ -24,13 +24,13 @@ from ai_gateway.tracking.snowplow import SnowplowEvent, SnowplowEventContext
 from lib.feature_flags.context import current_feature_flag_context
 
 
-@pytest.fixture(scope="class")
-def fast_api_router():
+@pytest.fixture(name="fast_api_router", scope="class")
+def fast_api_router_fixture():
     return api_router
 
 
-@pytest.fixture
-def auth_user():
+@pytest.fixture(name="auth_user")
+def auth_user_fixture():
     return CloudConnectorUser(
         authenticated=True,
         claims=UserClaims(
@@ -42,8 +42,8 @@ def auth_user():
     )
 
 
-@pytest.fixture
-def config_values(assets_dir, gcp_location):
+@pytest.fixture(name="config_values")
+def config_values_fixture(assets_dir, gcp_location):
     return {
         "custom_models": {
             "enabled": True,
@@ -77,18 +77,18 @@ def config_values(assets_dir, gcp_location):
     }
 
 
-@pytest.fixture
-def unit_primitives():
+@pytest.fixture(name="unit_primitives")
+def unit_primitives_fixture():
     return ["complete_code", "generate_code"]
 
 
-@pytest.fixture
-def gcp_location():
+@pytest.fixture(name="gcp_location")
+def gcp_location_fixture():
     return "us-central1"
 
 
-@pytest.fixture
-def mock_post_processor():
+@pytest.fixture(name="mock_post_processor")
+def mock_post_processor_fixture():
     with patch("ai_gateway.code_suggestions.completions.PostProcessor.process") as mock:
         mock.return_value = "Post-processed completion response"
 
@@ -1156,32 +1156,6 @@ class TestCodeCompletions:
         assert result["model"]["name"] == "vertex_ai/codestral-2501"
         assert result["choices"][0]["text"] == "Post-processed completion response"
 
-    def test_vertex_codestral_with_prompt(self, mock_client, mock_agent_model: Mock):
-        params = {
-            "prompt_version": 2,
-            "project_path": "gitlab-org/gitlab",
-            "project_id": 278964,
-            "current_file": {
-                "file_name": "main.py",
-                "content_above_cursor": "foo",
-                "content_below_cursor": "\n",
-            },
-            "prompt": "bar",
-            "model_provider": "vertex-ai",
-            "model_name": "codestral-2501",
-        }
-
-        response = self._send_code_completions_request(mock_client, params)
-
-        assert not mock_agent_model.called
-        assert response.status_code == 400
-
-        body = response.json()
-        assert (
-            (body["detail"])
-            == "You cannot specify a prompt with the given provider and model combination"
-        )
-
     @pytest.mark.parametrize(
         "allow_llm_cache",
         ["true", "false"],
@@ -1303,115 +1277,6 @@ class TestCodeCompletions:
 
         assert (body["detail"]) == expected_error_message
 
-    def test_disable_code_gecko_default(
-        self,
-        mock_client: Mock,
-        mock_litellm_acompletion: Mock,
-        mock_post_processor: Mock,
-    ):
-        params = {
-            "prompt_version": 1,
-            "project_path": "gitlab-org/gitlab",
-            "project_id": 278964,
-            "current_file": {
-                "file_name": "main.py",
-                "content_above_cursor": "foo",
-                "content_below_cursor": "\n",
-            },
-        }
-        response = self._send_code_completions_request(mock_client, params)
-
-        mock_litellm_acompletion.assert_called_with(
-            model="vertex_ai/codestral-2501",
-            messages=[{"content": "foo", "role": Role.USER}],
-            suffix="\n",
-            text_completion=True,
-            vertex_ai_location="us-central1",
-            max_tokens=64,
-            temperature=0.7,
-            top_p=0.95,
-            stream=False,
-            timeout=60,
-            stop=["\n\n", "\n+++++", "[PREFIX]", "</s>[SUFFIX]", "[MIDDLE]"],
-        )
-
-        mock_post_processor.assert_called_with(
-            "Test text completion response",
-            score=10**5,
-            max_output_tokens_used=False,
-            model_name="vertex_ai/codestral-2501",
-        )
-
-        result = response.json()
-        assert result["model"]["engine"] == "vertex-ai"
-        assert result["model"]["name"] == "vertex_ai/codestral-2501"
-        assert result["choices"][0]["text"] == "Post-processed completion response"
-
-    @pytest.mark.parametrize("gcp_location", ["asia-mock-location"])
-    def test_disable_code_gecko_default_in_asia(
-        self,
-        mock_client: Mock,
-        mock_litellm_acompletion: Mock,
-        mock_post_processor: Mock,
-    ):
-        params = {
-            "prompt_version": 1,
-            "project_path": "gitlab-org/gitlab",
-            "project_id": 278964,
-            "current_file": {
-                "file_name": "main.py",
-                "content_above_cursor": "foo",
-                "content_below_cursor": "\n",
-            },
-        }
-        response = self._send_code_completions_request(mock_client, params)
-
-        mock_litellm_acompletion.assert_called_with(
-            messages=[
-                {
-                    "content": "<|fim_prefix|>foo<|fim_suffix|>\n<|fim_middle|>",
-                    "role": Role.USER,
-                }
-            ],
-            max_tokens=48,
-            temperature=0.95,
-            top_p=0.95,
-            stream=False,
-            timeout=60,
-            stop=[
-                "<|fim_prefix|>",
-                "<|fim_suffix|>",
-                "<|fim_middle|>",
-                "<|fim_pad|>",
-                "<|repo_name|>",
-                "<|file_sep|>",
-                "<|im_start|>",
-                "<|im_end|>",
-                "\n\n",
-            ],
-            api_base="https://fireworks.endpoint",
-            api_key="mock_fireworks_key",
-            model="qwen2p5-coder-7b",
-            custom_llm_provider="text-completion-openai",
-            prompt_cache_max_len=0,
-            logprobs=1,
-            client=ANY,
-        )
-
-        mock_post_processor.assert_called_with(
-            "Test response",
-            score=999,
-            max_output_tokens_used=False,
-            model_name="text-completion-fireworks_ai/qwen2p5-coder-7b",
-        )
-
-        result = response.json()
-        assert result["model"]["engine"] == "fireworks_ai"
-        assert (
-            result["model"]["name"] == "text-completion-fireworks_ai/qwen2p5-coder-7b"
-        )
-        assert result["choices"][0]["text"] == "Post-processed completion response"
-
     def _send_code_completions_request(
         self, mock_client, params, enable_prompt_cache="false"
     ):
@@ -1437,8 +1302,6 @@ class TestGitLabModelProvider:
         (
             "provider",
             "gitlab_identifier",
-            "provider_identifier",
-            "expected_provider",
             "expected_model_name",
             "expected_engine",
             "extra_kwargs",
@@ -1449,15 +1312,11 @@ class TestGitLabModelProvider:
                 "codestral_2501_fireworks",
                 "codestral-2501",
                 "fireworks_ai",
-                "codestral-2501",
-                "fireworks_ai",
                 {"temperature": 0.7, "max_output_tokens": 48},
             ),
             (
                 "gitlab",
                 "codestral_2501_vertex",
-                "codestral-2501",
-                "vertex-ai",
                 "codestral-2501",
                 "vertex-ai",
                 {
@@ -1471,8 +1330,6 @@ class TestGitLabModelProvider:
                 "claude_sonnet_3_7_20250219",
                 "claude-3-7-sonnet-20250219",
                 "anthropic",
-                "claude-3-7-sonnet-20250219",
-                "anthropic",
                 {},
             ),
         ],
@@ -1483,8 +1340,6 @@ class TestGitLabModelProvider:
         mock_track_internal_event: Mock,
         provider: str,
         gitlab_identifier: str,
-        provider_identifier: str,
-        expected_provider: str,
         expected_model_name: str,
         expected_engine: str,
         extra_kwargs: dict,
@@ -1494,9 +1349,7 @@ class TestGitLabModelProvider:
         test_model = LLMDefinition(
             name="Test Model",
             gitlab_identifier=gitlab_identifier,
-            provider=expected_provider,
-            provider_identifier=provider_identifier,
-            family="test-family",
+            family=["test-family"],
             params={"temperature": 0.0, "max_tokens": 4096},
         )
 
@@ -1524,8 +1377,8 @@ class TestGitLabModelProvider:
 
         with (
             patch(
-                "ai_gateway.model_selection.ModelSelectionConfig.get_gitlab_model"
-            ) as mock_get_gitlab_model,
+                "ai_gateway.model_selection.ModelSelectionConfig.get_model"
+            ) as mock_get_model,
             patch(
                 "ai_gateway.api.v2.code.completions._execute_code_completion"
             ) as mock_execute,
@@ -1535,7 +1388,7 @@ class TestGitLabModelProvider:
             ) as mock_build,
         ):
 
-            mock_get_gitlab_model.return_value = test_model
+            mock_get_model.return_value = test_model
             mock_execute.return_value = [mock_suggestion]
 
             response = mock_client.post(
@@ -1584,8 +1437,6 @@ class TestGitLabModelProvider:
         test_model = LLMDefinition(
             name="Test Model",
             gitlab_identifier="test-model-id",
-            provider="vertex-ai",
-            provider_identifier="test-provider-id",
             params={"temperature": 0.0, "max_tokens": 4096},
         )
 
@@ -1603,13 +1454,13 @@ class TestGitLabModelProvider:
 
         with (
             patch(
-                "ai_gateway.model_selection.ModelSelectionConfig.get_gitlab_model_for_feature"
-            ) as mock_get_gitlab_model,
+                "ai_gateway.model_selection.ModelSelectionConfig.get_model_for_feature"
+            ) as mock_get_model,
             patch(
                 "ai_gateway.api.v2.code.completions._execute_code_completion"
             ) as mock_execute,
         ):
-            mock_get_gitlab_model.return_value = test_model
+            mock_get_model.return_value = test_model
             mock_execute.return_value = [mock_suggestion]
 
             # Test case when model_identifier is empty
@@ -1635,9 +1486,9 @@ class TestGitLabModelProvider:
             )
 
             assert response.status_code == 200
-            assert mock_get_gitlab_model.called
+            assert mock_get_model.called
 
-            build_args, build_kwargs = mock_get_gitlab_model.call_args
+            build_args, build_kwargs = mock_get_model.call_args
             assert build_args[0] == "code_completions"
 
             body = response.json()
@@ -1653,9 +1504,7 @@ class TestGitLabModelProvider:
         test_model = LLMDefinition(
             name="Test Model",
             gitlab_identifier="test-model-id",
-            provider="vertex-ai",
-            provider_identifier="test-provider-id",
-            family="test-family",
+            family=["test-family"],
             params={"temperature": 0.0, "max_tokens": 4096},
         )
 
@@ -1673,13 +1522,13 @@ class TestGitLabModelProvider:
 
         with (
             patch(
-                "ai_gateway.model_selection.ModelSelectionConfig.get_gitlab_model_for_feature"
-            ) as mock_get_gitlab_model,
+                "ai_gateway.model_selection.ModelSelectionConfig.get_model_for_feature"
+            ) as mock_get_model,
             patch(
                 "ai_gateway.api.v2.code.completions._execute_code_completion"
             ) as mock_execute,
         ):
-            mock_get_gitlab_model.return_value = test_model
+            mock_get_model.return_value = test_model
             mock_execute.return_value = [mock_suggestion]
 
             response = mock_client.post(
@@ -2179,8 +2028,8 @@ class TestCodeGenerations:
 
 
 class TestUnauthorizedScopes:
-    @pytest.fixture
-    def auth_user(self):
+    @pytest.fixture(name="auth_user")
+    def auth_user_fixture(self):
         return CloudConnectorUser(
             authenticated=True,
             claims=UserClaims(
@@ -2223,8 +2072,8 @@ class TestUnauthorizedScopes:
 
 
 class TestUnauthorizedIssuer:
-    @pytest.fixture
-    def auth_user(self):
+    @pytest.fixture(name="auth_user")
+    def auth_user_fixture(self):
         return CloudConnectorUser(
             authenticated=True,
             claims=UserClaims(
@@ -2261,8 +2110,8 @@ class TestUnauthorizedIssuer:
 
 
 class TestAmazonQIntegration:
-    @pytest.fixture
-    def auth_user(self):
+    @pytest.fixture(name="auth_user")
+    def auth_user_fixture(self):
         return CloudConnectorUser(
             authenticated=True,
             claims=UserClaims(

@@ -1,13 +1,10 @@
 ---
 name: Claude 3 ReAct Chat agent
 model:
-  name: claude-3-5-sonnet-v2@20241022
   params:
     model_class_provider: litellm
-    custom_llm_provider: vertex_ai
     temperature: 0.1
     max_tokens: 8_192
-    max_retries: 1
 unit_primitives:
   - duo_chat
 prompt_template:
@@ -18,10 +15,10 @@ prompt_template:
   assistant: |
     {% include 'chat/react/assistant/1.0.0.jinja' %}
 params:
-  # Overriding the `AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT` config, since Sonnet 3.5
+  # Overriding the `AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT` config, since Claude models
   # is only available in a handful of regions. See
-  # https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/use-claude#regions
-  vertex_location: us-east5
+  # https://cloud.google.com/vertex-ai/generative-ai/docs/learn/locations#genai-partner-models
+  vertex_location: global
   timeout: 30
   stop:
     - "Observation:"

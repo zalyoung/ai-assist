@@ -1,14 +1,18 @@
 import json
+import logging
 from typing import Any, List, NamedTuple, Optional, Type, Union
 
 from gitlab_cloud_connector import GitLabUnitPrimitive
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.gitlab.url_parser import GitLabUrlParseError, GitLabUrlParser
-from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
+from duo_workflow_service.tools.duo_base_tool import (
+    DESCRIPTION_CHARACTER_LIMIT,
+    DuoBaseTool,
+)
 from duo_workflow_service.tools.queries.epics import GET_EPIC_NOTES_QUERY
 
-DESCRIPTION_CHARACTER_LIMIT = 1_048_576
+logger = logging.getLogger(__name__)
 
 # editorconfig-checker-disable
 GROUP_IDENTIFICATION_DESCRIPTION = """To identify the group you must provide either:
@@ -201,7 +205,7 @@ class CreateEpic(EpicBaseTool):
 
     args_schema: Type[BaseModel] = WriteEpicInput
 
-    async def _arun(self, title: str, **kwargs: Any) -> str:
+    async def _execute(self, title: str, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         group_id = kwargs.pop("group_id", None)
 
@@ -217,11 +221,19 @@ class CreateEpic(EpicBaseTool):
                 path=f"/api/v4/groups/{validation_result.group_id}/epics",
                 body=json.dumps(data),
             )
+
+            response = self._process_http_response(
+                identifier=f"/api/v4/groups/{validation_result.group_id}/epics",
+                response=response,
+            )
+
             return json.dumps({"created_epic": response})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: WriteEpicInput) -> str:
+    def format_display_message(
+        self, args: WriteEpicInput, _tool_response: Any = None
+    ) -> str:
         target = args.url if args.url else f"group {args.group_id}"
         return f"Create epic '{args.title}' in {target}"
 
@@ -322,7 +334,7 @@ class ListEpics(EpicBaseTool):
 
     args_schema: Type[BaseModel] = ListEpicsInput
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         group_id = kwargs.pop("group_id", None)
 
@@ -342,12 +354,23 @@ class ListEpics(EpicBaseTool):
                 path=f"/api/v4/groups/{validation_result.group_id}/epics",
                 params=params,
                 parse_json=False,
+                use_http_response=True,
             )
-            return json.dumps({"epics": response})
+
+            if not response.is_success():
+                logger.error(
+                    "API error - Status: %s, Body: %s",
+                    response.status_code,
+                    response.body,
+                )
+
+            return json.dumps({"epics": response.body})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: ListEpicsInput) -> str:
+    def format_display_message(
+        self, args: ListEpicsInput, _tool_response: Any = None
+    ) -> str:
         target = args.url if args.url else f"group {args.group_id}"
         return f"List epics in {target}"
 
@@ -370,7 +393,7 @@ class GetEpic(EpicBaseTool):
 
     args_schema: Type[BaseModel] = EpicResourceInput
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.get("url")
         group_id = kwargs.get("group_id")
         epic_iid = kwargs.get("epic_iid")
@@ -384,12 +407,23 @@ class GetEpic(EpicBaseTool):
             response = await self.gitlab_client.aget(
                 path=f"/api/v4/groups/{validation_result.group_id}/epics/{validation_result.epic_iid}",
                 parse_json=False,
+                use_http_response=True,
             )
-            return json.dumps({"epic": response})
+
+            if not response.is_success():
+                logger.error(
+                    "API error - Status: %s, Body: %s",
+                    response.status_code,
+                    response.body,
+                )
+
+            return json.dumps({"epic": response.body})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: EpicResourceInput) -> str:
+    def format_display_message(
+        self, args: EpicResourceInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Read epic {args.url}"
         return f"Read epic #{args.epic_iid} in group {args.group_id}"
@@ -422,7 +456,7 @@ For example:
 """
     args_schema: Type[BaseModel] = UpdateEpicInput  # type: ignore
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         group_id = kwargs.pop("group_id", None)
         epic_iid = kwargs.pop("epic_iid", None)
@@ -438,12 +472,23 @@ For example:
             response = await self.gitlab_client.aput(
                 path=f"/api/v4/groups/{validation_result.group_id}/epics/{validation_result.epic_iid}",
                 body=json.dumps(data),
+                use_http_response=True,
             )
-            return json.dumps({"updated_epic": response})
+
+            if not response.is_success():
+                return json.dumps(
+                    {
+                        "error": f"Unexpected status code: {response.status_code} body: {response.body}"
+                    }
+                )
+
+            return json.dumps({"updated_epic": response.body})
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: UpdateEpicInput) -> str:
+    def format_display_message(
+        self, args: UpdateEpicInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Update epic {args.url}"
         return f"Update epic #{args.epic_iid}"
@@ -481,7 +526,7 @@ class ListEpicNotes(EpicBaseTool):
     """
     args_schema: Type[BaseModel] = ListEpicNotesInput
 
-    async def _arun(self, **kwargs: Any) -> str:
+    async def _execute(self, **kwargs: Any) -> str:
         url = kwargs.pop("url", None)
         group_id = kwargs.pop("group_id", None)
         epic_iid = kwargs.pop("epic_iid", None)
@@ -517,7 +562,9 @@ class ListEpicNotes(EpicBaseTool):
         except Exception as e:
             return json.dumps({"error": str(e)})
 
-    def format_display_message(self, args: ListEpicNotesInput) -> str:
+    def format_display_message(
+        self, args: ListEpicNotesInput, _tool_response: Any = None
+    ) -> str:
         if args.url:
             return f"Read comments on epic {args.url}"
         return f"Read comments on epic #{args.epic_iid} in group {args.group_id}"

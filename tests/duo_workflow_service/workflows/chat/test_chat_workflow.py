@@ -1,13 +1,16 @@
-from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, patch
 
 import pytest
 from dependency_injector import containers
 from gitlab_cloud_connector import CloudConnectorUser, UserClaims, WrongUnitPrimitives
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from ai_gateway.model_metadata import TypeModelMetadata
+from ai_gateway.prompts.config.base import PromptConfig
+from ai_gateway.prompts.typing import TypeModelFactory
 from contract import contract_pb2
 from duo_workflow_service.agents.chat_agent import ChatAgent
+from duo_workflow_service.agents.prompt_adapter import BasePromptAdapter
 from duo_workflow_service.checkpointer.gitlab_workflow import WorkflowStatusEventEnum
 from duo_workflow_service.components.tools_registry import ToolsRegistry
 from duo_workflow_service.entities import (
@@ -32,18 +35,63 @@ from lib.feature_flags import current_feature_flag_context
 from lib.internal_events.event_enum import CategoryEnum
 
 
-@pytest.fixture
-def prompt_class():
-    return ChatAgent
+@pytest.fixture(name="workflow_type")
+def workflow_type_fixture() -> CategoryEnum:
+    return CategoryEnum.WORKFLOW_CHAT
 
 
-@pytest.fixture
-def config_values():
+@pytest.fixture(name="prompt")
+def prompt_fixture(
+    model_factory: TypeModelFactory,
+    prompt_config: PromptConfig,
+    model_metadata: TypeModelMetadata | None,
+    workflow_id: str,
+    workflow_type: CategoryEnum,
+):
+    return ChatAgent(
+        model_factory=model_factory,
+        config=prompt_config,  # type: ignore[arg-type] # mypy gets confused with `config` from `Runnable`
+        model_metadata=model_metadata,
+        workflow_id=workflow_id,
+        workflow_type=workflow_type,
+        system_template_override=None,
+    )  # type: ignore[call-arg] # the args are modified in `Prompt.__init__`
+
+
+@pytest.fixture(name="mock_prompt_adapter")
+def mock_prompt_adapter_fixture():
+    adapter = Mock(spec=BasePromptAdapter)
+
+    async def mock_get_response(_input, **_kwargs):
+        return AIMessage(content="Hello there!")
+
+    adapter.get_response = mock_get_response
+
+    mock_model = Mock()
+    mock_model._is_agentic_mock_model = True  # This prevents approval checks
+    adapter.get_model.return_value = mock_model
+
+    return adapter
+
+
+@pytest.fixture(name="mock_chat_agent")
+def mock_chat_agent_fixture(mock_prompt_adapter, mock_tools_registry):
+    agent = ChatAgent(
+        name="test_prompt",
+        prompt_adapter=mock_prompt_adapter,
+        tools_registry=mock_tools_registry,
+        system_template_override=None,
+    )
+    return agent
+
+
+@pytest.fixture(name="config_values")
+def config_values_fixture():
     yield {"mock_model_responses": True}
 
 
-@pytest.fixture
-def user():
+@pytest.fixture(name="user")
+def user_fixture():
     return CloudConnectorUser(
         authenticated=True,
         claims=UserClaims(
@@ -53,19 +101,23 @@ def user():
     )
 
 
-@pytest.fixture
-def workflow_with_project(
+@pytest.fixture(name="workflow_with_project")
+def workflow_with_project_fixture(
     mock_duo_workflow_service_container: containers.Container,
-    prompt: ChatAgent,
+    mock_chat_agent: ChatAgent,
     user: CloudConnectorUser,
     mock_tools_registry: Mock,
+    workflow_id: str,
+    workflow_type: CategoryEnum,
+    system_template_override: str,
 ):
     workflow = Workflow(
-        workflow_id="test-id",
+        workflow_id=workflow_id,
         workflow_metadata={},
-        workflow_type=CategoryEnum.WORKFLOW_CHAT,
+        workflow_type=workflow_type,
         mcp_tools=[contract_pb2.McpTool(name="extra_tool", description="Extra tool")],
         user=user,
+        system_template_override=system_template_override,
     )
     additional_context = [
         AdditionalContext(
@@ -82,31 +134,22 @@ def workflow_with_project(
         "web_url": "https://example.com/test-project",
         "description": "A test project",
         "languages": [{"name": "Python", "share": 1.0}],
+        "default_branch": "main",
+        "exclusion_rules": None,
     }
+    workflow._namespace = None
     workflow._additional_context = additional_context
     workflow._http_client = MagicMock()
-    prompt.tools_registry = mock_tools_registry
-    workflow._agent = prompt
+    mock_chat_agent.tools_registry = mock_tools_registry
+    workflow._agent = mock_chat_agent
     return workflow
 
 
-@pytest.fixture
-def workflow_with_approval(workflow_with_project):
+@pytest.fixture(name="workflow_with_approval")
+def workflow_with_approval_fixture(workflow_with_project):
     workflow = workflow_with_project
     workflow._approval = contract_pb2.Approval(
         approval=contract_pb2.Approval.Approved()
-    )
-
-    return workflow
-
-
-@pytest.fixture
-def workflow_with_rejected_approval(workflow_with_project):
-    workflow = workflow_with_project
-    workflow._approval = contract_pb2.Approval(
-        rejection=contract_pb2.Approval.Rejected(
-            message="Rejected the tool usage because it's not safe",
-        )
     )
 
     return workflow
@@ -188,13 +231,28 @@ async def test_execute_agent(workflow_with_project):
 
 
 class TestExecuteAgentWithTools:
-    @pytest.fixture
-    def model_response(self):
+    @pytest.fixture(name="model_response")
+    def model_response_fixture(self):
         return [ToolMessage(content="tool calling", tool_call_id="random_id")]
 
-    @pytest.fixture
-    def model_disable_streaming(self):
+    @pytest.fixture(name="model_disable_streaming")
+    def model_disable_streaming_fixture(self):
         return "tool_calling"
+
+    @pytest.fixture(name="mock_prompt_adapter")
+    def mock_prompt_adapter_fixture(self):
+        adapter = Mock(spec=BasePromptAdapter)
+
+        async def mock_get_response(_input, **_kwargs):
+            return AIMessage(content="tool calling")
+
+        adapter.get_response = mock_get_response
+
+        mock_model = Mock()
+        mock_model._is_agentic_mock_model = True
+        adapter.get_model.return_value = mock_model
+
+        return adapter
 
     @pytest.mark.asyncio
     async def test_execute_agent_with_tools(self, workflow_with_project):
@@ -243,8 +301,11 @@ def test_are_tools_called_with_various_content(
         "status": WorkflowStatusEnum.EXECUTION,
         "ui_chat_log": [],
         "last_human_input": None,
+        "goal": "test goal",
         "project": None,
+        "namespace": None,
         "approval": None,
+        "preapproved_tools": None,
     }
     assert workflow._are_tools_called(state) == expected_result
 
@@ -275,8 +336,11 @@ def test_are_tools_called_with_tool_use(workflow_with_project):
         "status": WorkflowStatusEnum.EXECUTION,
         "ui_chat_log": [],
         "last_human_input": None,
+        "goal": "test goal",
         "project": None,
+        "namespace": None,
         "approval": None,
+        "preapproved_tools": None,
     }
     assert workflow._are_tools_called(state) == Routes.TOOL_USE
 
@@ -285,10 +349,11 @@ def test_are_tools_called_with_tool_use(workflow_with_project):
 @pytest.mark.usefixtures(
     "mock_tools_registry_cls",
     "mock_git_lab_workflow_instance",
-    "mock_fetch_workflow_and_project_data",
+    "mock_fetch_workflow_and_container_data",
 )
 async def test_workflow_run(
     mock_checkpoint_notifier,
+    mock_tools_registry,
     workflow_with_project,
 ):
     mock_user_interface_instance = mock_checkpoint_notifier.return_value
@@ -318,19 +383,36 @@ async def test_workflow_run(
 
         workflow = workflow_with_project
 
-        await workflow.run("Test chat goal")
+        # Mock create_agent to avoid loading actual prompts
+        mock_agent = MagicMock()
+        with patch(
+            "duo_workflow_service.workflows.chat.workflow.create_agent",
+            return_value=mock_agent,
+        ) as mock_create_agent:
+            await workflow.run("Test chat goal")
 
-        assert workflow.is_done
+            assert workflow.is_done
 
-        mock_user_interface_instance.send_event.assert_called_with(
-            type="values", state=state, stream=True
-        )
-        assert mock_user_interface_instance.send_event.call_count == 1
+            mock_create_agent.assert_called_once_with(
+                user=workflow._user,
+                tools_registry=mock_tools_registry,
+                internal_event_category="duo_workflow_service.workflows.chat.workflow",
+                tools=ANY,  # Tool handling tested below
+                prompt_registry=workflow._prompt_registry,
+                workflow_id=workflow._workflow_id,
+                workflow_type=workflow._workflow_type,
+                system_template_override=workflow.system_template_override,
+            )
+
+            mock_user_interface_instance.send_event.assert_called_with(
+                type="values", state=state, stream=True
+            )
+            assert mock_user_interface_instance.send_event.call_count == 1
 
 
 class TestUnauthorizedChatExecution:
-    @pytest.fixture
-    def user(self):
+    @pytest.fixture(name="user")
+    def user_fixture(self):
         return CloudConnectorUser(
             authenticated=True,
             claims=UserClaims(
@@ -352,11 +434,6 @@ class TestUnauthorizedChatExecution:
     [
         (
             [],
-            {},
-            CHAT_READ_ONLY_TOOLS + CHAT_MUTATION_TOOLS + RUN_COMMAND_TOOLS,
-        ),
-        (
-            ["duo_workflow_web_chat_mutation_tools"],
             {},
             CHAT_READ_ONLY_TOOLS
             + CHAT_MUTATION_TOOLS
@@ -396,10 +473,11 @@ def test_tools_registry_interaction(
 @pytest.mark.asyncio
 async def test_get_graph_input_start(workflow_with_project):
     result = await workflow_with_project.get_graph_input(
-        "Test goal", WorkflowStatusEventEnum.START
+        "Test goal", WorkflowStatusEventEnum.START, None
     )
 
     assert result["status"] == WorkflowStatusEnum.NOT_STARTED
+    assert result["goal"] == "Test goal"
     assert result["conversation_history"]["test_prompt"][0].content == "Test goal"
     assert result["ui_chat_log"][0]["message_type"] == MessageTypeEnum.USER
     assert "Test goal" in result["ui_chat_log"][0]["content"]
@@ -412,12 +490,18 @@ async def test_get_graph_input_start(workflow_with_project):
     "status", [WorkflowStatusEventEnum.RETRY, WorkflowStatusEventEnum.RESUME]
 )
 async def test_get_graph_input(workflow_with_project, status):
-    result = await workflow_with_project.get_graph_input("New input", status)
+    result = await workflow_with_project.get_graph_input("New input", status, None)
 
     assert result.goto == "agent"
     assert result.update["status"] == WorkflowStatusEnum.EXECUTION
     assert (
         result.update["conversation_history"]["test_prompt"][0].content == "New input"
+    )
+    assert (
+        result.update["conversation_history"]["test_prompt"][0].additional_kwargs[
+            "additional_context"
+        ]
+        == workflow_with_project._additional_context
     )
     assert result.update["ui_chat_log"][-1]["message_type"] == MessageTypeEnum.USER
     assert result.update["ui_chat_log"][-1]["content"] == "New input"
@@ -429,30 +513,44 @@ async def test_get_graph_input(workflow_with_project, status):
 async def test_get_graph_input_resume_with_approval(workflow_with_approval):
     """Test graph input with approved tool calls."""
     result = await workflow_with_approval.get_graph_input(
-        "New input", WorkflowStatusEventEnum.RESUME
+        "", WorkflowStatusEventEnum.RESUME, None
     )
 
     assert result.goto == "run_tools"
     assert result.update["status"] == WorkflowStatusEnum.EXECUTION
     assert "conversation_history" not in result.update
+    assert "ui_chat_log" not in result.update
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "rejection_message", ["", "null", "Rejected the tool usage because it's not safe"]
+)
 async def test_get_graph_input_resume_with_rejected_approval(
-    workflow_with_rejected_approval,
+    rejection_message, workflow_with_project
 ):
     """Test graph input with rejected tool calls."""
+
+    workflow_with_rejected_approval = workflow_with_project
+    workflow_with_rejected_approval._approval = contract_pb2.Approval(
+        rejection=contract_pb2.Approval.Rejected(
+            message=rejection_message,
+        )
+    )
+
     result = await workflow_with_rejected_approval.get_graph_input(
-        "New input", WorkflowStatusEventEnum.RESUME
+        "", WorkflowStatusEventEnum.RESUME, None
     )
 
     assert result.goto == "agent"
     assert result.update["status"] == WorkflowStatusEnum.EXECUTION
     assert "conversation_history" not in result.update
-    assert (
-        result.update["approval"].message
-        == "Rejected the tool usage because it's not safe"
-    )
+    assert result.update["approval"].message == rejection_message
+
+    if rejection_message and rejection_message != "null":
+        result.update["ui_chat_log"][-1]["content"] == rejection_message
+    else:
+        assert "ui_chat_log" not in result.update
 
 
 @pytest.mark.asyncio
@@ -467,7 +565,11 @@ async def test_handle_workflow_failure(mock_log_exception, workflow_with_project
     )
 
     mock_log_exception.assert_called_once_with(
-        error, extra={"workflow_id": workflow_with_project._workflow_id}
+        error,
+        extra={
+            "workflow_id": workflow_with_project._workflow_id,
+            "source": "duo_workflow_service.workflows.chat.workflow",
+        },
     )
 
 
@@ -511,9 +613,7 @@ async def test_handle_workflow_failure(mock_log_exception, workflow_with_project
         "without_tools_returns_input_required",
     ],
 )
-@patch("ai_gateway.prompts.base.Prompt.ainvoke")
 async def test_chat_agent_status_handling(
-    mock_ainvoke,
     workflow_with_project,
     conversation_content,
     response_content,
@@ -532,9 +632,13 @@ async def test_chat_agent_status_handling(
     ai_response = AIMessage(content=response_content)
     if tool_calls is not None:
         ai_response.tool_calls = tool_calls
-    mock_ainvoke.return_value = ai_response
 
-    result = await workflow_with_project._agent.run(state)
+    with patch.object(
+        workflow_with_project._agent.prompt_adapter,
+        "get_response",
+        return_value=ai_response,
+    ):
+        result = await workflow_with_project._agent.run(state)
 
     assert result["status"] == expected_status
 
@@ -553,10 +657,7 @@ async def test_chat_agent_status_handling(
 
 
 @pytest.mark.asyncio
-@patch("ai_gateway.prompts.base.Prompt.ainvoke")
-async def test_chat_workflow_status_flow_integration(
-    mock_ainvoke, workflow_with_project
-):
+async def test_chat_workflow_status_flow_integration(workflow_with_project):
     # Test sequence: agent with tools -> tools execution -> agent final response
     # 1. Agent responds with tool calls (should be EXECUTION status)
     state_1 = ChatWorkflowState(
@@ -573,9 +674,13 @@ async def test_chat_workflow_status_flow_integration(
     ai_response_with_tools.tool_calls = [
         {"id": "call_123", "name": "list_issues", "args": {}}
     ]
-    mock_ainvoke.return_value = ai_response_with_tools
 
-    result_1 = await workflow_with_project._agent.run(state_1)
+    with patch.object(
+        workflow_with_project._agent.prompt_adapter,
+        "get_response",
+        return_value=ai_response_with_tools,
+    ):
+        result_1 = await workflow_with_project._agent.run(state_1)
     assert result_1["status"] == WorkflowStatusEnum.EXECUTION
 
     # 2. After tools execute, agent provides final response (should be INPUT_REQUIRED)
@@ -595,16 +700,20 @@ async def test_chat_workflow_status_flow_integration(
     )
 
     ai_response_final = AIMessage(content="Here are the issues I found: ...")
-    mock_ainvoke.return_value = ai_response_final
 
-    result_2 = await workflow_with_project._agent.run(state_2)
+    with patch.object(
+        workflow_with_project._agent.prompt_adapter,
+        "get_response",
+        return_value=ai_response_final,
+    ):
+        result_2 = await workflow_with_project._agent.run(state_2)
     assert result_2["status"] == WorkflowStatusEnum.INPUT_REQUIRED
     assert "ui_chat_log" in result_2
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tool_approval_required", [True])
-@pytest.mark.usefixtures("mock_fetch_workflow_and_project_data")
+@pytest.mark.usefixtures("mock_fetch_workflow_and_container_data")
 async def test_agent_run_with_tool_approval_required(workflow_with_project):
     """Test agent run method when tools require approval."""
 
@@ -627,7 +736,18 @@ async def test_agent_run_with_tool_approval_required(workflow_with_project):
         }
     ]
 
-    with patch("ai_gateway.prompts.base.Prompt.ainvoke", return_value=ai_message):
+    workflow_with_project._agent.tools_registry.approval_required.return_value = True
+
+    # Mock the model to NOT be an agentic mock model so approval is required
+    mock_model = Mock()
+    mock_model._is_agentic_mock_model = False
+    workflow_with_project._agent.prompt_adapter.get_model.return_value = mock_model
+
+    with patch.object(
+        workflow_with_project._agent.prompt_adapter,
+        "get_response",
+        return_value=ai_message,
+    ):
         result = await workflow_with_project._agent.run(state)
 
     assert result["status"] == WorkflowStatusEnum.TOOL_CALL_APPROVAL_REQUIRED
@@ -636,6 +756,68 @@ async def test_agent_run_with_tool_approval_required(workflow_with_project):
     assert result["ui_chat_log"][0]["message_type"] == MessageTypeEnum.REQUEST
     assert "requires approval" in result["ui_chat_log"][0]["content"]
     assert result["ui_chat_log"][0]["tool_info"]["name"] == "create_file_with_contents"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool_approval_required", [True])
+@pytest.mark.usefixtures("mock_fetch_workflow_and_container_data")
+async def test_agent_run_with_preapproved_tools(workflow_with_project):
+    """Test agent run method when executed with preapproved tools."""
+
+    state = ChatWorkflowState(
+        plan={"steps": []},
+        status=WorkflowStatusEnum.EXECUTION,
+        conversation_history={"test_prompt": [HumanMessage(content="Create a file")]},
+        ui_chat_log=[],
+        last_human_input=None,
+        project=None,
+        approval=None,
+        preapproved_tools=["create_file_with_contents"],
+    )
+
+    ai_message = AIMessage(content="I'll create the file for you")
+    ai_message.tool_calls = [
+        {
+            "id": "toolu_approval_id",
+            "args": {"path": "/test/file.txt", "content": "Test content"},
+            "name": "create_file_with_contents",
+        }
+    ]
+
+    with patch.object(
+        workflow_with_project._agent.prompt_adapter,
+        "get_response",
+        return_value=ai_message,
+    ):
+        result = await workflow_with_project._agent.run(state)
+
+    assert result["status"] == WorkflowStatusEnum.EXECUTION
+
+
+@pytest.mark.asyncio
+async def test_agent_resume_with_updated_preapproved_tools(workflow_with_project):
+    """Test that preapproved_tools are updated in state when resuming."""
+    # Set up workflow with new preapproved tools (simulating a new startRequest)
+    workflow_with_project._preapproved_tools = [
+        "tool_1",
+        "tool_2",
+        "tool_3",
+    ]
+
+    # Resume the workflow
+    result = await workflow_with_project.get_graph_input(
+        "", WorkflowStatusEventEnum.RESUME, None
+    )
+
+    # Verify the state update includes the new preapproved_tools
+    assert result.goto == "agent"
+    assert result.update["status"] == WorkflowStatusEnum.EXECUTION
+    assert "preapproved_tools" in result.update
+    assert result.update["preapproved_tools"] == [
+        "tool_1",
+        "tool_2",
+        "tool_3",
+    ]
 
 
 @pytest.mark.asyncio
@@ -689,8 +871,10 @@ async def test_agent_run_with_cancel_tool_message(
         content="I understand you don't want the file created"
     )
 
-    with patch(
-        "ai_gateway.prompts.base.Prompt.ainvoke", return_value=ai_response_after_cancel
+    with patch.object(
+        workflow_with_project._agent.prompt_adapter,
+        "get_response",
+        return_value=ai_response_after_cancel,
     ):
         result = await workflow_with_project._agent.run(state)
 
@@ -710,13 +894,86 @@ async def test_agent_run_with_cancel_tool_message(
 async def test_workflow_with_approval_object():
     """Test creating a workflow with an approval object."""
     approval = contract_pb2.Approval(approval=contract_pb2.Approval.Approved())
+    start_request = contract_pb2.StartWorkflowRequest()
+    start_request.preapproved_tools.extend(["get_issue", "read_file"])
 
     workflow = Workflow(
         workflow_id="test-id",
         workflow_metadata={},
         workflow_type=CategoryEnum.WORKFLOW_CHAT,
         approval=approval,
+        preapproved_tools=list(start_request.preapproved_tools),
     )
 
     assert workflow._approval is not None
     assert workflow._approval.WhichOneof("user_decision") == "approval"
+    assert workflow._preapproved_tools == list(start_request.preapproved_tools)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("mock_fetch_workflow_and_container_data")
+@patch.object(Workflow, "_get_tools")
+@patch("duo_workflow_service.components.tools_registry.ToolsRegistry.toolset")
+@patch("duo_workflow_service.workflows.chat.workflow.StateGraph")
+async def test_compile_with_tools_override_and_flow_config(
+    mock_state_graph,
+    mock_toolset,
+    mock_get_tools,
+    mock_duo_workflow_service_container,
+):
+    mock_get_tools.return_value = ["default_tool1", "default_tool2"]
+
+    mock_agents_toolset = MagicMock()
+    mock_agents_toolset.bindable = ["tool1", "tool2"]
+    mock_toolset.return_value = mock_agents_toolset
+
+    tools_registry = MagicMock()
+    tools_registry.toolset.return_value = mock_agents_toolset
+    checkpointer = MagicMock()
+
+    user = CloudConnectorUser(
+        authenticated=True,
+        claims=UserClaims(
+            scopes=["duo_chat"],
+            issuer="gitlab-duo-workflow-service",
+        ),
+    )
+
+    workflow = Workflow(
+        workflow_id="test-id",
+        workflow_metadata={},
+        workflow_type=CategoryEnum.WORKFLOW_CHAT,
+        user=user,
+        tools_override=["tool1", "tool2"],
+    )
+
+    mock_graph = MagicMock()
+    mock_state_graph.return_value = mock_graph
+
+    workflow._compile("Test goal", tools_registry, checkpointer)
+
+    tools_registry.toolset.assert_called_once_with(["tool1", "tool2"])
+    mock_get_tools.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch.object(Workflow, "_get_tools")
+@patch("duo_workflow_service.components.tools_registry.ToolsRegistry.toolset")
+async def test_compile_without_overrides(
+    mock_toolset, mock_get_tools, workflow_with_project
+):
+    mock_get_tools.return_value = ["default_tool1", "default_tool2"]
+
+    mock_agents_toolset = MagicMock()
+    mock_agents_toolset.bindable = ["default_tool1", "default_tool2"]
+    mock_toolset.return_value = mock_agents_toolset
+
+    tools_registry = MagicMock()
+    tools_registry.toolset.return_value = mock_agents_toolset
+    checkpointer = MagicMock()
+
+    workflow_with_project._compile("Test goal", tools_registry, checkpointer)
+
+    # Verify _get_tools was called since no tools_override
+    mock_get_tools.assert_called_once()
+    tools_registry.toolset.assert_called_once_with(["default_tool1", "default_tool2"])

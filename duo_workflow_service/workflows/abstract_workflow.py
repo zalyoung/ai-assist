@@ -14,6 +14,7 @@ from langchain_core.runnables import RunnableConfig
 # https://gitlab.com/gitlab-org/duo-workflow/duo-workflow-service/-/issues/78
 from langgraph.checkpoint.base import (  # pylint: disable=no-langgraph-langchain-imports
     BaseCheckpointSaver,
+    CheckpointTuple,
 )
 from langgraph.types import Command
 from langsmith import traceable, tracing_context
@@ -21,40 +22,51 @@ from langsmith import traceable, tracing_context
 from ai_gateway.code_suggestions.language_server import LanguageServerVersion
 from ai_gateway.container import ContainerApplication
 from ai_gateway.models import KindAnthropicModel
+from ai_gateway.prompts import InMemoryPromptRegistry
 from ai_gateway.prompts.registry import LocalPromptRegistry
 from contract import contract_pb2
-from duo_workflow_service.checkpointer.gitlab_workflow import (
-    GitLabWorkflow,
+from duo_workflow_service.checkpointer.gitlab_workflow import GitLabWorkflow
+from duo_workflow_service.checkpointer.gitlab_workflow_utils import (
+    SUCCESSFUL_WORKFLOW_EXECUTION_STATUSES,
     WorkflowStatusEventEnum,
 )
 from duo_workflow_service.checkpointer.notifier import UserInterface
 from duo_workflow_service.components import ToolsRegistry
 from duo_workflow_service.entities import DuoWorkflowStateType
+from duo_workflow_service.executor.outbox import Outbox, OutboxSignal
 from duo_workflow_service.gitlab.events import get_event
-from duo_workflow_service.gitlab.gitlab_project import (
+from duo_workflow_service.gitlab.gitlab_api import (
+    Namespace,
     Project,
     WorkflowConfig,
     empty_workflow_config,
-    fetch_workflow_and_project_data,
+    fetch_workflow_and_container_data,
 )
 from duo_workflow_service.gitlab.http_client import GitlabHttpClient
 from duo_workflow_service.gitlab.http_client_factory import get_http_client
-from duo_workflow_service.gitlab.url_parser import GitLabUrlParser
+from duo_workflow_service.gitlab.url_parser import SESSION_URL_PATH
 from duo_workflow_service.llm_factory import AnthropicConfig, VertexConfig
 from duo_workflow_service.monitoring import duo_workflow_metrics
 from duo_workflow_service.tools import convert_mcp_tools_to_langchain_tool_classes
 from duo_workflow_service.tracking import log_exception
-from duo_workflow_service.workflows.type_definitions import AdditionalContext
+from duo_workflow_service.tracking.llm_usage_context import (
+    clear_workflow_checkpointer,
+    set_workflow_checkpointer,
+)
+from duo_workflow_service.workflows.type_definitions import (
+    AIO_CANCEL_STOP_WORKFLOW_REQUEST,
+    AdditionalContext,
+)
 from lib.internal_events import InternalEventAdditionalProperties, InternalEventsClient
 from lib.internal_events.event_enum import CategoryEnum, EventEnum
 
 # Constants
 QUEUE_MAX_SIZE = 1
+STREAMING_QUEUE_MAX_SIZE = 10
 MAX_TOKENS_TO_SAMPLE = 8192
 RECURSION_LIMIT = 300
 DEBUG = os.getenv("DEBUG")
 MAX_MESSAGES_TO_DISPLAY = 5
-MAX_MESSAGE_LENGTH = 200
 
 
 class InvocationMetadata(TypedDict):
@@ -63,27 +75,26 @@ class InvocationMetadata(TypedDict):
 
 
 class AbstractWorkflow(ABC):
-    OUTBOX_CHECK_INTERVAL = 0.5
     """Abstract base class for workflow implementations.
 
     Provides a structure for creating workflow classes with common functionality.
     """
 
-    _outbox: asyncio.Queue
-    _inbox: asyncio.Queue
-    _streaming_outbox: asyncio.Queue
+    _outbox: Outbox
     _workflow_id: str
-    _project: Project
+    _project: Project | None
+    _namespace: Namespace | None
     _workflow_config: WorkflowConfig
     _http_client: GitlabHttpClient
     _workflow_metadata: dict[str, Any]
     is_done: bool = False
+    last_error: BaseException | None = None
     _workflow_type: CategoryEnum
     _stream: bool = False
     _additional_context: list[AdditionalContext] | None
     _mcp_tools: list[type[BaseTool]]
     _approval: Optional[contract_pb2.Approval]
-    _prompt_registry: LocalPromptRegistry
+    _prompt_registry: InMemoryPromptRegistry | LocalPromptRegistry
     _language_server_version: Optional[LanguageServerVersion]
 
     @inject
@@ -107,17 +118,15 @@ class AbstractWorkflow(ABC):
             ContainerApplication.internal_event.client
         ],
         language_server_version: Optional[LanguageServerVersion] = None,
+        preapproved_tools: Optional[list[str]] = [],
     ):
-        self._outbox = asyncio.Queue(maxsize=QUEUE_MAX_SIZE)
-        self._inbox = asyncio.Queue(maxsize=QUEUE_MAX_SIZE)
-        self._streaming_outbox = asyncio.Queue(maxsize=QUEUE_MAX_SIZE)
+        self._outbox = Outbox()
         self._workflow_id = workflow_id
         self._workflow_metadata = workflow_metadata
         self._user = user
         self.log = structlog.stdlib.get_logger("workflow").bind(workflow_id=workflow_id)
         self._http_client = get_http_client(
             self._outbox,
-            self._inbox,
             invocation_metadata.get("base_url", ""),
             invocation_metadata.get("gitlab_token", ""),
         )
@@ -132,6 +141,9 @@ class AbstractWorkflow(ABC):
         self._workflow_config = empty_workflow_config()
         self._internal_event_client = internal_event_client
         self._language_server_version = language_server_version
+        self._preapproved_tools = preapproved_tools
+        self._session_url: Optional[str] = None
+        self._last_gitlab_status: WorkflowStatusEventEnum | None = None
 
     async def run(self, goal: str) -> None:
         with duo_workflow_metrics.time_workflow(
@@ -144,7 +156,11 @@ class AbstractWorkflow(ABC):
                 "workflow_type": self._workflow_type.value,
             }
 
-            with tracing_context(enabled=extended_logging):
+            # By default, tracing follows extended_logging. Only disable if LANGSMITH_TRACING_V2 is explicitly "false"
+            langsmith_tracing_v2_env = os.getenv("LANGSMITH_TRACING_V2", "").lower()
+            tracing_enabled = extended_logging and (langsmith_tracing_v2_env != "false")
+
+            with tracing_context(enabled=tracing_enabled):
                 try:
                     # pylint: disable=unexpected-keyword-arg
                     await self._compile_and_run_graph(
@@ -155,6 +171,8 @@ class AbstractWorkflow(ABC):
                     # Intentionally suppressing the exception here after it has been
                     # properly traced in Langsmith via the TraceableException
                     pass
+                finally:
+                    self._outbox.close()
 
     @abstractmethod
     async def _handle_workflow_failure(
@@ -171,24 +189,22 @@ class AbstractWorkflow(ABC):
     ) -> Any:
         pass
 
-    def get_from_streaming_outbox(self):
-        try:
-            item = self._streaming_outbox.get_nowait()
-            self._streaming_outbox.task_done()
-            return item
-        except asyncio.QueueEmpty:
-            return None
+    @property
+    def last_gitlab_status(self) -> WorkflowStatusEventEnum | None:
+        return self._last_gitlab_status
 
-    def outbox_empty(self):
-        return self._outbox.empty()
+    def successful_execution(self) -> bool:
+        """Return if the workflow task execution was successful."""
+        if self.last_error:
+            return False
 
-    async def get_from_outbox(self):
-        item = await asyncio.wait_for(self._outbox.get(), self.OUTBOX_CHECK_INTERVAL)
-        self._outbox.task_done()
-        return item
+        return self._last_gitlab_status in SUCCESSFUL_WORKFLOW_EXECUTION_STATUSES
 
-    def add_to_inbox(self, event: contract_pb2.ClientEvent):
-        self._inbox.put_nowait(event)
+    async def get_from_outbox(self) -> contract_pb2.Action | OutboxSignal:
+        return await self._outbox.get()
+
+    def set_action_response(self, event: contract_pb2.ClientEvent):
+        self._outbox.set_action_response(event)
 
     def _recursion_limit(self):
         return RECURSION_LIMIT
@@ -201,25 +217,21 @@ class AbstractWorkflow(ABC):
         }
         compiled_graph = None
         try:
-            self._project, self._workflow_config = (
-                await fetch_workflow_and_project_data(
+            self._project, self._namespace, self._workflow_config = (
+                await fetch_workflow_and_container_data(
                     client=self._http_client,
                     workflow_id=self._workflow_id,
                 )
             )
 
-            if "web_url" not in self._project:
-                raise RuntimeError(
-                    f"Failed to get web_url from project for workflow {self._workflow_id}"
+            if self._project and self._project.get("web_url"):
+                self._session_url = (
+                    f"{self._project['web_url']}{SESSION_URL_PATH}{self._workflow_id}"
                 )
 
-            gitlab_host = GitLabUrlParser.extract_host_from_url(
-                self._project["web_url"]
-            )
-
-            if not gitlab_host:
-                raise RuntimeError(
-                    f"Failed to extract gitlab host from web_url for workflow {self._workflow_id}"
+            if self._namespace and self._support_namespace_level_workflow() is False:
+                raise NotImplementedError(
+                    f"This workflow {self._workflow_type.value} does not support namespace-level workflow"
                 )
 
             user_for_registry = (
@@ -230,10 +242,9 @@ class AbstractWorkflow(ABC):
 
             tools_registry = await ToolsRegistry.configure(
                 outbox=self._outbox,
-                inbox=self._inbox,
                 workflow_config=self._workflow_config,
                 gl_http_client=self._http_client,
-                gitlab_host=gitlab_host,
+                project=self._project,
                 mcp_tools=(
                     self._mcp_tools
                     if self._workflow_config.get("mcp_enabled", False)
@@ -242,25 +253,35 @@ class AbstractWorkflow(ABC):
                 user=user_for_registry,
                 language_server_version=self._language_server_version,
             )
-            checkpoint_notifier = UserInterface(
-                outbox=self._streaming_outbox, goal=goal
-            )
+            checkpoint_notifier = UserInterface(outbox=self._outbox, goal=goal)
+
+            def on_gitlab_status_update(status: WorkflowStatusEventEnum):
+                self._last_gitlab_status = status
 
             async with GitLabWorkflow(
                 self._http_client,
                 self._workflow_id,
                 self._workflow_type,
                 self._workflow_config,
+                gitlab_status_update_callback=on_gitlab_status_update,
             ) as checkpointer:
+                set_workflow_checkpointer(checkpointer)
                 status_event = getattr(checkpointer, "initial_status_event", None)
+                checkpoint_tuple = await checkpointer.aget_tuple(graph_config)
                 if not status_event:
-                    checkpoint_tuple = await checkpointer.aget_tuple(graph_config)
                     status_event = (
                         "" if checkpoint_tuple else WorkflowStatusEventEnum.START
                     )
 
-                compiled_graph = self._compile(goal, tools_registry, checkpointer)
-                graph_input = await self.get_graph_input(goal, status_event)
+                # Compile is CPU-bound process hence we're using a thread to avoid interrupting the gRPC server.
+                # See https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/issues/1468
+                # for more info.
+                compiled_graph = await asyncio.to_thread(
+                    self._compile, goal, tools_registry, checkpointer
+                )
+                graph_input = await self.get_graph_input(
+                    goal, status_event, checkpoint_tuple
+                )
 
                 async for type, state in compiled_graph.astream(
                     input=graph_input,
@@ -274,16 +295,18 @@ class AbstractWorkflow(ABC):
                         await checkpoint_notifier.send_event(
                             type=type, state=state, stream=self._stream
                         )
-
         except BaseException as e:
-            await self._handle_workflow_failure(e, compiled_graph, graph_config)
+            self.last_error = e
+            if str(e) != AIO_CANCEL_STOP_WORKFLOW_REQUEST:
+                await self._handle_workflow_failure(e, compiled_graph, graph_config)
             raise TraceableException(e)
         finally:
-            # Wait until outbox is checked to gracefully stop a workflow
-            await asyncio.sleep(self.OUTBOX_CHECK_INTERVAL * 2)
+            clear_workflow_checkpointer()
             self.is_done = True
 
-    async def get_graph_input(self, goal: str, status_event: str) -> Any:
+    async def get_graph_input(
+        self, goal: str, status_event: str, checkpoint_tuple: Optional[CheckpointTuple]
+    ) -> Any:
         match status_event:
             case WorkflowStatusEventEnum.START:
                 return self.get_workflow_state(goal)
@@ -292,6 +315,12 @@ class AbstractWorkflow(ABC):
                 if not event:
                     return None
                 return Command(resume=event)
+            case WorkflowStatusEventEnum.RETRY:
+                if checkpoint_tuple is None:
+                    return self.get_workflow_state(
+                        goal
+                    )  # no saved checkpoints from last run
+                return None  # retry from last checkpoint
             case _:
                 return None
 
@@ -303,9 +332,7 @@ class AbstractWorkflow(ABC):
         try:
             self.is_done = True
 
-            self._drain_queue(workflow_id, self._outbox, "outbox")
-            self._drain_queue(workflow_id, self._streaming_outbox, "streaming outbox")
-            self._drain_queue(workflow_id, self._inbox, "inbox")
+            self._outbox.check_empty()
 
             self.log.info("Workflow cleanup completed.")
         except BaseException as cleanup_err:
@@ -314,36 +341,6 @@ class AbstractWorkflow(ABC):
                 extra={
                     "workflow_id": workflow_id,
                     "context": "Workflow cleanup failed",
-                },
-            )
-            raise
-
-    def _drain_queue(self, workflow_id, queue, queue_name: str):
-        try:
-            while True:
-                try:
-                    msg = queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    # Queue is empty, exit loop
-                    break
-
-                queue.task_done()
-                content = str(msg)
-
-                if len(content) > MAX_MESSAGE_LENGTH:
-                    content = f"{content[:MAX_MESSAGE_LENGTH]}..."
-
-                self.log.info(
-                    f"Drained {queue_name} message during cleanup",
-                    workflow_id=workflow_id,
-                    content=content,
-                )
-        except Exception as e:
-            log_exception(
-                e,
-                extra={
-                    "workflow_id": workflow_id,
-                    "context": f"Error draining {queue_name} queue",
                 },
             )
             raise
@@ -369,7 +366,7 @@ class AbstractWorkflow(ABC):
         detects the deployment environment and returns the corresponding
         configuration with the appropriate model.
 
-        The method checks for the presence of DUO_WORKFLOW__VERTEX_PROJECT_ID
+        The method checks for the presence of AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT
         environment variable to determine if running on Google Cloud Vertex AI.
 
         Returns:
@@ -382,13 +379,23 @@ class AbstractWorkflow(ABC):
             Subclasses can override this method to implement custom model selection
             logic or to use different model versions.
         """
-        _vertex_project_id = os.getenv("DUO_WORKFLOW__VERTEX_PROJECT_ID")
+        # Check for Vertex AI project configuration
+        _vertex_project_id = os.getenv("AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT")
         if bool(_vertex_project_id and len(_vertex_project_id) > 1):
             return VertexConfig(
                 model_name=KindAnthropicModel.CLAUDE_SONNET_4_VERTEX.value
             )
 
         return AnthropicConfig(model_name=KindAnthropicModel.CLAUDE_SONNET_4.value)
+
+    def _support_namespace_level_workflow(self) -> bool:
+        """Indicate if a workflow class supports namespace-level workflows.
+
+        To support namespace-level workflows, make sure that the subclass of AbstractWorkflow
+        handle both self._project and self._namespace fields properly, then override this method to return `True`.
+        By default, namespace support is disabled in workflow classes.
+        """
+        return False
 
 
 TypeWorkflow = type[AbstractWorkflow]

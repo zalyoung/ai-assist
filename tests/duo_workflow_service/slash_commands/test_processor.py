@@ -1,11 +1,8 @@
-# pylint: disable=unused-import
-
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from duo_workflow_service.slash_commands.error_handler import SlashCommandError
-from duo_workflow_service.slash_commands.goal_parser import parse
 from duo_workflow_service.slash_commands.processor import SlashCommandsProcessor
 from lib.result import Error, Ok
 
@@ -20,12 +17,12 @@ LOG_PATH = f"{MODULE_PATH}.processor.log"
 
 
 class TestSlashCommandsGoalExpander:
-    @pytest.fixture
-    def processor(self):
+    @pytest.fixture(name="processor")
+    def processor_fixture(self):
         return SlashCommandsProcessor()
 
-    @pytest.fixture
-    def mock_parser_instance(self):
+    @pytest.fixture(name="mock_parser_instance")
+    def mock_parser_instance_fixture(self):
         return MagicMock()
 
     @patch(GOAL_PARSER_PATH)

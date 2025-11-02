@@ -3,7 +3,6 @@ from typing import Annotated, List, Optional
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from duo_workflow_service.agents.prompts import HANDOVER_TOOL_NAME
 from duo_workflow_service.entities.state import (
     DuoWorkflowStateType,
     MessageTypeEnum,
@@ -11,7 +10,7 @@ from duo_workflow_service.entities.state import (
     UiChatLog,
     WorkflowStatusEnum,
 )
-from lib.feature_flags.context import FeatureFlag, is_feature_enabled
+from duo_workflow_service.tools.handover import HandoverTool
 
 __all__ = ["HandoverAgent"]
 
@@ -48,29 +47,7 @@ class HandoverAgent:
             last_message = messages[-1]
             summary = self._extract_summary(last_message, ui_chat_logs)
 
-            if is_feature_enabled(FeatureFlag.DUO_WORKFLOW_USE_HANDOVER_SUMMARY):
-                handover_messages = self._get_summary_to_handover(summary)
-            else:
-                handover_messages = [
-                    *messages[:-1],
-                    self._get_last_message_or_summary_to_handover(
-                        summary, last_message
-                    ),
-                ]
-
-        if self._new_status == WorkflowStatusEnum.COMPLETED:
-            ui_chat_logs.append(
-                UiChatLog(
-                    message_type=MessageTypeEnum.WORKFLOW_END,
-                    message_sub_type=None,
-                    content="Workflow completed successfully",
-                    timestamp=datetime.now(timezone.utc).isoformat(),
-                    status=ToolStatus.SUCCESS,
-                    correlation_id=None,
-                    tool_info=None,
-                    additional_context=None,
-                )
-            )
+            handover_messages = self._get_summary_to_handover(summary)
 
         return {
             "status": self._new_status,
@@ -99,7 +76,7 @@ class HandoverAgent:
         handover_calls = [
             tool_call
             for tool_call in last_message.tool_calls
-            if tool_call["name"] == HANDOVER_TOOL_NAME
+            if tool_call["name"] == HandoverTool.tool_title
         ]
 
         # make sure that there are no pending tool calls
@@ -130,14 +107,3 @@ class HandoverAgent:
             return [summary]
 
         return []
-
-    def _get_last_message_or_summary_to_handover(
-        self, summary: Optional[BaseMessage], last_message: BaseMessage
-    ):
-        if summary is not None and summary.content != "":
-            return summary
-
-        if not isinstance(last_message, AIMessage):
-            return last_message
-
-        return AIMessage(id=last_message.id, content=last_message.content)

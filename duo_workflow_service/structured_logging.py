@@ -1,12 +1,13 @@
 # pylint: disable=direct-environment-variable-reference
 
 import logging
-import os
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Optional
 
 import structlog
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from structlog.dev import ConsoleRenderer
 from structlog.processors import JSONRenderer
 from structlog.typing import Processor
@@ -23,27 +24,28 @@ def set_workflow_id(wrk_id: str):
     _workflow_id.set(wrk_id)
 
 
-class LoggingConfig:
-    level: int
-    json_format: bool
-    to_file: Optional[str]
-    env: str
+class LoggingConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DUO_WORKFLOW_LOGGING__")
 
-    def __init__(self, **kwargs):
-        self.level = logging.getLevelName(os.environ.get("LOG_LEVEL", "INFO").upper())
-        self.json_format = kwargs.pop("json_format", True)
-        self.to_file = kwargs.pop("to_file", None)
-        self.env = os.environ.get("DUO_WORKFLOW_SERVICE_ENVIRONMENT", "development")
+    level: str = "INFO"
+    json_format: bool = True
+    to_file: Optional[str] = None
+    environment: str = Field(
+        default="development", alias="DUO_WORKFLOW_SERVICE_ENVIRONMENT"
+    )
+
+    @field_validator("level")
+    @classmethod
+    def level_to_upper(cls, v: str) -> str:
+        return v.upper()
 
 
-def setup_logging(json_format: bool, to_file: Optional[str]):
-    """Set up structured logging.
+def setup_logging():
+    logging_config = LoggingConfig()
 
-    Args:s
-        json_format: Whether to use JSON formatting (default: True)
-        to_file: log file name (default: None)
-    """
-    logging_config = LoggingConfig(json_format=json_format, to_file=to_file)
+    # Initialize AI Gateway logging globals so can_log_request_data() works correctly
+    # when DWS uses AI Gateway's model factories through the prompt registry
+    _setup_ai_gateway_logging_globals()
 
     # Configure basic logging
     logging.basicConfig(format="%(message)s", level=logging_config.level)
@@ -121,3 +123,36 @@ def setup_logging(json_format: bool, to_file: Optional[str]):
         logger_factory=structlog.stdlib.LoggerFactory(),
         cache_logger_on_first_use=True,
     )
+
+
+def _setup_ai_gateway_logging_globals():
+    """Initialize only the AI Gateway logging globals needed by model factories in DWS.
+
+    This sets the global constants that can_log_request_data() depends on, without running AI Gateway's full logging
+    setup which would interfere with DWS logging.
+    """
+    # pylint: disable=import-outside-toplevel
+    import os
+
+    import ai_gateway.structured_logging as aigw_logging
+
+    # Read AI Gateway environment variables directly
+    enable_request_logging = (
+        os.getenv("AIGW_LOGGING__ENABLE_REQUEST_LOGGING", "false").lower() == "true"
+    )
+    custom_models_enabled = (
+        os.getenv("AIGW_CUSTOM_MODELS__ENABLED", "false").lower() == "true"
+    )
+    enable_litellm_logging = (
+        os.getenv("AIGW_LOGGING__ENABLE_LITELLM_LOGGING", "false").lower() == "true"
+    )
+
+    # Set only the global constants needed by can_log_request_data()
+    aigw_logging.ENABLE_REQUEST_LOGGING = enable_request_logging
+    aigw_logging.CUSTOM_MODELS_ENABLED = custom_models_enabled
+
+    # Optionally enable LiteLLM debugging if configured
+    if enable_litellm_logging:
+        import litellm
+
+        litellm._turn_on_debug()

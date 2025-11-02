@@ -1,15 +1,13 @@
 ---
 name: executor
 model:
-  config_file: claude_4_0
   params:
-    max_tokens: 8_192
+    model_class_provider: anthropic
+    max_tokens: 32_768
 unit_primitives:
   - duo_workflow_execute_workflow
 prompt_template:
   system: |
     {% include 'workflow/executor/system/1.0.0.jinja' %}
   user: |
-    {% include 'workflow/executor/user/1.0.0.jinja' %}
-params:
-  timeout: 30
+    {% include 'workflow/user/1.0.0.jinja' %}

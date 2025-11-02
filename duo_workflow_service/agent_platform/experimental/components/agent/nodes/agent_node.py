@@ -1,5 +1,6 @@
 from typing import ClassVar, Self
 
+import structlog
 from anthropic import APIStatusError
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,6 +14,7 @@ from duo_workflow_service.agent_platform.experimental.state import (
     get_vars_from_state,
 )
 from duo_workflow_service.errors.error_handler import ModelError, ModelErrorHandler
+from duo_workflow_service.llm_factory import AnthropicStopReason
 from duo_workflow_service.monitoring import duo_workflow_metrics
 from duo_workflow_service.token_counter.approximate_token_counter import (
     ApproximateTokenCounter,
@@ -22,9 +24,22 @@ from lib.internal_events.event_enum import CategoryEnum, EventEnum, EventPropert
 
 __all__ = ["AgentNode", "AgentFinalOutput"]
 
+log = structlog.stdlib.get_logger("agent_node")
+
 
 class AgentFinalOutput(BaseModel):
-    """A final response to the user."""
+    """
+    MANDATORY COMPLETION TOOL: You MUST use this tool to provide your final answer
+    when you have completed the user's request. This is the ONLY way to properly
+    end the conversation and deliver your response to the user.
+    Use this tool when:
+    1. You have gathered all necessary information
+    2. You have completed the requested task or analysis
+    3. You are ready to give your final answer
+    CRITICAL: Always use this tool to conclude your work - do not continue
+    using other tools once you have the information needed to answer the user.
+    The final_response must contain your complete answer.
+    """
 
     model_config = ConfigDict(title="final_response_tool", frozen=True)
 
@@ -82,6 +97,7 @@ class AgentNode:
         variables = get_vars_from_state(self._inputs, state)
         model_name = getattr(self._prompt.model, "model_name", "unknown")
         request_type = f"{self._component_name}_completion"
+        model_provider = self._prompt.model_provider
 
         while True:
             try:
@@ -91,16 +107,20 @@ class AgentNode:
                     completion: AIMessage = await self._prompt.ainvoke(
                         input={**variables, "history": history}
                     )
-
+                    stop_reason = completion.response_metadata.get("stop_reason")
+                    if stop_reason in AnthropicStopReason.abnormal_values():
+                        log.warning(
+                            f"LLM stopped abnormally with reason: {stop_reason}"
+                        )
                 self._track_tokens_data(completion, history)
                 duo_workflow_metrics.count_llm_response(
                     model=model_name,
+                    provider=model_provider,
                     request_type=request_type,
-                    stop_reason=(
-                        completion.response_metadata.get("stop_reason")
-                        if completion.response_metadata
-                        else None
-                    ),
+                    stop_reason=stop_reason,
+                    # Hardcoded 200 status since model_completion only returns status codes for failures
+                    status_code="200",
+                    error_type="none",
                 )
 
                 if len(updates := self._final_answer_validate(completion)) > 0:
@@ -115,6 +135,14 @@ class AgentNode:
             except APIStatusError as e:
                 error_message = str(e)
                 status_code = e.response.status_code
+                duo_workflow_metrics.count_llm_response(
+                    model=model_name,
+                    provider=model_provider,
+                    request_type=request_type,
+                    stop_reason="error",
+                    status_code=e.response.status_code,
+                    error_type=self._error_handler.get_error_type(status_code),
+                )
                 model_error = ModelError(
                     error_type=self._error_handler.get_error_type(status_code),
                     status_code=status_code,
@@ -173,5 +201,5 @@ class AgentNode:
         self._internal_event_client.track_event(
             event_name=EventEnum.TOKEN_PER_USER_PROMPT.value,
             additional_properties=additional_properties,
-            category=self._flow_type,
+            category=self._flow_type.value,
         )

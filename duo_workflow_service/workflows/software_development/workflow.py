@@ -3,7 +3,7 @@ import os
 from datetime import datetime, timezone
 from enum import StrEnum
 from functools import partial
-from typing import Annotated, cast
+from typing import Annotated
 
 # pylint disables are going to be fixed via
 # https://gitlab.com/gitlab-org/duo-workflow/duo-workflow-service/-/issues/78
@@ -19,24 +19,21 @@ from langgraph.graph import (  # pylint: disable=no-langgraph-langchain-imports
 )
 
 from duo_workflow_service.agents import (
-    Agent,
-    AgentV2,
     HandoverAgent,
     PlanSupervisorAgent,
     PlanTerminatorAgent,
     ToolsExecutor,
 )
-from duo_workflow_service.agents.prompts import (
-    BUILD_CONTEXT_SYSTEM_MESSAGE,
-    HANDOVER_TOOL_NAME,
-)
+from duo_workflow_service.agents.agent import build_agent
 from duo_workflow_service.components import (
-    GoalDisambiguationComponent,
     PlanApprovalComponent,
     ToolsApprovalComponent,
     ToolsRegistry,
 )
 from duo_workflow_service.components.executor.component import ExecutorComponent
+from duo_workflow_service.components.goal_disambiguation import (
+    GoalDisambiguationComponent,
+)
 from duo_workflow_service.components.planner.component import PlannerComponent
 from duo_workflow_service.entities import (
     MessageTypeEnum,
@@ -46,14 +43,16 @@ from duo_workflow_service.entities import (
     WorkflowState,
     WorkflowStatusEnum,
 )
-from duo_workflow_service.llm_factory import create_chat_model
+from duo_workflow_service.entities.agent_user_environment import (
+    process_agent_user_environment,
+)
+from duo_workflow_service.tools.handover import HandoverTool
 from duo_workflow_service.tracking.errors import log_exception
 from duo_workflow_service.workflows.abstract_workflow import AbstractWorkflow
-from lib.feature_flags.context import FeatureFlag, is_feature_enabled
 
 # Constants
 QUEUE_MAX_SIZE = 1
-MAX_TOKENS_TO_SAMPLE = 8192
+MAX_TOKENS_TO_SAMPLE = 16384
 RECURSION_LIMIT = 300
 DEBUG = os.getenv("DEBUG")
 MAX_MESSAGES_TO_DISPLAY = 5
@@ -64,7 +63,10 @@ EXECUTOR_TOOLS = [
     "list_issues",
     "get_issue",
     "update_issue",
+    "dismiss_vulnerability",
+    "confirm_vulnerability",
     "create_issue_note",
+    "get_vulnerability_details",
     "create_merge_request_note",
     "list_issue_notes",
     "get_issue_note",
@@ -77,14 +79,18 @@ EXECUTOR_TOOLS = [
     "list_all_merge_request_notes",
     "list_merge_request_diffs",
     "gitlab_issue_search",
+    "gitlab_blob_search",
     "gitlab_merge_request_search",
     "run_command",
     "read_file",
+    "read_files",
+    "update_vulnerability_severity",
+    "revert_to_detected_vulnerability",
     "create_file_with_contents",
     "edit_file",
     "find_files",
     "grep",
-    # "mkdir",
+    "mkdir",
     "add_new_task",
     "remove_task",
     "update_task_description",
@@ -105,10 +111,13 @@ EXECUTOR_TOOLS = [
     "get_work_item",
     "list_work_items",
     "get_work_item_notes",
+    "create_work_item",
+    "create_work_item_note",
+    "post_duo_code_review",
 ]
 
 CONTEXT_BUILDER_TOOLS = [
-    "get_previous_workflow_context",
+    "get_previous_session_context",
     "list_issues",
     "get_issue",
     "list_issue_notes",
@@ -117,13 +126,14 @@ CONTEXT_BUILDER_TOOLS = [
     "get_merge_request",
     "get_project",
     "get_pipeline_errors",
-    "run_read_only_git_command",
     "run_git_command",
     "list_all_merge_request_notes",
     "list_merge_request_diffs",
     "gitlab_issue_search",
+    "gitlab_blob_search",
     "gitlab_merge_request_search",
     "read_file",
+    "read_files",
     "find_files",
     "list_dir",
     "grep",
@@ -139,10 +149,11 @@ CONTEXT_BUILDER_TOOLS = [
     "get_work_item",
     "list_work_items",
     "get_work_item_notes",
+    "create_work_item",
 ]
 
 PLANNER_TOOLS = [
-    "get_previous_workflow_context",
+    "get_previous_session_context",
     "get_plan",
     "add_new_task",
     "remove_task",
@@ -173,7 +184,7 @@ def _router(
 
     last_message = state["conversation_history"][routed_agent_name][-1]
     if isinstance(last_message, AIMessage) and len(last_message.tool_calls) > 0:
-        if last_message.tool_calls[0]["name"] == HANDOVER_TOOL_NAME:
+        if last_message.tool_calls[0]["name"] == HandoverTool.tool_title:
             return Routes.HANDOVER
         if any(
             tool_registry.approval_required(call["name"])
@@ -198,7 +209,9 @@ class Workflow(AbstractWorkflow):
     async def _handle_workflow_failure(
         self, error: BaseException, compiled_graph, graph_config
     ):
-        log_exception(error, extra={"workflow_id": self._workflow_id})
+        log_exception(
+            error, extra={"workflow_id": self._workflow_id, "source": __name__}
+        )
 
     def _setup_workflow_graph(
         self,
@@ -212,13 +225,11 @@ class Workflow(AbstractWorkflow):
         # Add nodes to the graph
         graph.set_entry_point("build_context")
 
-        last_node_name = self._add_context_builder_nodes(graph, goal, tools_registry)
+        last_node_name = self._add_context_builder_nodes(graph, tools_registry)
         disambiguation_component = GoalDisambiguationComponent(
+            user=self._user,
             goal=goal,
-            model=create_chat_model(
-                max_tokens=MAX_TOKENS_TO_SAMPLE,
-                config=self._model_config,
-            ),
+            model_config=self._model_config,
             http_client=self._http_client,
             workflow_id=self._workflow_id,
             tools_registry=tools_registry,
@@ -235,6 +246,7 @@ class Workflow(AbstractWorkflow):
         graph.add_edge(last_node_name, disambiguation_entry_node)
 
         planner_component = PlannerComponent(
+            user=self._user,
             workflow_id=self._workflow_id,
             workflow_type=self._workflow_type,
             planner_toolset=tools_registry.toolset(PLANNER_TOOLS),
@@ -242,8 +254,9 @@ class Workflow(AbstractWorkflow):
             tools_registry=tools_registry,
             model_config=self._model_config,
             goal=goal,
-            project=self._project,
+            project=self._project,  # type: ignore[arg-type]
             http_client=self._http_client,
+            additional_context=self._additional_context,
         )
 
         plan_approval_component = None
@@ -286,7 +299,7 @@ class Workflow(AbstractWorkflow):
             tools_registry=tools_registry,
             model_config=self._model_config,
             goal=goal,
-            project=self._project,
+            project=self._project,  # type: ignore[arg-type]
             http_client=self._http_client,
             additional_context=self._additional_context,
             user=self._user,
@@ -344,44 +357,24 @@ class Workflow(AbstractWorkflow):
             additional_context=self._additional_context,
         )
 
-    def _setup_context_builder(
-        self,
-        goal: str,
-        tools_registry: ToolsRegistry,
-    ):
+    def _setup_context_builder(self, tools_registry: ToolsRegistry):
         context_builder_toolset = tools_registry.toolset(CONTEXT_BUILDER_TOOLS)
 
-        if is_feature_enabled(FeatureFlag.DUO_WORKFLOW_PROMPT_REGISTRY):
-            context_builder: AgentV2 = cast(
-                AgentV2,
-                self._prompt_registry.get_on_behalf(
-                    self._user,
-                    "workflow/context_builder",
-                    "^1.0.0",
-                    tools=context_builder_toolset.bindable,  # type: ignore[arg-type]
-                    workflow_id=self._workflow_id,
-                    http_client=self._http_client,
-                ),
-            )
-        else:
-            context_builder = Agent(
-                goal=goal,
-                model=create_chat_model(
-                    max_tokens=MAX_TOKENS_TO_SAMPLE,
-                    config=self._model_config,
-                ),  # type: ignore
-                name="context_builder",
-                system_prompt=BUILD_CONTEXT_SYSTEM_MESSAGE.format(
-                    handover_tool_name=HANDOVER_TOOL_NAME,
-                    project_id=self._project["id"],
-                    project_name=self._project["name"],
-                    project_url=self._project["http_url_to_repo"],
-                ),
-                toolset=context_builder_toolset,
-                workflow_id=self._workflow_id,
-                http_client=self._http_client,
-                workflow_type=self._workflow_type,
-            )
+        context_builder = build_agent(
+            "context_builder",
+            self._prompt_registry,
+            self._user,
+            "workflow/context_builder",
+            "^1.0.0",
+            tools=context_builder_toolset.bindable,  # type: ignore[arg-type]
+            workflow_id=self._workflow_id,
+            workflow_type=self._workflow_type,
+            http_client=self._http_client,
+        )
+
+        context_builder.prompt_template_inputs.setdefault(
+            "agent_user_environment", {}
+        ).update(process_agent_user_environment(self._additional_context))
 
         return {
             "agent": context_builder,
@@ -401,9 +394,9 @@ class Workflow(AbstractWorkflow):
         }
 
     def _add_context_builder_nodes(
-        self, graph: StateGraph, goal: str, tools_registry: ToolsRegistry
+        self, graph: StateGraph, tools_registry: ToolsRegistry
     ) -> Annotated[str, "The name of the last handover node"]:
-        context_builder_components = self._setup_context_builder(goal, tools_registry)
+        context_builder_components = self._setup_context_builder(tools_registry)
 
         graph.add_node("build_context", context_builder_components["agent"].run)
         graph.add_node(

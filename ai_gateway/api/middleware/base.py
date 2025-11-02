@@ -7,7 +7,6 @@ from typing import Optional
 import structlog
 from asgi_correlation_id.context import correlation_id
 from fastapi import status
-from langsmith.run_helpers import tracing_context
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.base import Request
 from starlette_context import context as starlette_context
@@ -25,6 +24,7 @@ from .headers import (
     X_GITLAB_MODEL_GATEWAY_REQUEST_SENT_AT,
     X_GITLAB_REALM_HEADER,
     X_GITLAB_SAAS_DUO_PRO_NAMESPACE_IDS_HEADER,
+    X_GITLAB_TEAM_MEMBER_HEADER,
     X_GITLAB_VERSION_HEADER,
 )
 
@@ -159,7 +159,11 @@ class AccessLogMiddleware:
                     X_GITLAB_FEATURE_ENABLEMENT_TYPE_HEADER
                 ),
                 "gitlab_realm": request.headers.get(X_GITLAB_REALM_HEADER),
+                "is_gitlab_team_member": request.headers.get(
+                    X_GITLAB_TEAM_MEMBER_HEADER
+                ),
             }
+
             fields.update(starlette_context.data)
 
             # Recreate the Uvicorn access log format, but add all parameters as structured information
@@ -169,11 +173,10 @@ class AccessLogMiddleware:
             )
 
 
-class DistributedTraceMiddleware:
-    """Middleware for distributed tracing."""
-
-    def __init__(self, app, skip_endpoints, environment):
+class InternalEventMiddleware:
+    def __init__(self, app, skip_endpoints, enabled, environment):
         self.app = app
+        self.enabled = enabled
         self.environment = environment
         self.path_resolver = _PathResolver.from_optional_list(skip_endpoints)
 
@@ -188,12 +191,8 @@ class DistributedTraceMiddleware:
             await self.app(scope, receive, send)
             return
 
-        if self.environment == "development" and "langsmith-trace" in request.headers:
-            # Set the distributed tracing LangSmith header to the tracing context, which is sent from
-            # Langsmith::RunHelpers of GitLab-Rails/Sidekiq.
-            # See https://docs.gitlab.com/ee/development/ai_features/duo_chat.html#tracing-with-langsmith
-            # and https://docs.smith.langchain.com/how_to_guides/tracing/distributed_tracing
-            with tracing_context(parent=request.headers["langsmith-trace"]):
-                await self.app(scope, receive, send)
-        else:
-            await self.app(scope, receive, send)
+        # Set the distributed tracing LangSmith header to the tracing context, which is sent from
+        # Langsmith::RunHelpers of GitLab-Rails/Sidekiq.
+        # See https://docs.gitlab.com/ee/development/ai_features/duo_chat.html#tracing-with-langsmith
+        # and https://docs.smith.langchain.com/how_to_guides/tracing/distributed_tracing
+        await self.app(scope, receive, send)

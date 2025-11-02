@@ -1,12 +1,21 @@
+import json
 from enum import IntEnum
-from typing import Type
+from typing import Any, List, Type
 
 import gitmatch
+import structlog
 from langchain.tools.base import ToolException
 from pydantic import BaseModel, Field
 
 from contract import contract_pb2
-from duo_workflow_service.executor.action import _execute_action
+from duo_workflow_service.executor.action import (
+    _execute_action,
+    _execute_action_and_get_action_response,
+)
+from duo_workflow_service.policies.file_exclusion_policy import (
+    CONTEXT_EXCLUSION_MESSAGE,
+    FileExclusionPolicy,
+)
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
 
 # Security denylist of sensitive directories and files that should not be accessed
@@ -90,8 +99,16 @@ class ReadFile(DuoBaseTool):
     """
     args_schema: Type[BaseModel] = ReadFileInput  # type: ignore
     handle_tool_error: bool = True
+    eval_prompts: List[str] = [
+        "I need to read the content of the `readme.md`",
+        "Let me check if class `DuoBaseTool` exists in `./tools/base.py`",
+    ]
 
-    async def _arun(self, file_path: str) -> str:
+    async def _execute(self, file_path: str) -> str:
+        # Check file exclusion policy
+        if not FileExclusionPolicy.is_allowed_for_project(self.project, file_path):
+            return FileExclusionPolicy.format_llm_exclusion_message([file_path])
+
         # Check path security before proceeding
         validate_duo_context_exclusions(file_path)
 
@@ -100,8 +117,98 @@ class ReadFile(DuoBaseTool):
             contract_pb2.Action(runReadFile=contract_pb2.ReadFile(filepath=file_path)),
         )
 
-    def format_display_message(self, args: ReadFileInput) -> str:
-        return "Read file"
+    def format_display_message(
+        self, args: ReadFileInput, _tool_response: Any = None
+    ) -> str:
+        msg = "Read file"
+        if not FileExclusionPolicy.is_allowed_for_project(self.project, args.file_path):
+            msg += FileExclusionPolicy.format_user_exclusion_message([args.file_path])
+
+        return msg
+
+
+class ReadFilesInput(BaseModel):
+    file_paths: list[str] = Field(description="List of file paths to read")
+
+
+class ReadFiles(DuoBaseTool):
+    name: str = "read_files"
+    description: str = """Read one or more files in a single operation.
+    """
+    args_schema: Type[BaseModel] = ReadFilesInput  # type: ignore
+    handle_tool_error: bool = True
+
+    async def _execute(self, file_paths: list[str]) -> str:
+        policy = FileExclusionPolicy(self.project)
+        file_paths, excluded_file_paths = policy.filter_allowed(file_paths)
+        log = structlog.stdlib.get_logger("workflow")
+
+        for file_path in file_paths:
+            validate_duo_context_exclusions(file_path)
+
+        result_dict = {}
+
+        if file_paths:
+            file_contents_result_action_response = (
+                await _execute_action_and_get_action_response(
+                    self.metadata,  # type: ignore
+                    contract_pb2.Action(
+                        runReadFiles=contract_pb2.ReadFiles(filepaths=file_paths)
+                    ),
+                )
+            )
+
+            if not file_contents_result_action_response:
+                log.error("Received empty grpc response")
+                return "Could not read files"
+
+            try:
+                file_contents_result = file_contents_result_action_response.response
+                result_dict = json.loads(file_contents_result)
+            except json.JSONDecodeError as e:
+                log.error(f"Could not read files: {e}")
+                response = file_contents_result_action_response.response
+                if response:
+                    log.info(f"response_length={len(response)}")
+                plain_text_response = (
+                    file_contents_result_action_response.plainTextResponse
+                )
+                if plain_text_response:
+                    log.info(
+                        f"plainTextResponse.response_length={len(plain_text_response.response)}"
+                    )
+                    if plain_text_response.error:
+                        log.info(f"plainTextResponse.error={plain_text_response.error}")
+
+                return "Could not read files"
+
+        # Add excluded files with error messages
+        for path in excluded_file_paths:
+            result_dict[path] = {"error": CONTEXT_EXCLUSION_MESSAGE}
+
+        # Return as JSON string
+        return json.dumps(result_dict)
+
+    def format_display_message(
+        self, args: ReadFilesInput, tool_response: Any = None
+    ) -> str:
+        file_count = len(args.file_paths)
+        excluded_files_msg = ""
+
+        if tool_response:
+            excluded_files = [
+                path
+                for path, data in json.loads(tool_response.content).items()
+                if data.get("error") == CONTEXT_EXCLUSION_MESSAGE
+            ]
+
+            excluded_files_msg = FileExclusionPolicy.format_user_exclusion_message(
+                excluded_files
+            )
+
+            file_count -= len(excluded_files)
+
+        return f"Read {file_count} file{'s' if file_count != 1 else ''}{excluded_files_msg}"
 
 
 class WriteFileInput(BaseModel):
@@ -119,7 +226,11 @@ class WriteFile(DuoBaseTool):
     args_schema: Type[BaseModel] = WriteFileInput  # type: ignore
     handle_tool_error: bool = True
 
-    async def _arun(self, file_path: str, contents: str) -> str:
+    async def _execute(self, file_path: str, contents: str) -> str:
+        # Check file exclusion policy
+        if not FileExclusionPolicy.is_allowed_for_project(self.project, file_path):
+            return FileExclusionPolicy.format_llm_exclusion_message([file_path])
+
         # Check path security before proceeding
         validate_duo_context_exclusions(file_path)
 
@@ -132,8 +243,14 @@ class WriteFile(DuoBaseTool):
             ),
         )
 
-    def format_display_message(self, args: WriteFileInput) -> str:
-        return "Create file"
+    def format_display_message(
+        self, args: WriteFileInput, _tool_response: Any = None
+    ) -> str:
+        msg = "Create file"
+        if not FileExclusionPolicy.is_allowed_for_project(self.project, args.file_path):
+            msg += FileExclusionPolicy.format_user_exclusion_message([args.file_path])
+
+        return msg
 
 
 class FilesScopeEnum(IntEnum):
@@ -150,16 +267,33 @@ class FindFilesInput(BaseModel):
 
 class FindFiles(DuoBaseTool):
     name: str = "find_files"
-    description: str = """Find files, recursively, with names matching a specific pattern in the repository.
+    description: str = """Find files by name patterns (equivalent to 'find' command).
 
-It includes all files (tracked and untracked) and respects .gitignore rules.
+    **Primary use cases:**
+    - Find files by filename or extension patterns
+    - Locate specific files across the codebase
+    - Get list of files matching naming conventions
 
-This name_pattern uses the same syntax as `find --name` or `bash` filename expansion and matches are done against the
-full path relative to the project root.
-"""
+    **Replaces these commands:**
+    - find . -name "*.py" → find_files(name_pattern="*.py")
+    - find tests -name "test_*.js" → find_files(name_pattern="tests/test_*.js")
+    - find src -name "*.json" → find_files(name_pattern="src/*.json")
+
+    **Examples:**
+    - All Python files: find_files(name_pattern="*.py")
+    - Test files: find_files(name_pattern="test_*.py")
+    - Config files: find_files(name_pattern="*.json")
+    - Files in directory: find_files(name_pattern="src/*.js")
+
+    **Don't use this for:**
+    - Searching text content within files (use grep instead)
+    - Finding where functions/variables are used (use grep instead)
+
+    Uses bash filename expansion syntax. Searches recursively and respects .gitignore rules.
+    """
     args_schema: Type[BaseModel] = FindFilesInput  # type: ignore
 
-    async def _arun(
+    async def _execute(
         self,
         name_pattern: str,
     ) -> str:
@@ -172,47 +306,61 @@ full path relative to the project root.
             ),
         )
 
-        return result
+        # Filter results based on file exclusion policy
+        policy = FileExclusionPolicy(self.project)
+        lines = result.strip().split("\n") if result.strip() else []
+        allowed_files, _excluded_files = policy.filter_allowed(lines)
 
-    def format_display_message(self, args: FindFilesInput) -> str:
-        return f"Search files with pattern '{args.name_pattern}'"
+        # Build the response
+        response_parts = []
+        if allowed_files:
+            response_parts.append("\n".join(allowed_files))
+
+        return (
+            "\n\n".join(response_parts)
+            if response_parts
+            else _format_no_matches_message(name_pattern)
+        )
+
+    def format_display_message(
+        self, args: FindFilesInput, _tool_response: Any = None
+    ) -> str:
+        return f"Search files with pattern `{args.name_pattern}`"
 
 
-# class MkdirInput(BaseModel):
-#     directory_path: str = Field(
-#         description="The directory path to create. Must be within the current working directory tree."
-#     )
+class MkdirInput(BaseModel):
+    directory_path: str = Field(
+        description="The directory path to create. Must be within the current working directory tree."
+    )
 
-# class Mkdir(DuoBaseTool):
-#     name: str = "mkdir"
-#     description: str = """Create a new directory using the mkdir command.
-#     The directory creation is restricted to the current working directory tree."""
-#     args_schema: Type[BaseModel] = MkdirInput  # type: ignore
-#
-#     async def _arun(self, directory_path: str) -> str:
-#         # Check path security before proceeding
-#         validate_duo_context_exclusions(directory_path)
-#
-#         if ".." in directory_path:
-#             return "Creating directories above the current directory is not allowed"
-#
-#         if not directory_path.startswith("./") and directory_path != ".":
-#             directory_path = f"./{directory_path}"
-#
-#         run_command = RunCommand(
-#             name="run_command",
-#             description="Run a shell command",
-#             metadata=self.metadata,
-#         )
-#
-#         return await run_command._arun(
-#             "mkdir",
-#             arguments=[directory_path],
-#             flags=["-p"],  # -p flag creates parent directories as needed
-#         )
-#
-#     def format_display_message(self, args: MkdirInput) -> str:
-#         return f"Create directory '{args.directory_path}'"
+
+class Mkdir(DuoBaseTool):
+    name: str = "mkdir"
+    description: str = """Create a new directory using the mkdir command.
+    The directory creation is restricted to the current working directory tree."""
+
+    args_schema: Type[BaseModel] = MkdirInput  # type: ignore
+
+    async def _execute(self, directory_path: str) -> str:
+        if ".." in directory_path:
+            return "Creating directories above the current directory is not allowed"
+
+        if not directory_path.startswith("./") and directory_path != ".":
+            directory_path = f"./{directory_path}"
+
+        return await _execute_action(
+            self.metadata,  # type: ignore
+            contract_pb2.Action(
+                mkdir=contract_pb2.Mkdir(
+                    directory_path=directory_path,
+                )
+            ),
+        )
+
+    def format_display_message(
+        self, args: MkdirInput, _tool_response: Any = None
+    ) -> str:
+        return f"Create directory `{args.directory_path}`"
 
 
 class EditFileInput(BaseModel):
@@ -299,7 +447,11 @@ Examples of batched file edits:
     args_schema: Type[BaseModel] = EditFileInput  # type: ignore
     handle_tool_error: bool = True
 
-    async def _arun(self, file_path: str, old_str: str, new_str: str) -> str:
+    async def _execute(self, file_path: str, old_str: str, new_str: str) -> str:
+        # Check file exclusion policy
+        if not FileExclusionPolicy.is_allowed_for_project(self.project, file_path):
+            return FileExclusionPolicy.format_llm_exclusion_message([file_path])
+
         # Check path security before proceeding
         validate_duo_context_exclusions(file_path)
 
@@ -314,8 +466,14 @@ Examples of batched file edits:
             ),
         )
 
-    def format_display_message(self, args: EditFileInput) -> str:
-        return "Edit file"
+    def format_display_message(
+        self, args: EditFileInput, _tool_response: Any = None
+    ) -> str:
+        msg = "Edit file"
+        if not FileExclusionPolicy.is_allowed_for_project(self.project, args.file_path):
+            msg += FileExclusionPolicy.format_user_exclusion_message([args.file_path])
+
+        return msg
 
 
 class ListDirInput(BaseModel):
@@ -324,21 +482,59 @@ class ListDirInput(BaseModel):
 
 class ListDir(DuoBaseTool):
     name: str = "list_dir"
-    description: str = (
-        """Lists files and subdirectories in the given directory relative to the root of the project. Use this tool to check directory contents, verify if a directory exists, or explore the file structure."""
-    )
+    description: str = """List directory contents (equivalent to 'ls -la' command).
+
+    **Primary use cases:**
+    - See all files and subdirectories in a directory
+    - Check if files or directories exist
+    - Explore project structure and organization
+    - Get directory contents before reading specific files
+
+    **Replaces these commands:**
+    - ls -la → list_dir(directory=".")
+    - ls -l → list_dir(directory=".")
+    - ls → list_dir(directory=".")
+    - ls src/ → list_dir(directory="src/")
+    - ls -la tests/ → list_dir(directory="tests/")
+    - dir → list_dir(directory=".") (Windows equivalent)
+
+    **Examples:**
+    - List current directory: list_dir(directory=".")
+    - List source code: list_dir(directory="src/")
+    - Check if directory exists: list_dir(directory="tests/")
+    - Explore subdirectory: list_dir(directory="config/")
+
+    Shows files and subdirectories relative to the repository root.
+    Use this instead of trying to run 'ls' commands.
+    """
     args_schema: Type[BaseModel] = ListDirInput  # type: ignore
 
-    async def _arun(self, directory: str) -> str:
+    async def _execute(self, directory: str) -> str:
+        # Check file exclusion policy before executing action
+        if not FileExclusionPolicy.is_allowed_for_project(self.project, directory):
+            return FileExclusionPolicy.format_llm_exclusion_message([directory])
+
         # Check path security before proceeding
         validate_duo_context_exclusions(directory)
 
-        return await _execute_action(
+        result = await _execute_action(
             self.metadata,  # type: ignore
             contract_pb2.Action(
                 listDirectory=contract_pb2.ListDirectory(directory=directory)
             ),
         )
+
+        # Filter results based on file exclusion policy
+        policy = FileExclusionPolicy(self.project)
+        lines = result.strip().split("\n") if result.strip() else []
+        allowed_files, _excluded_files = policy.filter_allowed(lines)
+
+        # Build the response
+        response_parts = []
+        if allowed_files:
+            response_parts.append("\n".join(allowed_files))
+
+        return "\n\n".join(response_parts)
 
 
 def _format_no_matches_message(pattern, search_directory=None):

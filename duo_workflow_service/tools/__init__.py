@@ -8,6 +8,7 @@ from .documentation_search import *
 from .duo_base_tool import format_tool_display_message
 from .epic import *
 from .filesystem import *
+from .findings import *
 from .git import *
 from .handover import *
 from .issue import *
@@ -23,6 +24,8 @@ from .request_user_clarification import *
 from .search import *
 from .search_system import *
 from .security import *
+from .testing import *
 from .toolset import *
 from .user import *
+from .vulnerabilities.severity import *
 from .work_item import *
