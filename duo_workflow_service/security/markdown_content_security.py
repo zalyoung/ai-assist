@@ -221,14 +221,10 @@ def strip_markdown_link_comments(
         if not text or not isinstance(text, str):
             return text
 
-        # Early exit if no potential comment patterns are present
         has_comment_pattern = "[comment]:" in text.lower() or "[//]:" in text
         if not has_comment_pattern:
             return text
 
-        # Decode Unicode escapes first (e.g., \u003c -> <, \u003e -> >)
-        # This handles cases where the comment syntax uses Unicode-escaped characters
-        # in JSON strings like \u003c\u003e -> <>
         decoded_text = text
         for _ in range(3):
             prev_text = decoded_text
@@ -237,27 +233,10 @@ def strip_markdown_link_comments(
             if decoded_text == prev_text:
                 break
 
-        # Remove Markdown link reference definition comments
-        # Standard format: [label]: <url> (description)
-        # Comment formats: [comment]: <> (...), [//]: # (...), etc.
-        #
-        # Pattern explanation:
-        # (^|\\n)              - Start of string or after \n (backslash-n in JSON)
-        # \s*                  - Optional whitespace
-        # \[(?://|comment)\]   - [//] or [comment]
-        # :                    - Literal colon
-        # \s*                  - Optional whitespace
-        # (?:<[^>]*>|#|\S*)    - URL/anchor: <anything>, # alone, or non-whitespace chars
-        # \s*                  - Optional whitespace
-        # \(                   - Opening parenthesis
-        # (?:[^)\\]|\\.)*      - Content: any char except ) or \, or escaped chars
-        # \)                   - Closing parenthesis
-        result = re.sub(
-            r"(^|\\n)\s*\[(?://|comment)\]:\s*(?:<[^>]*>|#|\S*)\s*\((?:[^)\\]|\\.)*\)",
-            r"\1",
-            decoded_text,
-            flags=re.IGNORECASE,
+        pattern = (
+            r"(^|\\n)\s*\[(?://|comment)\]:\s*(?:<[^>]*>|#|\S*)\s*\((?:[^)\\]|\\.)*\)"
         )
+        result = re.sub(pattern, r"\1", decoded_text, flags=re.IGNORECASE)
 
         return result
 
