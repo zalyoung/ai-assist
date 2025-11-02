@@ -307,7 +307,7 @@ def find_common_lines(
     # E.g.:
     # Input: [0,4,5,6,7]
     # Output: [(0,), (4,5,6), (7,)]
-    diff_matches = np.diff(target_matches)  # ← ADD THIS LINE
+    diff_matches = np.diff(target_matches)
     split_indices = np.where(diff_matches != 1)[0] + 1
     groups_arrays = np.split(target_lines_idx, split_indices)
     groups: list[tuple[int, ...]] = [tuple(arr.tolist()) for arr in groups_arrays]
