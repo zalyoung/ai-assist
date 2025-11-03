@@ -25,10 +25,6 @@ ENV POETRY_VERSION=${POETRY_VERSION} \
     POETRY_CACHE_DIR=/home/aigateway/app/.cache/pypoetry \
     ENABLE_DUO_WORKFLOW_SERVICE=true
 
-RUN useradd aigateway && \
-    mkdir -p /home/aigateway/app && \
-    chown -R aigateway:aigateway /home/aigateway/
-
 WORKDIR /home/aigateway/app
 
 RUN dnf install -y --nodocs \
@@ -71,9 +67,16 @@ RUN poetry install --compile --no-interaction --no-ansi --no-cache --only main
 ##
 FROM base-image AS final
 
+RUN useradd aigateway && \
+    chown -R aigateway:aigateway /home/aigateway/
+
 USER aigateway
 
 COPY --chown=aigateway:aigateway --from=install-image /home/aigateway/app/venv/ /home/aigateway/app/venv/
+
+# Run bootstrap to prefetch tokenizers with Cython workaround for ARM64
+# Set CYTHON_PEP489_MULTI_PHASE_INIT=0 inline to work around subinterpreters issue
+RUN CYTHON_PEP489_MULTI_PHASE_INIT=0 poetry run python scripts/bootstrap.py
 
 USER 0
 
