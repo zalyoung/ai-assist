@@ -1196,3 +1196,158 @@ class TestGitLabUrlParser:
     )
     def test_detect_parent_type(self, url, expected_parent_type):
         assert GitLabUrlParser.detect_parent_type(url) == expected_parent_type
+
+    @pytest.mark.parametrize(
+        "url, gitlab_host, expected_project_path, expected_slug",
+        [
+            # Standard project wiki URL
+            (
+                "https://gitlab.com/namespace/project/-/wikis/home",
+                "gitlab.com",
+                quote("namespace/project", safe=""),
+                "home",
+            ),
+            # Project wiki with nested page
+            (
+                "https://gitlab.com/namespace/project/-/wikis/dir/page_name",
+                "gitlab.com",
+                quote("namespace/project", safe=""),
+                "dir/page_name",
+            ),
+            # Project wiki with URL-encoded slug
+            (
+                "https://gitlab.com/namespace/project/-/wikis/dir%2Fpage_name",
+                "gitlab.com",
+                quote("namespace/project", safe=""),
+                "dir/page_name",
+            ),
+            # Project with multiple namespace levels
+            (
+                "https://gitlab.com/group/subgroup/project/-/wikis/documentation",
+                "gitlab.com",
+                quote("group/subgroup/project", safe=""),
+                "documentation",
+            ),
+            # Custom GitLab instance
+            (
+                "https://gitlab.example.com/namespace/project/-/wikis/home",
+                "gitlab.example.com",
+                quote("namespace/project", safe=""),
+                "home",
+            ),
+        ],
+    )
+    def test_parse_project_wiki_url(
+        self, url, gitlab_host, expected_project_path, expected_slug
+    ):
+        project_path, slug = GitLabUrlParser.parse_project_wiki_url(url, gitlab_host)
+        assert project_path == expected_project_path
+        assert slug == expected_slug
+
+    @pytest.mark.parametrize(
+        "url, gitlab_host, error_message",
+        [
+            # Invalid URL - no wiki path
+            (
+                "https://gitlab.com/namespace/project",
+                "gitlab.com",
+                "Could not parse project wiki URL",
+            ),
+            # URL with non-matching netloc
+            (
+                "https://gitlab.example.com/namespace/project/-/wikis/home",
+                "gitlab.com",
+                "URL netloc 'gitlab.example.com' does not match gitlab_host 'gitlab.com'",
+            ),
+            # Empty wiki slug
+            (
+                "https://gitlab.com/namespace/project/-/wikis/",
+                "gitlab.com",
+                "Could not parse project wiki URL",
+            ),
+        ],
+    )
+    def test_parse_project_wiki_url_errors(self, url, gitlab_host, error_message):
+        with pytest.raises(GitLabUrlParseError, match=error_message):
+            GitLabUrlParser.parse_project_wiki_url(url, gitlab_host)
+
+    @pytest.mark.parametrize(
+        "url, gitlab_host, expected_group_path, expected_slug",
+        [
+            # Standard group wiki URL with groups/ prefix
+            (
+                "https://gitlab.com/groups/namespace/group/-/wikis/home",
+                "gitlab.com",
+                quote("namespace/group", safe=""),
+                "home",
+            ),
+            # Group wiki without groups/ prefix (still valid)
+            (
+                "https://gitlab.com/namespace/group/-/wikis/home",
+                "gitlab.com",
+                quote("namespace/group", safe=""),
+                "home",
+            ),
+            # Group wiki with nested page
+            (
+                "https://gitlab.com/groups/namespace/group/-/wikis/dir/page_name",
+                "gitlab.com",
+                quote("namespace/group", safe=""),
+                "dir/page_name",
+            ),
+            # Group wiki with URL-encoded slug
+            (
+                "https://gitlab.com/groups/namespace/group/-/wikis/dir%2Fpage_name",
+                "gitlab.com",
+                quote("namespace/group", safe=""),
+                "dir/page_name",
+            ),
+            # Group with multiple namespace levels
+            (
+                "https://gitlab.com/groups/org/subgroup/team/-/wikis/documentation",
+                "gitlab.com",
+                quote("org/subgroup/team", safe=""),
+                "documentation",
+            ),
+            # Custom GitLab instance
+            (
+                "https://gitlab.example.com/groups/namespace/group/-/wikis/home",
+                "gitlab.example.com",
+                quote("namespace/group", safe=""),
+                "home",
+            ),
+        ],
+    )
+    def test_parse_group_wiki_url(
+        self, url, gitlab_host, expected_group_path, expected_slug
+    ):
+        group_path, slug = GitLabUrlParser.parse_group_wiki_url(url, gitlab_host)
+        assert group_path == expected_group_path
+        assert slug == expected_slug
+
+    @pytest.mark.parametrize(
+        "url, gitlab_host, error_message",
+        [
+            # Invalid URL - no wiki path
+            (
+                "https://gitlab.com/groups/namespace/group",
+                "gitlab.com",
+                "Could not parse group wiki URL",
+            ),
+            # URL with non-matching netloc
+            (
+                "https://gitlab.example.com/groups/namespace/group/-/wikis/home",
+                "gitlab.com",
+                "URL netloc 'gitlab.example.com' does not match gitlab_host 'gitlab.com'",
+            ),
+            # Empty wiki slug
+            (
+                "https://gitlab.com/groups/namespace/group/-/wikis/",
+                "gitlab.com",
+                "Could not parse group wiki URL",
+            ),
+        ],
+    )
+    def test_parse_group_wiki_url_errors(self, url, gitlab_host, error_message):
+        with pytest.raises(GitLabUrlParseError, match=error_message):
+            GitLabUrlParser.parse_group_wiki_url(url, gitlab_host)

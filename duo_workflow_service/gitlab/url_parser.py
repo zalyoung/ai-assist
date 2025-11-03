@@ -14,6 +14,8 @@ COMMIT_URL_REGEX = r"^(.+?)/-/commit/([a-fA-F0-9]{5,40})"
 WORK_ITEM_URL_REGEX = (
     r"^(?:groups/)?(?P<full_path>.+)/-/(work_items|issues|epics)/(?P<iid>\d+)$"
 )
+PROJECT_WIKI_URL_REGEX = r"^(.+?)/-/wikis/(.+)$"
+GROUP_WIKI_URL_REGEX = r"^(?:groups/)?(.+?)/-/wikis/(.+)$"
 
 SESSION_URL_PATH = "/-/automate/agent-sessions/"
 
@@ -466,3 +468,63 @@ class GitLabUrlParser:
             return "project"
 
         return "project"  # default fallback
+
+    @staticmethod
+    def parse_project_wiki_url(url: str, gitlab_host: str) -> Tuple[str, str]:
+        """Extract project path and wiki page slug from a GitLab project wiki URL.
+
+        Example URLs:
+        - https://gitlab.com/namespace/project/-/wikis/home
+        - https://gitlab.com/namespace/project/-/wikis/dir%2Fpage_name
+
+        Args:
+            url: The GitLab wiki URL to parse
+            gitlab_host: The GitLab host to validate against
+
+        Returns:
+            A tuple containing the URL-encoded project path and the wiki page slug
+
+        Raises:
+            GitLabUrlParseError: If the URL cannot be parsed or if the netloc doesn't match gitlab_host
+        """
+        GitLabUrlParser._validate_url_netloc(url, gitlab_host)
+
+        components = GitLabUrlParser._extract_path_components(
+            url, PROJECT_WIKI_URL_REGEX, "Could not parse project wiki URL"
+        )
+
+        # URL-encode the project path for API calls
+        encoded_path = quote(components[0], safe="")
+        slug = components[1]
+
+        return encoded_path, slug
+
+    @staticmethod
+    def parse_group_wiki_url(url: str, gitlab_host: str) -> Tuple[str, str]:
+        """Extract group path and wiki page slug from a GitLab group wiki URL.
+
+        Example URLs:
+        - https://gitlab.com/groups/namespace/group/-/wikis/home
+        - https://gitlab.com/groups/namespace/group/-/wikis/dir%2Fpage_name
+
+        Args:
+            url: The GitLab wiki URL to parse
+            gitlab_host: The GitLab host to validate against
+
+        Returns:
+            A tuple containing the URL-encoded group path and the wiki page slug
+
+        Raises:
+            GitLabUrlParseError: If the URL cannot be parsed or if the netloc doesn't match gitlab_host
+        """
+        GitLabUrlParser._validate_url_netloc(url, gitlab_host)
+
+        components = GitLabUrlParser._extract_path_components(
+            url, GROUP_WIKI_URL_REGEX, "Could not parse group wiki URL"
+        )
+
+        # URL-encode the group path for API calls
+        encoded_path = quote(components[0], safe="")
+        slug = components[1]
+
+        return encoded_path, slug
