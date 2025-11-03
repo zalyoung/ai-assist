@@ -11,7 +11,8 @@ from typing import AsyncIterable, AsyncIterator, Optional
 import aiohttp
 import grpc
 import structlog
-from dependency_injector.wiring import Provide, inject
+
+# from dependency_injector.wiring import Provide, inject
 from gitlab_cloud_connector import (
     CloudConnectorConfig,
     CloudConnectorUser,
@@ -193,14 +194,14 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
     # pylint: disable=too-many-statements
     # pylint: disable=too-many-branches
     # pylint: disable=too-many-locals
-    @inject
+    # @inject
     async def ExecuteWorkflow(
         self,
         request_iterator: AsyncIterable[contract_pb2.ClientEvent],
         context: grpc.ServicerContext,
-        internal_event_client: InternalEventsClient = Provide[
-            ContainerApplication.internal_event.client
-        ],
+        # internal_event_client: InternalEventsClient = Provide[
+        #     ContainerApplication.internal_event.client
+        # ],
     ) -> AsyncIterator[contract_pb2.Action]:
         user: CloudConnectorUser = current_user_context_var.get()
 
@@ -230,12 +231,12 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
 
         monitoring_context: MonitoringContext = current_monitoring_context.get()
 
-        await self.authorize_additional_context(
-            current_user=user,
-            client_event=start_workflow_request,
-            context=context,
-            internal_event_client=internal_event_client,
-        )
+        # await self.authorize_additional_context(
+        #     current_user=user,
+        #     client_event=start_workflow_request,
+        #     context=context,
+        #     internal_event_client=internal_event_client,
+        # )
 
         workflow_id = start_workflow_request.startRequest.workflowID
         set_workflow_id(workflow_id)
@@ -297,15 +298,15 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
         duo_workflow_metrics.count_agent_platform_receive_start_counter(
             flow_type=workflow_type
         )
-        internal_event_client.track_event(
-            event_name=EventEnum.RECEIVE_START_REQUEST.value,
-            additional_properties=InternalEventAdditionalProperties(
-                label=EventLabelEnum.WORKFLOW_RECEIVE_START_REQUEST_LABEL.value,
-                property=EventPropertyEnum.WORKFLOW_ID.value,
-                value=workflow_id,
-            ),
-            category=workflow_type.value,
-        )
+        # internal_event_client.track_event(
+        #     event_name=EventEnum.RECEIVE_START_REQUEST.value,
+        #     additional_properties=InternalEventAdditionalProperties(
+        #         label=EventLabelEnum.WORKFLOW_RECEIVE_START_REQUEST_LABEL.value,
+        #         property=EventPropertyEnum.WORKFLOW_ID.value,
+        #         value=workflow_id,
+        #     ),
+        #     category=workflow_type.value,
+        # )
 
         goal = start_workflow_request.startRequest.goal
 
