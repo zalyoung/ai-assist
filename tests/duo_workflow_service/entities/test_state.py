@@ -908,17 +908,6 @@ def test_single_human_message_causes_unnecessary_fallback_and_leads_to_double_me
     assert [msg.type for msg in result_2["agent_a"]] == ["human", "human"]
     assert result_2["agent_a"][0].content == "first message"
     assert result_2["agent_a"][1].content == "second message"
-
-    print(
-        f"\n{'='*70}\n"
-        f"PATTERN REPRODUCED:\n"
-        f"{'='*70}\n"
-        f"First call:  current=[], new=['human'] → result=['human']\n"
-        f"             Fallback triggered: {fallback_triggered} ← BUG!\n"
-        f"Second call: current=['human'], new=['human'] → result=['human', 'human']\n"
-        f"{'='*70}\n"
-    )
-
     assert (
         not fallback_triggered
     ), "Fallback should not trigger for valid single human message"
