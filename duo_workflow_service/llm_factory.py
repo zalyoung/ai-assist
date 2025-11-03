@@ -100,7 +100,6 @@ def create_chat_model(
                 max_retries=config.max_retries,
                 betas=[
                     "extended-cache-ttl-2025-04-11",
-                    "context-1m-2025-08-07",
                     "fine-grained-tool-streaming-2025-05-14",
                 ],
             )
