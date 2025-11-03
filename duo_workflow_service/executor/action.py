@@ -75,7 +75,7 @@ async def _execute_action_and_get_action_response(
                 error = truncate_string(
                     text=f"{error} {event.actionResponse.plainTextResponse.response}",
                     tool_name=action_class,
-                    truncation_config=TruncationConfig()
+                    truncation_config=TruncationConfig(),
                 )
             raise ToolException(error)
 
