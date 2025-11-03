@@ -56,7 +56,7 @@ message StopWorkflowRequest {
 
 message PlainTextResponse {
     string response = 1;
-    string error = 2;
+    optional string error = 2;
 }
 
 message HttpResponse {

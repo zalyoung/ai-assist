@@ -63,7 +63,7 @@ export interface StopWorkflowRequest {
 
 export interface PlainTextResponse {
   response: string;
-  error: string;
+  error?: string | undefined;
 }
 
 export interface HttpResponse {
@@ -841,7 +841,7 @@ export const StopWorkflowRequest: MessageFns<StopWorkflowRequest> = {
 };
 
 function createBasePlainTextResponse(): PlainTextResponse {
-  return { response: "", error: "" };
+  return { response: "", error: undefined };
 }
 
 export const PlainTextResponse: MessageFns<PlainTextResponse> = {
@@ -849,7 +849,7 @@ export const PlainTextResponse: MessageFns<PlainTextResponse> = {
     if (message.response !== "") {
       writer.uint32(10).string(message.response);
     }
-    if (message.error !== "") {
+    if (message.error !== undefined) {
       writer.uint32(18).string(message.error);
     }
     return writer;
@@ -890,7 +890,7 @@ export const PlainTextResponse: MessageFns<PlainTextResponse> = {
   fromJSON(object: any): PlainTextResponse {
     return {
       response: isSet(object.response) ? globalThis.String(object.response) : "",
-      error: isSet(object.error) ? globalThis.String(object.error) : "",
+      error: isSet(object.error) ? globalThis.String(object.error) : undefined,
     };
   },
 
@@ -899,7 +899,7 @@ export const PlainTextResponse: MessageFns<PlainTextResponse> = {
     if (message.response !== "") {
       obj.response = message.response;
     }
-    if (message.error !== "") {
+    if (message.error !== undefined) {
       obj.error = message.error;
     }
     return obj;
@@ -911,7 +911,7 @@ export const PlainTextResponse: MessageFns<PlainTextResponse> = {
   fromPartial<I extends Exact<DeepPartial<PlainTextResponse>, I>>(object: I): PlainTextResponse {
     const message = createBasePlainTextResponse();
     message.response = object.response ?? "";
-    message.error = object.error ?? "";
+    message.error = object.error ?? undefined;
     return message;
   },
 };
