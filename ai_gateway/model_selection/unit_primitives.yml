@@ -354,7 +354,15 @@ configurable_unit_primitives:
       - "claude_sonnet_4_20250514"
       - "claude_sonnet_4_20250514_vertex"
       - "claude_sonnet_4_5_20250929"
-  - feature_setting: "resolve_sast_vulnerability_commit_and_push"
+  - feature_setting: "resolve_sast_vulnerability_commit"
+    unit_primitives: []
+    default_model: "claude_sonnet_4_20250514_vertex"
+    selectable_models:
+      - "claude_sonnet_3_7_20250219"
+      - "claude_sonnet_4_20250514"
+      - "claude_sonnet_4_20250514_vertex"
+      - "claude_sonnet_4_5_20250929"
+  - feature_setting: "resolve_sast_vulnerability_push_and_create_mr"
     unit_primitives: []
     default_model: "claude_sonnet_4_20250514_vertex"
     selectable_models:
