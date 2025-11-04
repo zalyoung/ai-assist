@@ -7,6 +7,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from ai_gateway.api.middleware.usage_quota import UsageQuotaMiddleware
+from lib.billing_events.context import UsageQuotaEventContext
 from lib.feature_flags import FeatureFlag
 from lib.internal_events.context import EventContext
 
@@ -19,6 +20,7 @@ def mock_event_context_fixture():
     ctx.environment = "test"
     ctx.source = "duo_chat"
     ctx.realm = "saas"
+    ctx.deployment_type = "saas"
     ctx.instance_id = "4398e2e6-012d-49d9-bada-d419458fe75f"
     ctx.unique_instance_id = None
     ctx.feature_enablement_type = "duo_pro"
@@ -27,11 +29,13 @@ def mock_event_context_fixture():
     ctx.global_user_id = "user-123"
     ctx.user_id = None
     ctx.project_id = 789
+    ctx.root_namespace_id = 456
     ctx.namespace_id = 456
+    ctx.correlation_id = "12345"
 
-    # Dynamically build model_dump return value based on CDOT_RESOLVE_PARAM_KEYS
+    # Dynamically build model_dump return value based on UsageQuotaEventContext keys
     ctx.model_dump.return_value = {
-        k: getattr(ctx, k) for k in UsageQuotaMiddleware.CDOT_RESOLVE_PARAM_KEYS
+        k: getattr(ctx, k) for k in UsageQuotaEventContext.model_fields.keys()
     }
 
     return ctx
@@ -162,7 +166,25 @@ async def test_feature_flag_enabled_performs_usage_quota_check(
 
     assert response.status_code == 200
     call_next.assert_called_once_with(request)
-    mock_check.assert_called_once_with(mock_event_context)
+    mock_check.assert_called_once_with(
+        UsageQuotaEventContext(
+            environment="test",
+            source="duo_chat",
+            instance_id="4398e2e6-012d-49d9-bada-d419458fe75f",
+            unique_instance_id=None,
+            instance_version="17.5.0",
+            host_name="gitlab.local",
+            project_id=789,
+            namespace_id=456,
+            user_id=None,
+            global_user_id="user-123",
+            root_namespace_id=456,
+            correlation_id="12345",
+            realm="saas",
+            deployment_type="saas",
+            feature_enablement_type="duo_pro",
+        )
+    )
     mock_ff.assert_called_once_with(FeatureFlag.USAGE_QUOTA_LEFT_CHECK)
 
 
@@ -412,33 +434,3 @@ async def test_customersdot_unexpected_error_raises_exception(mock_event_context
 
         with pytest.raises(RuntimeError):
             await middleware.has_usage_quota_left(mock_event_context)
-
-
-@pytest.mark.asyncio
-async def test_customersdot_sends_params_as_dict(mock_event_context):
-    middleware = UsageQuotaMiddleware(
-        app=AsyncMock(),
-        customersdot_url="https://customers.gitlab.local",
-        skip_endpoints=[],
-        enabled=True,
-        environment="test",
-        request_timeout=1.0,
-    )
-
-    with patch(
-        "ai_gateway.api.middleware.usage_quota.httpx.AsyncClient"
-    ) as mock_client_cls:
-        mock_client = AsyncMock()
-        mock_client.__aenter__.return_value = mock_client
-        mock_client.__aexit__.return_value = None
-        mock_client.head.return_value = MagicMock(status_code=200)
-        mock_client_cls.return_value = mock_client
-
-        await middleware.has_usage_quota_left(mock_event_context)
-
-        _, kwargs = mock_client.head.call_args
-        params = kwargs.get("params")
-
-        assert isinstance(params, dict)
-        missing = UsageQuotaMiddleware.CDOT_RESOLVE_PARAM_KEYS - params.keys()
-        assert not missing, f"Missing expected params: {missing}"
