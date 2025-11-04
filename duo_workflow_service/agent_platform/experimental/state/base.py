@@ -22,7 +22,6 @@ from duo_workflow_service.entities.state import (
     MAX_CONTEXT_TOKENS,
     UiChatLog,
     WorkflowStatusEnum,
-    _conversation_history_reducer,
     _deduplicate_additional_context,
     _pretrim_large_messages,
     _restore_message_consistency,
