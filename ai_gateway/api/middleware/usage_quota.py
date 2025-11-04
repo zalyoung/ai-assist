@@ -72,12 +72,12 @@ class UsageQuotaMiddleware(BaseHTTPMiddleware):
         realm = getattr(event_context, "realm", "unknown")
 
         try:
-            is_authorized = await self.has_usage_quota_left(event_context)
-        except Exception:
-            is_authorized = True
+            has_usage_quota = await self.has_usage_quota_left(event_context)
+        except httpx.HTTPError:
+            has_usage_quota = True
             USAGE_QUOTA_CHECK_TOTAL.labels(result="fail_open", realm=realm).inc()
 
-        if is_authorized is False:
+        if not has_usage_quota:
             USAGE_QUOTA_CHECK_TOTAL.labels(result="deny", realm=realm).inc()
             return JSONResponse(
                 status_code=402,
@@ -96,50 +96,55 @@ class UsageQuotaMiddleware(BaseHTTPMiddleware):
     @cached(cache=TTLCache(maxsize=10_000, ttl=3600))
     async def has_usage_quota_left(self, context: EventContext) -> bool:
         realm = getattr(context, "realm", "unknown")
+        params = context.model_dump(
+            include=set(self.CDOT_RESOLVE_PARAM_KEYS),
+            exclude_none=True,
+            exclude_unset=True,
+        )
+
         try:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(self.request_timeout),
                 limits=httpx.Limits(max_keepalive_connections=20, max_connections=100),
             ) as client:
                 url = urljoin(self.customersdot_url, "api/v1/consumers/resolve")
-                params = context.model_dump(
-                    include=set(self.CDOT_RESOLVE_PARAM_KEYS),
-                    exclude_none=True,
-                    exclude_unset=True,
-                )
                 with USAGE_QUOTA_CUSTOMERSDOT_LATENCY_SECONDS.labels(
                     realm=realm
                 ).time():
                     response = await client.head(url, params=params)
 
+                response.raise_for_status()
+
                 status = response.status_code
-                if status == 200:
+                if status == httpx.codes.OK:
                     USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL.labels(
                         outcome="success", status="200"
                     ).inc()
                     return True
-                if status in (401, 402, 403):
+                if status in (
+                    httpx.codes.UNAUTHORIZED,
+                    httpx.codes.PAYMENT_REQUIRED,
+                    httpx.codes.FORBIDDEN,
+                ):
                     USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL.labels(
                         outcome="denied", status=str(status)
                     ).inc()
                     return False
 
-                response.raise_for_status()
-
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as e:
             USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL.labels(
                 outcome="timeout", status="timeout"
             ).inc()
-            raise
-        except httpx.HTTPStatusError:
+            raise e
+        except httpx.HTTPStatusError as e:
             USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL.labels(
-                outcome="http_error", status=str(status)
+                outcome="http_error", status=str(e.response.status_code)
             ).inc()
-            raise
-        except Exception:
+            raise e
+        except httpx.RequestError as e:
             USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL.labels(
                 outcome="unexpected", status="client_error"
             ).inc()
-            raise
+            raise e
 
         return False
