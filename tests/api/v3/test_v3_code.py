@@ -15,7 +15,6 @@ from ai_gateway.tracking import SnowplowEventContext
 from lib.feature_flags.context import current_feature_flag_context
 
 __all__ = [
-    "auth_user",
     "TestEditorContentCompletion",
     "TestEditorContentGeneration",
     "TestUnauthorizedScopes",
@@ -1318,7 +1317,12 @@ class TestAmazonQIntegrationV3:
             "prompt_components": [prompt_component],
             "model_metadata": model_metadata
             and model_metadata.model_dump(
-                exclude={"llm_definition_params", "family", "friendly_name"},
+                exclude={
+                    "llm_definition_params",
+                    "family",
+                    "friendly_name",
+                    "prompt_variant",
+                },
                 mode="json",
             ),
         }
@@ -1457,7 +1461,12 @@ class TestAmazonQIntegrationV3:
             "prompt_components": [prompt_component],
             "model_metadata": model_metadata
             and model_metadata.model_dump(
-                exclude={"llm_definition_params", "family", "friendly_name"},
+                exclude={
+                    "llm_definition_params",
+                    "family",
+                    "friendly_name",
+                    "prompt_variant",
+                },
                 mode="json",
             ),
         }
