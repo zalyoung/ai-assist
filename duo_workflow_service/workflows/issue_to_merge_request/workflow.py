@@ -260,7 +260,6 @@ class Workflow(AbstractWorkflow):
         )
         graph.add_edge("set_status_to_execution", executor_entry_node)
 
-        issue_iid = self._fetch_issue_iid(goal)
         # deterministic git actions
         graph.add_node(
             "git_actions",
@@ -275,7 +274,7 @@ class Workflow(AbstractWorkflow):
                     {
                         "repository_url": self._project["http_url_to_repo"],  # type: ignore[index]
                         "command": "commit",
-                        "args": f"-m 'Duo Workflow: Resolve issue #{issue_iid}'",
+                        "args": f"-m 'Duo Workflow: Resolve issue {goal}'",
                     },
                     {
                         "repository_url": self._project["http_url_to_repo"],  # type: ignore[index]
@@ -375,14 +374,3 @@ class Workflow(AbstractWorkflow):
             goal=goal,
             additional_context=None,
         )
-
-    def _fetch_issue_iid(self, issue_url: str):
-        try:
-            gitlab_host = GitLabUrlParser.extract_host_from_url(
-                self._project["web_url"]  # type: ignore[index]
-            )
-            _, issue_iid = GitLabUrlParser.parse_issue_url(issue_url, gitlab_host)
-            return issue_iid
-        except GitLabUrlParseError as e:
-            log_exception(e, extra={"workflow_id": self._workflow_id})
-            return ""
