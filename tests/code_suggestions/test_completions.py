@@ -76,9 +76,12 @@ class TestCodeCompletions:
     def use_case_with_billing_fixture(self, mock_billing_client):
         model = Mock(spec=TextGenModelBase)
         type(model).input_token_limit = PropertyMock(return_value=2_048)
-        model.metadata = Mock(name="test-model", engine="test-engine")
+        model.metadata = Mock(
+            name="test-model", engine="test-engine", identifier="test-model-id"
+        )
         model.metadata.name = "test-model"
         model.metadata.engine = "test-engine"
+        model.metadata.identifier = "test-model-id"
 
         use_case = CodeCompletions(
             model=model,
@@ -705,9 +708,13 @@ class TestCodeCompletions:
             unit_of_measure="request",
             quantity=1,
             metadata={
-                "model_engine": "test-engine",
-                "model_name": "test-model",
-                "output_tokens": expected_output_tokens,
+                "execution_environment": "code_completions",
+                "llm_operations": [
+                    {
+                        "model_id": "test-model-id",
+                        "completion_tokens": expected_output_tokens,
+                    }
+                ],
             },
         )
 
@@ -794,9 +801,10 @@ class TestCodeCompletions:
             unit_of_measure="request",
             quantity=1,
             metadata={
-                "model_engine": "test-engine",
-                "model_name": "test-model",
-                "output_tokens": 0,
+                "execution_environment": "code_completions",
+                "llm_operations": [
+                    {"model_id": "test-model-id", "completion_tokens": 0}
+                ],
             },
         )
 
@@ -840,9 +848,10 @@ class TestCodeCompletions:
             unit_of_measure="request",
             quantity=1,
             metadata={
-                "model_engine": "test-engine",
-                "model_name": "test-model",
-                "output_tokens": 12,  # Estimated tokens from full response
+                "execution_environment": "code_completions",
+                "llm_operations": [
+                    {"model_id": "test-model-id", "completion_tokens": 12}
+                ],
             },
         )
 

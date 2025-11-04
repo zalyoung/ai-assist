@@ -188,7 +188,7 @@ class TestEditorContentCompletion:
             editor_lang=payload["language_identifier"],
             stream=False,
             code_context=None,
-            user=mock_completions_legacy.call_args.kwargs["user"],
+            user=mock_completions.call_args.kwargs["user"],
             snowplow_event_context=expected_snowplow_event,
         )
 

@@ -426,9 +426,12 @@ class TestCodeGeneration:
     def use_case_with_billing_fixture(self, mock_billing_client):
         model = Mock(spec=TextGenModelBase)
         type(model).input_token_limit = PropertyMock(return_value=2_048)
-        model.metadata = Mock(name="test-model", engine="test-engine")
+        model.metadata = Mock(
+            name="test-model", engine="test-engine", identifier="test-model-id"
+        )
         model.metadata.name = "test-model"
         model.metadata.engine = "test-engine"
+        model.metadata.identifier = "test-model-id"
 
         tokenization_strategy_mock = Mock(spec=TokenStrategyBase)
         tokenization_strategy_mock.estimate_length = Mock(return_value=[25, 30])
@@ -488,9 +491,10 @@ class TestCodeGeneration:
             unit_of_measure="request",
             quantity=1,
             metadata={
-                "model_engine": "test-engine",
-                "model_name": "test-model",
-                "output_tokens": 25,  # First value from estimate_length mock, sync case
+                "execution_environment": "code_generations",
+                "llm_operations": [
+                    {"model_id": "test-model-id", "completion_tokens": 25}
+                ],
             },
         )
 
@@ -668,9 +672,10 @@ class TestCodeGeneration:
             unit_of_measure="request",
             quantity=1,
             metadata={
-                "model_engine": "test-engine",
-                "model_name": "test-model",
-                "output_tokens": 0,
+                "execution_environment": "code_generations",
+                "llm_operations": [
+                    {"model_id": "test-model-id", "completion_tokens": 0}
+                ],
             },
         )
 
@@ -707,9 +712,10 @@ class TestCodeGeneration:
             unit_of_measure="request",
             quantity=1,
             metadata={
-                "model_engine": "test-engine",
-                "model_name": "test-model",
-                "output_tokens": 25,  # First value from estimate_length mock
+                "execution_environment": "code_generations",
+                "llm_operations": [
+                    {"model_id": "test-model-id", "completion_tokens": 25}
+                ],
             },
         )
 
@@ -750,8 +756,9 @@ class TestCodeGeneration:
             unit_of_measure="request",
             quantity=1,
             metadata={
-                "model_engine": "test-engine",
-                "model_name": "test-model",
-                "output_tokens": 55,  # sum of all chunks, stream case
+                "execution_environment": "code_generations",
+                "llm_operations": [
+                    {"model_id": "test-model-id", "completion_tokens": 55}
+                ],
             },
         )

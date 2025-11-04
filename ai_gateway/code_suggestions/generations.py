@@ -99,9 +99,13 @@ class CodeGenerations:
         if self.billing_event_client and user:
             try:
                 billing_metadata = {
-                    "model_engine": self.model.metadata.engine,
-                    "model_name": self.model.metadata.name,
-                    "output_tokens": output_tokens,
+                    "execution_environment": "code_generations",
+                    "llm_operations": [
+                        {
+                            "model_id": self.model.metadata.identifier,
+                            "completion_tokens": output_tokens,
+                        }
+                    ],
                 }
 
                 self.billing_event_client.track_billing_event(
