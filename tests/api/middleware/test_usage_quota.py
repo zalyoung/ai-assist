@@ -12,33 +12,30 @@ from lib.feature_flags import FeatureFlag
 from lib.internal_events.context import EventContext
 
 
-@pytest.fixture(name="mock_event_context")
-def mock_event_context_fixture():
-    """Create a mock EventContext using CDOT_RESOLVE_PARAM_KEYS and default values."""
-    ctx = MagicMock(spec=EventContext)
+@pytest.fixture(name="internal_event_context")
+def internal_event_context_fixture():
+    return EventContext(
+        environment="test",
+        source="duo_chat",
+        realm="saas",
+        deployment_type="saas",
+        instance_id="4398e2e6-012d-49d9-bada-d419458fe75f",
+        unique_instance_id=None,
+        feature_enablement_type="duo_pro",
+        host_name="gitlab.local",
+        instance_version="17.5.0",
+        global_user_id="user-123",
+        user_id=None,
+        project_id=789,
+        ultimate_parent_namespace_id=456,
+        namespace_id=456,
+        correlation_id="12345",
+    )
 
-    ctx.environment = "test"
-    ctx.source = "duo_chat"
-    ctx.realm = "saas"
-    ctx.deployment_type = "saas"
-    ctx.instance_id = "4398e2e6-012d-49d9-bada-d419458fe75f"
-    ctx.unique_instance_id = None
-    ctx.feature_enablement_type = "duo_pro"
-    ctx.host_name = "gitlab.local"
-    ctx.instance_version = "17.5.0"
-    ctx.global_user_id = "user-123"
-    ctx.user_id = None
-    ctx.project_id = 789
-    ctx.root_namespace_id = 456
-    ctx.namespace_id = 456
-    ctx.correlation_id = "12345"
 
-    # Dynamically build model_dump return value based on UsageQuotaEventContext keys
-    ctx.model_dump.return_value = {
-        k: getattr(ctx, k) for k in UsageQuotaEventContext.model_fields.keys()
-    }
-
-    return ctx
+@pytest.fixture(name="usage_quota_event_context")
+def usage_quota_event_context_fixture(internal_event_context):
+    return UsageQuotaEventContext.from_internal_event(internal_event_context)
 
 
 @pytest.fixture(name="usage_quota_middleware")
@@ -56,7 +53,9 @@ def usage_quota_middleware_fixture(mock_app):
 
 
 @pytest.mark.asyncio
-async def test_skips_endpoint_in_skip_list(usage_quota_middleware, mock_event_context):
+async def test_skips_endpoint_in_skip_list(
+    usage_quota_middleware, internal_event_context
+):
     """Test that middleware skips usage quota check for endpoints in skip_endpoints list."""
     request = Request(
         {
@@ -75,7 +74,7 @@ async def test_skips_endpoint_in_skip_list(usage_quota_middleware, mock_event_co
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = mock_event_context
+        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
@@ -83,7 +82,7 @@ async def test_skips_endpoint_in_skip_list(usage_quota_middleware, mock_event_co
 
 
 @pytest.mark.asyncio
-async def test_skips_metrics_endpoint(usage_quota_middleware, mock_event_context):
+async def test_skips_metrics_endpoint(usage_quota_middleware, internal_event_context):
     """Test that /metrics endpoint is skipped."""
     request = Request(
         {
@@ -102,7 +101,7 @@ async def test_skips_metrics_endpoint(usage_quota_middleware, mock_event_context
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = mock_event_context
+        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
@@ -111,7 +110,7 @@ async def test_skips_metrics_endpoint(usage_quota_middleware, mock_event_context
 
 @pytest.mark.asyncio
 async def test_feature_flag_disabled_skips_usage_quota_check(
-    usage_quota_middleware, mock_event_context
+    usage_quota_middleware, internal_event_context
 ):
     """Test that middleware skips usage quota check when feature flag is disabled."""
     request = Request(
@@ -130,7 +129,7 @@ async def test_feature_flag_disabled_skips_usage_quota_check(
             new_callable=AsyncMock,
         ) as mock_check,
     ):
-        mock_ctx.get.return_value = mock_event_context
+        mock_ctx.get.return_value = internal_event_context
         mock_ff.return_value = False
 
         response = await usage_quota_middleware.dispatch(request, call_next)
@@ -143,7 +142,7 @@ async def test_feature_flag_disabled_skips_usage_quota_check(
 
 @pytest.mark.asyncio
 async def test_feature_flag_enabled_performs_usage_quota_check(
-    usage_quota_middleware, mock_event_context
+    usage_quota_middleware, internal_event_context, usage_quota_event_context
 ):
     """Test that middleware performs usage quota check when feature flag is enabled."""
     request = Request(
@@ -159,38 +158,20 @@ async def test_feature_flag_enabled_performs_usage_quota_check(
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
         patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
     ):
-        mock_ctx.get.return_value = mock_event_context
+        mock_ctx.get.return_value = internal_event_context
         mock_ff.return_value = True
 
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
     call_next.assert_called_once_with(request)
-    mock_check.assert_called_once_with(
-        UsageQuotaEventContext(
-            environment="test",
-            source="duo_chat",
-            instance_id="4398e2e6-012d-49d9-bada-d419458fe75f",
-            unique_instance_id=None,
-            instance_version="17.5.0",
-            host_name="gitlab.local",
-            project_id=789,
-            namespace_id=456,
-            user_id=None,
-            global_user_id="user-123",
-            root_namespace_id=456,
-            correlation_id="12345",
-            realm="saas",
-            deployment_type="saas",
-            feature_enablement_type="duo_pro",
-        )
-    )
+    mock_check.assert_called_once_with(usage_quota_event_context)
     mock_ff.assert_called_once_with(FeatureFlag.USAGE_QUOTA_LEFT_CHECK)
 
 
 @pytest.mark.asyncio
 async def test_middleware_disabled_skips_usage_quota_check(
-    mock_event_context, mock_app
+    internal_event_context, mock_app
 ):
     """Test that middleware skips usage quota check when middleware is disabled."""
     middleware = UsageQuotaMiddleware(
@@ -212,7 +193,7 @@ async def test_middleware_disabled_skips_usage_quota_check(
         ) as mock_ctx,
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
     ):
-        mock_ctx.get.return_value = mock_event_context
+        mock_ctx.get.return_value = internal_event_context
         mock_ff.return_value = True  # even if FF is on, middleware disabled → skip
         response = await middleware.dispatch(request, call_next)
 
@@ -222,7 +203,7 @@ async def test_middleware_disabled_skips_usage_quota_check(
 
 @pytest.mark.asyncio
 async def test_authorized_request_passes_through(
-    usage_quota_middleware, mock_event_context
+    usage_quota_middleware, internal_event_context
 ):
     """Test that an authorized request is allowed through."""
     request = Request(
@@ -239,7 +220,7 @@ async def test_authorized_request_passes_through(
         patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = mock_event_context
+        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
@@ -248,7 +229,7 @@ async def test_authorized_request_passes_through(
 
 @pytest.mark.asyncio
 async def test_no_usage_quota_left_returns_402(
-    usage_quota_middleware, mock_event_context
+    usage_quota_middleware, internal_event_context
 ):
     """Test that a usage_quota left request returns 402 status code."""
     request = Request(
@@ -265,7 +246,7 @@ async def test_no_usage_quota_left_returns_402(
         patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = mock_event_context
+        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 402
@@ -274,7 +255,7 @@ async def test_no_usage_quota_left_returns_402(
 
 @pytest.mark.asyncio
 async def test_no_usage_quota_left_response_format(
-    usage_quota_middleware, mock_event_context
+    usage_quota_middleware, internal_event_context
 ):
     """Test that 402 error response has correct JSON format."""
     request = Request(
@@ -291,7 +272,7 @@ async def test_no_usage_quota_left_response_format(
         patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = mock_event_context
+        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 402
@@ -303,7 +284,7 @@ async def test_no_usage_quota_left_response_format(
 
 @pytest.mark.asyncio
 async def test_dispatch_fails_open_on_timeout(
-    usage_quota_middleware, mock_event_context
+    usage_quota_middleware, internal_event_context
 ):
     """Test that dispatch allows request when timeout occurs (fail-open)."""
     request = Request(
@@ -320,7 +301,7 @@ async def test_dispatch_fails_open_on_timeout(
         patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = mock_event_context
+        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
@@ -328,7 +309,7 @@ async def test_dispatch_fails_open_on_timeout(
 
 
 @pytest.mark.asyncio
-async def test_customersdot_success_returns_true(mock_event_context):
+async def test_customersdot_success_returns_true(usage_quota_event_context):
     """Test that CustomersDot 200 response returns True (entitled)."""
     middleware = UsageQuotaMiddleware(
         app=AsyncMock(),
@@ -349,14 +330,16 @@ async def test_customersdot_success_returns_true(mock_event_context):
         mock_client.head.return_value = mock_response
         mock_client_cls.return_value = mock_client
 
-        result = await middleware.has_usage_quota_left(mock_event_context)
+        result = await middleware.has_usage_quota_left(usage_quota_event_context)
 
     assert result is True
 
 
 @pytest.mark.parametrize("status", [401, 402, 403])
 @pytest.mark.asyncio
-async def test_customersdot_denied_status_returns_false(mock_event_context, status):
+async def test_customersdot_denied_status_returns_false(
+    usage_quota_event_context, status
+):
     """Test that CustomersDot 401/402/403 responses return False (not entitled)."""
     UsageQuotaMiddleware.has_usage_quota_left.cache.clear()
 
@@ -380,14 +363,14 @@ async def test_customersdot_denied_status_returns_false(mock_event_context, stat
         mock_client.head.return_value = mock_response
         mock_client_cls.return_value = mock_client
 
-        result = await middleware.has_usage_quota_left(mock_event_context)
+        result = await middleware.has_usage_quota_left(usage_quota_event_context)
         assert result is False
 
     UsageQuotaMiddleware.has_usage_quota_left.cache.clear()
 
 
 @pytest.mark.asyncio
-async def test_customersdot_timeout_raises_exception(mock_event_context):
+async def test_customersdot_timeout_raises_exception(usage_quota_event_context):
     """Test that CustomersDot timeout raises TimeoutException (prevent caching)."""
     middleware = UsageQuotaMiddleware(
         app=AsyncMock(),
@@ -408,11 +391,13 @@ async def test_customersdot_timeout_raises_exception(mock_event_context):
         mock_client_cls.return_value = mock_client
 
         with pytest.raises(httpx.TimeoutException):
-            await middleware.has_usage_quota_left(mock_event_context)
+            await middleware.has_usage_quota_left(usage_quota_event_context)
 
 
 @pytest.mark.asyncio
-async def test_customersdot_unexpected_error_raises_exception(mock_event_context):
+async def test_customersdot_unexpected_error_raises_exception(
+    usage_quota_event_context,
+):
     """Test that unexpected error in CustomersDot call raises Exception."""
     middleware = UsageQuotaMiddleware(
         app=AsyncMock(),
@@ -433,4 +418,4 @@ async def test_customersdot_unexpected_error_raises_exception(mock_event_context
         mock_client_cls.return_value = mock_client
 
         with pytest.raises(RuntimeError):
-            await middleware.has_usage_quota_left(mock_event_context)
+            await middleware.has_usage_quota_left(usage_quota_event_context)
