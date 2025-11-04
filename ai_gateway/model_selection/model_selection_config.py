@@ -19,6 +19,8 @@ class LLMDefinition(BaseModel):
     name: str
     gitlab_identifier: str
     provider: Optional[str] = None
+    description: str
+    cost_indicator: str
     params: dict[str, Any] = {}
     family: list[str] = []
     deprecation: Optional[DeprecationInfo] = None
