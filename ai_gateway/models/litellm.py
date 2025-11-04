@@ -289,7 +289,7 @@ class LiteLlmChatModel(ChatModelBase):
             api_key = (provider_keys or {}).get("mistral_api_key")
 
         if provider == KindModelProvider.FIREWORKS:
-            api_key = (provider_keys or {}).get("mistral_api_key")
+            api_key = (provider_keys or {}).get("fireworks_api_key")
 
             endpoint, identifier = _get_fireworks_config(provider_endpoints or {}, name)
             identifier = f"fireworks_ai/{identifier}"
@@ -350,8 +350,9 @@ class LiteLlmTextGenModel(TextGenModelBase):
     @property
     def specifications(self):
         provider_spec = MODEL_SPECIFICATIONS.get(self.provider, {})
-        # assert type
-        assert isinstance(provider_spec, dict)
+        # graceful type guard
+        if not isinstance(provider_spec, dict):
+            return {}
         return provider_spec.get(self.model_name, {})
 
     async def generate(
@@ -385,7 +386,11 @@ class LiteLlmTextGenModel(TextGenModelBase):
                 raise LiteLlmInternalServerError.from_exception(ex)
 
             if should_stream:
-                assert isinstance(suggestion, CustomStreamWrapper)
+                if not isinstance(suggestion, CustomStreamWrapper):
+                    raise TypeError(
+                        f"Expected `CustomStreamWrapper` when streaming from provider "
+                        f"`{self.provider}`, but got `{type(suggestion).__name__}` instead. "
+                    )
                 return self._handle_stream(
                     suggestion,
                     watcher.finish,
@@ -541,7 +546,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
             api_key = (provider_keys or {}).get("mistral_api_key")
 
         if resolved_provider == KindModelProvider.FIREWORKS:
-            api_key = (provider_keys or {}).get("mistral_api_key")
+            api_key = (provider_keys or {}).get("fireworks_api_key")
 
             if not api_key:
                 raise ValueError("Fireworks API key is missing from configuration.")
