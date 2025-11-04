@@ -8,7 +8,7 @@ from starlette.responses import Response
 
 from ai_gateway.api.middleware.usage_quota import UsageQuotaMiddleware
 from lib.billing_events.context import UsageQuotaEventContext
-from lib.feature_flags import FeatureFlag
+from lib.feature_flags.context import current_feature_flag_context
 from lib.internal_events.context import EventContext
 
 
@@ -47,6 +47,13 @@ def mock_context(internal_event_context):
         yield
 
 
+@pytest.fixture(autouse=True)
+def stub_feature_flags():
+    token = current_feature_flag_context.set({"usage_quota_left_check"})
+    yield
+    current_feature_flag_context.reset(token)
+
+
 @pytest.fixture(name="usage_quota_middleware")
 def usage_quota_middleware_fixture(mock_app):
     """Create an UsageQuotaMiddleware instance for testing."""
@@ -73,12 +80,7 @@ async def test_skips_endpoint_in_skip_list(usage_quota_middleware):
         }
     )
     call_next = AsyncMock(return_value=Response(status_code=200))
-
-    with (
-        patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
-    ):
-        mock_ff.return_value = True
-        response = await usage_quota_middleware.dispatch(request, call_next)
+    response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
     call_next.assert_called_once_with(request)
@@ -96,12 +98,7 @@ async def test_skips_metrics_endpoint(usage_quota_middleware):
         }
     )
     call_next = AsyncMock(return_value=Response(status_code=200))
-
-    with (
-        patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
-    ):
-        mock_ff.return_value = True
-        response = await usage_quota_middleware.dispatch(request, call_next)
+    response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
     call_next.assert_called_once_with(request)
@@ -130,7 +127,6 @@ async def test_feature_flag_disabled_skips_usage_quota_check(usage_quota_middlew
     assert response.status_code == 200
     call_next.assert_called_once_with(request)
     mock_check.assert_not_called()
-    mock_ff.assert_called_once_with(FeatureFlag.USAGE_QUOTA_LEFT_CHECK)
 
 
 @pytest.mark.asyncio
@@ -148,18 +144,15 @@ async def test_feature_flag_enabled_performs_usage_quota_check(
         patch(
             "ai_gateway.api.middleware.usage_quota.current_event_context"
         ) as mock_ctx,
-        patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
         patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
     ):
         mock_ctx.get.return_value = internal_event_context
-        mock_ff.return_value = True
 
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
     call_next.assert_called_once_with(request)
     mock_check.assert_called_once_with(usage_quota_event_context)
-    mock_ff.assert_called_once_with(FeatureFlag.USAGE_QUOTA_LEFT_CHECK)
 
 
 @pytest.mark.asyncio
@@ -177,12 +170,7 @@ async def test_middleware_disabled_skips_usage_quota_check(mock_app):
         {"type": "http", "path": "/api/v1/chat", "method": "POST", "headers": []}
     )
     call_next = AsyncMock(return_value=Response(status_code=200))
-
-    with (
-        patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
-    ):
-        mock_ff.return_value = True  # even if FF is on, middleware disabled → skip
-        response = await middleware.dispatch(request, call_next)
+    response = await middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
     call_next.assert_called_once_with(request)
@@ -197,11 +185,7 @@ async def test_authorized_request_passes_through(usage_quota_middleware):
     call_next = AsyncMock(return_value=Response(status_code=200))
     mock_check = AsyncMock(return_value=True)
 
-    with (
-        patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
-        patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
-    ):
-        mock_ff.return_value = True
+    with (patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),):
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
@@ -217,11 +201,7 @@ async def test_no_usage_quota_left_returns_402(usage_quota_middleware):
     call_next = AsyncMock(return_value=Response(status_code=200))
     mock_check = AsyncMock(return_value=False)
 
-    with (
-        patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
-        patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
-    ):
-        mock_ff.return_value = True
+    with (patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),):
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 402
@@ -237,11 +217,7 @@ async def test_no_usage_quota_left_response_format(usage_quota_middleware):
     call_next = AsyncMock(return_value=Response(status_code=200))
     mock_check = AsyncMock(return_value=False)
 
-    with (
-        patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
-        patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
-    ):
-        mock_ff.return_value = True
+    with (patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),):
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 402
@@ -260,11 +236,7 @@ async def test_dispatch_fails_open_on_timeout(usage_quota_middleware):
     call_next = AsyncMock(return_value=Response(status_code=200))
     mock_check = AsyncMock(side_effect=httpx.TimeoutException("timeout"))
 
-    with (
-        patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
-        patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
-    ):
-        mock_ff.return_value = True
+    with (patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),):
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200

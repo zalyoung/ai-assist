@@ -1,7 +1,6 @@
 from datetime import datetime
 
 from asgi_correlation_id.context import correlation_id
-from starlette.authentication import AuthenticationError
 from starlette.datastructures import CommaSeparatedStrings
 from starlette.middleware.base import Request
 from starlette_context import context as starlette_context
