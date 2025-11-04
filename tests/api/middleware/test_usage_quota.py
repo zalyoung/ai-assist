@@ -38,6 +38,15 @@ def usage_quota_event_context_fixture(internal_event_context):
     return UsageQuotaEventContext.from_internal_event(internal_event_context)
 
 
+@pytest.fixture(autouse=True)
+def mock_context(internal_event_context):
+    with patch(
+        "ai_gateway.api.middleware.usage_quota.current_event_context"
+    ) as mock_ctx:
+        mock_ctx.get.return_value = internal_event_context
+        yield
+
+
 @pytest.fixture(name="usage_quota_middleware")
 def usage_quota_middleware_fixture(mock_app):
     """Create an UsageQuotaMiddleware instance for testing."""
@@ -53,9 +62,7 @@ def usage_quota_middleware_fixture(mock_app):
 
 
 @pytest.mark.asyncio
-async def test_skips_endpoint_in_skip_list(
-    usage_quota_middleware, internal_event_context
-):
+async def test_skips_endpoint_in_skip_list(usage_quota_middleware):
     """Test that middleware skips usage quota check for endpoints in skip_endpoints list."""
     request = Request(
         {
@@ -68,13 +75,9 @@ async def test_skips_endpoint_in_skip_list(
     call_next = AsyncMock(return_value=Response(status_code=200))
 
     with (
-        patch(
-            "ai_gateway.api.middleware.usage_quota.current_event_context"
-        ) as mock_ctx,
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
@@ -82,7 +85,7 @@ async def test_skips_endpoint_in_skip_list(
 
 
 @pytest.mark.asyncio
-async def test_skips_metrics_endpoint(usage_quota_middleware, internal_event_context):
+async def test_skips_metrics_endpoint(usage_quota_middleware):
     """Test that /metrics endpoint is skipped."""
     request = Request(
         {
@@ -95,13 +98,9 @@ async def test_skips_metrics_endpoint(usage_quota_middleware, internal_event_con
     call_next = AsyncMock(return_value=Response(status_code=200))
 
     with (
-        patch(
-            "ai_gateway.api.middleware.usage_quota.current_event_context"
-        ) as mock_ctx,
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
@@ -109,9 +108,7 @@ async def test_skips_metrics_endpoint(usage_quota_middleware, internal_event_con
 
 
 @pytest.mark.asyncio
-async def test_feature_flag_disabled_skips_usage_quota_check(
-    usage_quota_middleware, internal_event_context
-):
+async def test_feature_flag_disabled_skips_usage_quota_check(usage_quota_middleware):
     """Test that middleware skips usage quota check when feature flag is disabled."""
     request = Request(
         {"type": "http", "path": "/api/v1/chat", "method": "POST", "headers": []}
@@ -119,9 +116,6 @@ async def test_feature_flag_disabled_skips_usage_quota_check(
     call_next = AsyncMock(return_value=Response(status_code=200))
 
     with (
-        patch(
-            "ai_gateway.api.middleware.usage_quota.current_event_context"
-        ) as mock_ctx,
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
         patch.object(
             usage_quota_middleware,
@@ -129,7 +123,6 @@ async def test_feature_flag_disabled_skips_usage_quota_check(
             new_callable=AsyncMock,
         ) as mock_check,
     ):
-        mock_ctx.get.return_value = internal_event_context
         mock_ff.return_value = False
 
         response = await usage_quota_middleware.dispatch(request, call_next)
@@ -170,9 +163,7 @@ async def test_feature_flag_enabled_performs_usage_quota_check(
 
 
 @pytest.mark.asyncio
-async def test_middleware_disabled_skips_usage_quota_check(
-    internal_event_context, mock_app
-):
+async def test_middleware_disabled_skips_usage_quota_check(mock_app):
     """Test that middleware skips usage quota check when middleware is disabled."""
     middleware = UsageQuotaMiddleware(
         app=mock_app,
@@ -188,12 +179,8 @@ async def test_middleware_disabled_skips_usage_quota_check(
     call_next = AsyncMock(return_value=Response(status_code=200))
 
     with (
-        patch(
-            "ai_gateway.api.middleware.usage_quota.current_event_context"
-        ) as mock_ctx,
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
     ):
-        mock_ctx.get.return_value = internal_event_context
         mock_ff.return_value = True  # even if FF is on, middleware disabled → skip
         response = await middleware.dispatch(request, call_next)
 
@@ -202,9 +189,7 @@ async def test_middleware_disabled_skips_usage_quota_check(
 
 
 @pytest.mark.asyncio
-async def test_authorized_request_passes_through(
-    usage_quota_middleware, internal_event_context
-):
+async def test_authorized_request_passes_through(usage_quota_middleware):
     """Test that an authorized request is allowed through."""
     request = Request(
         {"type": "http", "path": "/api/v1/chat", "method": "POST", "headers": []}
@@ -213,14 +198,10 @@ async def test_authorized_request_passes_through(
     mock_check = AsyncMock(return_value=True)
 
     with (
-        patch(
-            "ai_gateway.api.middleware.usage_quota.current_event_context"
-        ) as mock_ctx,
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
         patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
@@ -228,9 +209,7 @@ async def test_authorized_request_passes_through(
 
 
 @pytest.mark.asyncio
-async def test_no_usage_quota_left_returns_402(
-    usage_quota_middleware, internal_event_context
-):
+async def test_no_usage_quota_left_returns_402(usage_quota_middleware):
     """Test that a usage_quota left request returns 402 status code."""
     request = Request(
         {"type": "http", "path": "/api/v1/chat", "method": "POST", "headers": []}
@@ -239,14 +218,10 @@ async def test_no_usage_quota_left_returns_402(
     mock_check = AsyncMock(return_value=False)
 
     with (
-        patch(
-            "ai_gateway.api.middleware.usage_quota.current_event_context"
-        ) as mock_ctx,
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
         patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 402
@@ -254,9 +229,7 @@ async def test_no_usage_quota_left_returns_402(
 
 
 @pytest.mark.asyncio
-async def test_no_usage_quota_left_response_format(
-    usage_quota_middleware, internal_event_context
-):
+async def test_no_usage_quota_left_response_format(usage_quota_middleware):
     """Test that 402 error response has correct JSON format."""
     request = Request(
         {"type": "http", "path": "/api/v1/chat", "method": "POST", "headers": []}
@@ -265,14 +238,10 @@ async def test_no_usage_quota_left_response_format(
     mock_check = AsyncMock(return_value=False)
 
     with (
-        patch(
-            "ai_gateway.api.middleware.usage_quota.current_event_context"
-        ) as mock_ctx,
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
         patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 402
@@ -283,9 +252,7 @@ async def test_no_usage_quota_left_response_format(
 
 
 @pytest.mark.asyncio
-async def test_dispatch_fails_open_on_timeout(
-    usage_quota_middleware, internal_event_context
-):
+async def test_dispatch_fails_open_on_timeout(usage_quota_middleware):
     """Test that dispatch allows request when timeout occurs (fail-open)."""
     request = Request(
         {"type": "http", "path": "/api/v1/chat", "method": "POST", "headers": []}
@@ -294,14 +261,10 @@ async def test_dispatch_fails_open_on_timeout(
     mock_check = AsyncMock(side_effect=httpx.TimeoutException("timeout"))
 
     with (
-        patch(
-            "ai_gateway.api.middleware.usage_quota.current_event_context"
-        ) as mock_ctx,
         patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
         patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
     ):
         mock_ff.return_value = True
-        mock_ctx.get.return_value = internal_event_context
         response = await usage_quota_middleware.dispatch(request, call_next)
 
     assert response.status_code == 200
