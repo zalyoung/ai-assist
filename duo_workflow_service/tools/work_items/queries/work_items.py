@@ -84,6 +84,71 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!) {
                             dueDate
                         }
                     }
+                    ... on WorkItemWidgetHierarchy {
+                        parent {
+                            id
+                            iid
+                        namespace {
+                            name
+                        }
+                        workItemType {
+                            name
+                        }
+                        title
+                        state
+                        createdAt
+                        closedAt
+                        webUrl
+                        }
+                        children(first: $pageSize, after: $endCursor) {
+                            pageInfo {
+                                hasNextPage
+                                hasPreviousPage
+                                startCursor
+                                endCursor
+                            }
+                            count
+                            nodes {
+                                id
+                                iid
+                                workItemType {
+                                    name
+                                }
+                                namespace {
+                                    name
+                                }
+                                title
+                                state
+                                createdAt
+                                closedAt
+                                webUrl
+                            }
+                        }
+                        ancestors(first: $pageSize, after: $endCursor) {
+                            pageInfo {
+                                hasNextPage
+                                hasPreviousPage
+                                startCursor
+                                endCursor
+                            }
+                            count
+                            nodes {
+                                id
+                                iid
+                                workItemType {
+                                name
+                                }
+                                namespace {
+                                name
+                                }
+                                title
+                                state
+                                createdAt
+                                closedAt
+                                webUrl
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -175,6 +240,72 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!) {
                             title
                             startDate
                             dueDate
+                        }
+                    }
+                }
+                    ... on WorkItemWidgetHierarchy {
+                        parent {
+                        id
+                        iid
+                        namespace {
+                            name
+                        }
+                        workItemType {
+                            name
+                        }
+                        title
+                        state
+                        createdAt
+                        closedAt
+                        webUrl
+                        }
+                        children(first: $pageSize, after: $endCursor) {
+                            pageInfo {
+                                hasNextPage
+                                hasPreviousPage
+                                startCursor
+                                endCursor
+                            }
+                            count
+                            nodes {
+                                id
+                                iid
+                                workItemType {
+                                name
+                                }
+                                namespace {
+                                name
+                                }
+                                title
+                                state
+                                createdAt
+                                closedAt
+                                webUrl
+                            }
+                        }
+                        ancestors(first: $pageSize, after: $endCursor) {
+                            pageInfo {
+                                hasNextPage
+                                hasPreviousPage
+                                startCursor
+                                endCursor
+                            }
+                            count
+                            nodes {
+                                id
+                                iid
+                                workItemType {
+                                name
+                                }
+                                namespace {
+                                name
+                                }
+                                title
+                                state
+                                createdAt
+                                closedAt
+                                webUrl
+                            }
                         }
                     }
                 }
