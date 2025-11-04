@@ -1,4 +1,4 @@
-from typing import FrozenSet, override
+from typing import override
 from urllib.parse import urljoin
 
 import httpx
@@ -20,23 +20,6 @@ from lib.internal_events.context import current_event_context
 
 
 class UsageQuotaMiddleware(BaseHTTPMiddleware):
-    CDOT_RESOLVE_PARAM_KEYS: FrozenSet[str] = frozenset(
-        {
-            "environment",
-            "source",
-            "realm",
-            "instance_id",
-            "unique_instance_id",
-            "feature_enablement_type",
-            "host_name",
-            "instance_version",
-            "global_user_id",
-            "user_id",
-            "project_id",
-            "namespace_id",
-        }
-    )
-
     def __init__(
         self,
         app: ASGIApp,

@@ -117,6 +117,7 @@ async def test_middleware_set_context(internal_event_middleware):
                 (X_GITLAB_INTERFACE.lower().encode(), b"duo_chat"),
                 (X_GITLAB_ROOT_NAMESPACE_ID.lower().encode(), b""),
             ],
+            "user": None,
         }
     )
     scope = request.scope
@@ -210,6 +211,7 @@ async def test_middleware_set_context_feature_enabled_by_namespace_ids(
             "type": "http",
             "path": "/api/endpoint",
             "headers": headers,
+            "user": None,
         }
     )
     scope = request.scope
@@ -253,6 +255,7 @@ async def test_middleware_missing_headers(internal_event_middleware):
             "headers": [
                 (b"user-agent", b"TestAgent"),
             ],
+            "user": None,
         }
     )
     scope = request.scope

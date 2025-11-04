@@ -55,6 +55,7 @@ class UsageQuotaEventContext(BaseModel):
     correlation_id: Optional[str] = None
     realm: Optional[str] = None
     deployment_type: Optional[str] = None
+    feature_enablement_type: Optional[str] = None
 
     @classmethod
     def from_internal_event(cls, internal_event_context: EventContext) -> Self:
