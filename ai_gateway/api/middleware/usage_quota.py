@@ -14,8 +14,9 @@ from ai_gateway.instrumentators.usage_quota import (
     USAGE_QUOTA_CUSTOMERSDOT_LATENCY_SECONDS,
     USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL,
 )
+from lib.billing_events.context import UsageQuotaEventContext
 from lib.feature_flags import FeatureFlag, is_feature_enabled
-from lib.internal_events.context import EventContext, current_event_context
+from lib.internal_events.context import current_event_context
 
 
 class UsageQuotaMiddleware(BaseHTTPMiddleware):
@@ -70,9 +71,12 @@ class UsageQuotaMiddleware(BaseHTTPMiddleware):
 
         event_context = current_event_context.get()
         realm = getattr(event_context, "realm", "unknown")
+        usage_quota_event_context = UsageQuotaEventContext.from_internal_event(
+            event_context
+        )
 
         try:
-            has_usage_quota = await self.has_usage_quota_left(event_context)
+            has_usage_quota = await self.has_usage_quota_left(usage_quota_event_context)
         except httpx.HTTPError:
             has_usage_quota = True
             USAGE_QUOTA_CHECK_TOTAL.labels(result="fail_open", realm=realm).inc()
@@ -94,13 +98,9 @@ class UsageQuotaMiddleware(BaseHTTPMiddleware):
         return response
 
     @cached(cache=TTLCache(maxsize=10_000, ttl=3600))
-    async def has_usage_quota_left(self, context: EventContext) -> bool:
+    async def has_usage_quota_left(self, context: UsageQuotaEventContext) -> bool:
         realm = getattr(context, "realm", "unknown")
-        params = context.model_dump(
-            include=set(self.CDOT_RESOLVE_PARAM_KEYS),
-            exclude_none=True,
-            exclude_unset=True,
-        )
+        params = context.model_dump(exclude_none=True, exclude_unset=True)
 
         try:
             async with httpx.AsyncClient(
