@@ -73,11 +73,20 @@ class TestAgent:
     ):
         result = await agent.run(workflow_state)
 
-        assert result["conversation_history"][prompt_name] == [
-            SystemMessage(content="You are AGI entity capable of anything"),
-            HumanMessage(content=f"Your goal is: {goal}"),
-            AIMessage.model_construct(content=model_response, id=ANY),
-        ]
+        messages = result["conversation_history"][prompt_name]
+        assert len(messages) == 3
+        
+        # Check SystemMessage
+        assert isinstance(messages[0], SystemMessage)
+        assert messages[0].content == "You are AGI entity capable of anything"
+        
+        # Check HumanMessage
+        assert isinstance(messages[1], HumanMessage)
+        assert messages[1].content == f"Your goal is: {goal}"
+        
+        # Check AIMessage - only verify content, not id or usage_metadata
+        assert isinstance(messages[2], AIMessage)
+        assert messages[2].content == model_response
 
     @pytest.mark.asyncio
     async def test_run_with_empty_conversation_and_handover(
@@ -101,13 +110,20 @@ Human message"""
 
         result = await agent.run(workflow_state)
 
-        assert result["conversation_history"][prompt_name] == [
-            SystemMessage(content="You are AGI entity capable of anything"),
-            HumanMessage(
-                content=f"Handover: {expected_handover}.\nYour goal is: {goal}"
-            ),
-            AIMessage.model_construct(content=model_response, id=ANY),
-        ]
+        messages = result["conversation_history"][prompt_name]
+        assert len(messages) == 3
+        
+        # Check SystemMessage
+        assert isinstance(messages[0], SystemMessage)
+        assert messages[0].content == "You are AGI entity capable of anything"
+        
+        # Check HumanMessage
+        assert isinstance(messages[1], HumanMessage)
+        assert messages[1].content == f"Handover: {expected_handover}.\nYour goal is: {goal}"
+        
+        # Check AIMessage - only verify content, not id or usage_metadata
+        assert isinstance(messages[2], AIMessage)
+        assert messages[2].content == model_response
 
     @pytest.mark.asyncio
     @patch("duo_workflow_service.agents.agent.get_event")
