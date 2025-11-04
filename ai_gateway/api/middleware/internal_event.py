@@ -56,13 +56,9 @@ class InternalEventMiddleware:
         feature_enabled_by_namespace_ids = self._extract_namespace_ids(request)
         unique_instance_id = None
 
-        try:
-            user = request.user
-            if hasattr(user, "claims") and user.claims:
-                unique_instance_id = user.claims.gitlab_instance_uid
-
-        except AuthenticationError:
-            user = None
+        user = request.user
+        if hasattr(user, "claims") and user.claims:
+            unique_instance_id = user.claims.gitlab_instance_uid
 
         # EventContext uses Pydantic which coerces int and string to boolean type
         # Reference: https://docs.pydantic.dev/latest/api/standard_library_types/#booleans
