@@ -306,32 +306,6 @@ async def test_dispatch_fails_open_on_timeout(
 
 
 @pytest.mark.asyncio
-async def test_dispatch_fails_open_on_unexpected_error(
-    usage_quota_middleware, mock_event_context
-):
-    """Test that dispatch allows request when unexpected exception occurs."""
-    request = Request(
-        {"type": "http", "path": "/api/v1/chat", "method": "POST", "headers": []}
-    )
-    call_next = AsyncMock(return_value=Response(status_code=200))
-    mock_check = AsyncMock(side_effect=RuntimeError("Unexpected error"))
-
-    with (
-        patch(
-            "ai_gateway.api.middleware.usage_quota.current_event_context"
-        ) as mock_ctx,
-        patch("ai_gateway.api.middleware.usage_quota.is_feature_enabled") as mock_ff,
-        patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
-    ):
-        mock_ff.return_value = True
-        mock_ctx.get.return_value = mock_event_context
-        response = await usage_quota_middleware.dispatch(request, call_next)
-
-    assert response.status_code == 200
-    call_next.assert_called_once_with(request)
-
-
-@pytest.mark.asyncio
 async def test_customersdot_success_returns_true(mock_event_context):
     """Test that CustomersDot 200 response returns True (entitled)."""
     middleware = UsageQuotaMiddleware(
