@@ -96,9 +96,8 @@ class UsageQuotaMiddleware(BaseHTTPMiddleware):
                 ).time():
                     response = await client.head(url, params=params)
 
-                response.raise_for_status()
-
                 status = response.status_code
+
                 if status == httpx.codes.OK:
                     USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL.labels(
                         outcome="success", status="200"
@@ -113,6 +112,10 @@ class UsageQuotaMiddleware(BaseHTTPMiddleware):
                         outcome="denied", status=str(status)
                     ).inc()
                     return False
+
+                response.raise_for_status()
+
+                return True
 
         except httpx.TimeoutException as e:
             USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL.labels(
