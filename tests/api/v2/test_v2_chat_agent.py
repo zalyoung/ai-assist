@@ -301,7 +301,12 @@ class TestReActAgentStream:
         json_params = agent_request.model_dump(mode="json")
         if model_metadata:
             json_params["model_metadata"] = model_metadata.model_dump(
-                exclude={"llm_definition_params", "family", "friendly_name"},
+                exclude={
+                    "llm_definition_params",
+                    "family",
+                    "friendly_name",
+                    "prompt_variant",
+                },
                 mode="json",
             )
 
@@ -414,7 +419,6 @@ class TestReActAgentStream:
         mock_create_event_stream.side_effect = dynamic_side_effect
 
         mock_now = datetime(2024, 12, 25)
-        expected_date_string = "Wednesday, December 25, 2024"
 
         with patch("ai_gateway.api.v2.chat.agent.datetime") as mock_datetime:
             mock_datetime.now.return_value = mock_now
@@ -428,7 +432,12 @@ class TestReActAgentStream:
                 json={
                     "messages": [m.model_dump(mode="json") for m in messages],
                     "model_metadata": model_metadata.model_dump(
-                        exclude={"llm_definition_params", "family", "friendly_name"},
+                        exclude={
+                            "llm_definition_params",
+                            "family",
+                            "friendly_name",
+                            "prompt_variant",
+                        },
                         mode="json",
                     ),
                     "unavailable_resources": unavailable_resources,
@@ -439,22 +448,6 @@ class TestReActAgentStream:
             chunk_to_model(chunk, AgentToolAction)
             for chunk in response.text.strip().split("\n")
         ]
-
-        agent_inputs = ReActAgentInputs(
-            messages=messages,
-            agent_scratchpad=[
-                AgentStep(
-                    action=AgentToolAction(
-                        thought="thought",
-                        tool="tool",
-                        tool_input="tool_input",
-                    ),
-                    observation="observation",
-                )
-            ],
-            unavailable_resources=unavailable_resources,
-            current_date=expected_date_string,
-        )
 
         assert response.status_code == 200
         assert actual_actions == expected_actions
@@ -710,7 +703,12 @@ class TestReActAgentStream:
 
         if model_metadata:
             json_params["model_metadata"] = model_metadata.model_dump(
-                exclude={"llm_definition_params", "family", "friendly_name"},
+                exclude={
+                    "llm_definition_params",
+                    "family",
+                    "friendly_name",
+                    "prompt_variant",
+                },
                 mode="json",
             )
 
