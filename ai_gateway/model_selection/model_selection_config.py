@@ -15,7 +15,10 @@ class LLMDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
+    provider: str
     gitlab_identifier: str
+    description: str
+    cost_indicator: str
     params: dict[str, Any] = {}
     family: list[str] = []
 
