@@ -73,11 +73,16 @@ class TestAgent:
     ):
         result = await agent.run(workflow_state)
 
-        assert result["conversation_history"][prompt_name] == [
-            SystemMessage(content="You are AGI entity capable of anything"),
-            HumanMessage(content=f"Your goal is: {goal}"),
-            AIMessage.model_construct(content=model_response, id=ANY),
-        ]
+        conversation_history = result["conversation_history"][prompt_name]
+        assert len(conversation_history) == 3
+        assert isinstance(conversation_history[0], SystemMessage)
+        assert conversation_history[0].content == "You are AGI entity capable of anything"
+        assert isinstance(conversation_history[1], HumanMessage)
+        assert conversation_history[1].content == f"Your goal is: {goal}"
+        assert isinstance(conversation_history[2], AIMessage)
+        assert conversation_history[2].content == model_response
+        assert conversation_history[2].additional_kwargs == {}
+        assert conversation_history[2].response_metadata == {}
 
     @pytest.mark.asyncio
     async def test_run_with_empty_conversation_and_handover(
