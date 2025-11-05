@@ -211,6 +211,20 @@ async def test_workflow_run(
     assert mock_run_tool_node_class.call_count == 1
     assert mock_run_tool_node_class.return_value.run.call_count == 1
 
+    # Verify git push options are configured
+    run_tool_node_calls = mock_run_tool_node_class.call_args_list
+    assert len(run_tool_node_calls) == 1
+    git_actions_call = run_tool_node_calls[0]
+    input_parser = git_actions_call[1]["input_parser"]
+    git_commands = input_parser(None)
+    
+    # Find the push command
+    push_command = next((cmd for cmd in git_commands if cmd["command"] == "push"), None)
+    assert push_command is not None, "Push command not found in git actions"
+    assert "args" in push_command, "Push command should have args"
+    assert "-o merge_request.squash" in push_command["args"], "Push command should include squash option"
+    assert "-o merge_request.remove_source_branch" in push_command["args"], "Push command should include remove_source_branch option"
+
     assert workflow.is_done
 
 

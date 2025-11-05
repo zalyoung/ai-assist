@@ -280,6 +280,7 @@ class Workflow(AbstractWorkflow):
                     {
                         "repository_url": self._project["http_url_to_repo"],  # type: ignore[index]
                         "command": "push",
+                        "args": "-o merge_request.squash -o merge_request.remove_source_branch",
                     },
                 ],
                 output_parser=_git_output,  # type: ignore
