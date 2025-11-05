@@ -16,6 +16,8 @@ Given an issue by Human and a set of tools available to you:
 _This MR was created by Duo in [Session {{workflow_id}}]({{session_url}})_
 ## Changes
 - [List key changes based on issue requirements]"
+            - squash: true (to combine all commits into a single commit when merging)
+            - remove_source_branch: true (to automatically delete the source branch after merge)
     5. Call the {{handover_tool_name}} tool with your complete analysis.
 
 GitLab issue description:
