@@ -9,7 +9,7 @@ from pydantic import AnyUrl
 
 from ai_gateway.config import ConfigModelLimits
 from ai_gateway.model_metadata import create_model_metadata
-from ai_gateway.model_selection.model_selection_config import ModelSelectionConfig
+from ai_gateway.model_selection.model_selection_config import ModelSelectionConfig, LLMDefinition
 from ai_gateway.prompts import Prompt
 from ai_gateway.prompts.config import ChatOpenAIParams, ModelClassProvider
 from ai_gateway.prompts.registry import (
@@ -18,6 +18,14 @@ from ai_gateway.prompts.registry import (
     feature_setting_for_prompt_id,
 )
 
+
+@pytest.fixture(scope="module")
+def model_config():
+    config = ModelSelectionConfig()
+    return {
+        "llm_definitions": config.get_llm_definitions(),
+        "unit_primitive_config_map": config.get_unit_primitive_config_map(),
+    }
 
 @pytest.fixture(autouse=True, scope="module")
 def patch_env():
@@ -49,7 +57,66 @@ def config_values_fixture(assets_dir):
     }
 
 
-def test_container(mock_ai_gateway_container: containers.DeclarativeContainer):
+def check_family_directories(path: Path, prompt_id: str, model_config: dict) -> None:
+    family_dirs = {f.parent.name for f in path.glob("*/*.yml")}
+    
+    feature_setting = feature_setting_for_prompt_id(prompt_id)
+    
+    _validate_selectable_models(
+        feature_setting,
+        model_config["llm_definitions"],
+        model_config["unit_primitive_config_map"],
+        family_dirs,
+        path.name
+    )
+
+
+def _validate_selectable_models(
+    feature_setting: str,
+    llm_definitions: dict[str, LLMDefinition],
+    unit_primitive_config_map: dict,
+    family_dirs: set[str],
+    path_name: str
+) -> None:
+    """Validate selectable models for a specific feature setting."""
+    
+    # Legacy family identifiers that don't require prompt directories
+    IGNORED_FAMILIES = {"claude_3"}
+    
+    if feature_setting not in unit_primitive_config_map:
+        return
+    
+    unit_primitive_config = unit_primitive_config_map[feature_setting]
+    
+    for selectable_model_id in unit_primitive_config.selectable_models:
+        assert selectable_model_id in llm_definitions, (
+            f"Selectable model '{selectable_model_id}' for feature '{feature_setting}' "
+            f"is not defined in models.yml"
+        )
+        
+        llm_def = llm_definitions[selectable_model_id]
+        family_list = llm_def.family if llm_def.family else []
+        
+        # Skip validation if model has no family defined
+        if not family_list:
+            continue
+        
+        # Claude_3 model was introduced to ignore anthropic as base provider
+        # TODO: remove the following base prompts to prevent adding this to ignore list
+        relevant_families = [f for f in family_list if f not in IGNORED_FAMILIES]
+        if not relevant_families:
+            continue
+        
+        missing_families = [f for f in relevant_families if f not in family_dirs]
+        assert not missing_families, (
+            f"Selectable model '{selectable_model_id}' ({llm_def.name}) "
+            f"for feature '{feature_setting}' is missing prompt directories for families: {missing_families}.\n"
+            f"Expected all families {relevant_families} to have directories in '{path_name}'.\n"
+            f"Available directories: {sorted(family_dirs)}"
+        )
+
+
+def test_container(mock_ai_gateway_container: containers.DeclarativeContainer, model_config):
     prompts = cast(providers.Container, mock_ai_gateway_container.pkg_prompts)
     registry = cast(LocalPromptRegistry, prompts.prompt_registry())
 
@@ -64,12 +131,14 @@ def test_container(mock_ai_gateway_container: containers.DeclarativeContainer):
             }
         }
     )
-
-    unit_primitive_config_map = ModelSelectionConfig().get_unit_primitive_config_map()
+    unit_primitive_config_map = model_config["unit_primitive_config_map"]
     prompts_dir = Path(
         sys.modules[LocalPromptRegistry.__module__].__file__ or ""
     ).parent
     prompts_definitions_dir = prompts_dir / "definitions"
+
+    validated_prompt_ids = set()
+
     # Iterate over every file in the prompts definitions directory. Make sure
     # they're loaded into the registry and that the resulting Prompts are valid.
     for path in prompts_definitions_dir.glob("**"):
@@ -81,6 +150,11 @@ def test_container(mock_ai_gateway_container: containers.DeclarativeContainer):
         prompt_id_with_model_name = path.relative_to(prompts_definitions_dir)
         prompt_id = str(prompt_id_with_model_name.parent)
         model_name = prompt_id_with_model_name.name
+
+        if prompt_id not in validated_prompt_ids:
+            prompt_path = prompts_definitions_dir / prompt_id
+            check_family_directories(prompt_path, prompt_id, model_config)
+            validated_prompt_ids.add(prompt_id)
 
         # Check every existing version
         for version in versions:
