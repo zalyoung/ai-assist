@@ -191,7 +191,6 @@ models:
       max_tokens: 4_096
 
   - name: "General"
-    provider: "Anthropic"
     gitlab_identifier: "general" # For backwards compatibility with requests asking for [prompt_id]/general
     description: "Highly capable model for coding, analysis, and creative tasks."
     cost_indicator: "$$$"
@@ -286,7 +285,6 @@ models:
       max_tokens: 4_096
 
   - name: "Amazon Q"
-    provider: "AWS"
     gitlab_identifier: amazon_q
     description: "Enterprise-focused model integrated with AWS services."
     cost_indicator: "$$"
@@ -296,7 +294,6 @@ models:
       model: amazon_q
 
   - name: "Mistral"
-    provider: "Mistral AI"
     gitlab_identifier: mistral
     description: "Open-source alternative with strong multilingual support."
     cost_indicator: "$$"
@@ -320,7 +317,6 @@ models:
       max_tokens: 4_096
 
   - name: "Codestral"
-    provider: "Mistral AI"
     gitlab_identifier: codestral
     description: "Code-specialized model for development tasks."
     cost_indicator: "$$"
@@ -333,7 +329,6 @@ models:
       max_tokens: 4_096
 
   - name: "Llama 3"
-    provider: "Meta"
     gitlab_identifier: llama3
     description: "Open-source model for general tasks."
     cost_indicator: "$"
@@ -345,7 +340,6 @@ models:
       max_tokens: 4_096
 
   - name: "Code Llama"
-    provider: "Meta"
     gitlab_identifier: codellama
     description: "Open-source model for coding tasks."
     cost_indicator: "$"
@@ -357,7 +351,6 @@ models:
       max_tokens: 4_096
 
   - name: "GPT"
-    provider: "OpenAI"
     gitlab_identifier: gpt
     description: "General-purpose model for various tasks."
     cost_indicator: "$$"
@@ -369,7 +362,6 @@ models:
       max_tokens: 4_096
 
   - name: "CodeGemma"
-    provider: "Google"
     gitlab_identifier: codegemma
     description: "Google's code-focused model for programming assistance."
     cost_indicator: "$"
@@ -381,7 +373,6 @@ models:
       max_tokens: 4_096
 
   - name: "DeepSeek Coder"
-    provider: "DeepSeek"
     gitlab_identifier: deepseekcoder
     description: "Specialized for complex code understanding and generation."
     cost_indicator: "$$"
