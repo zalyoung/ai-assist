@@ -92,7 +92,7 @@ class AgentNode:
         history = self._prompt._trim_conversation_history(
             messages=history,
             component_name=self._component_name,
-            max_context_tokens=self._prompt.max_context_tokens
+            max_context_tokens=self._prompt.max_context_tokens,
         )
 
         while True:

@@ -14,6 +14,7 @@ from ai_gateway.api.auth_utils import StarletteUser
 from ai_gateway.prompts import BasePromptRegistry, prompt_template_to_messages
 from ai_gateway.prompts.config.base import PromptConfig
 from duo_workflow_service.agents.base import BaseAgent
+from duo_workflow_service.conversation.trimmer import trim_conversation_history
 from duo_workflow_service.entities.event import WorkflowEvent, WorkflowEventType
 from duo_workflow_service.entities.state import (
     DuoWorkflowStateType,
@@ -30,7 +31,6 @@ from duo_workflow_service.monitoring import duo_workflow_metrics
 from duo_workflow_service.tools.handover import HandoverTool
 from duo_workflow_service.tracking.errors import log_exception
 from lib.internal_events.event_enum import CategoryEnum
-from duo_workflow_service.conversation.trimmer import trim_conversation_history
 
 log = structlog.stdlib.get_logger("agent_v2")
 
