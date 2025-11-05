@@ -11,6 +11,7 @@ from typing import (
     overload,
 )
 
+import structlog
 from gitlab_cloud_connector import (
     CloudConnectorUser,
     GitLabUnitPrimitive,
@@ -53,6 +54,8 @@ Output = TypeVar("Output")
 
 jinja_loader = PackageLoader("ai_gateway.prompts", "definitions")
 jinja_env = SandboxedEnvironment(loader=jinja_loader)
+
+log = structlog.stdlib.get_logger("prompts")
 
 
 def _get_jinja2_variables_from_template(template: str) -> set[str]:
@@ -131,6 +134,8 @@ class Prompt(RunnableBinding[Input, Output]):
             model_factory, config.model, model_metadata, disable_streaming
         )
 
+        prompt_kwargs = self._build_prompt_kwargs(model_metadata)
+
         if tools and isinstance(model, BaseChatModel):
             model = model.bind_tools(tools, tool_choice=tool_choice)  # type: ignore[assignment]
 
@@ -141,7 +146,7 @@ class Prompt(RunnableBinding[Input, Output]):
         )
         chain = cast(
             Runnable[Input, Output],
-            prompt
+            prompt.bind(**prompt_kwargs)
             | model.bind(**model_kwargs).with_config(
                 callbacks=[PromptLoggingHandler()]
             ),
@@ -168,6 +173,22 @@ class Prompt(RunnableBinding[Input, Output]):
             **(model_metadata.to_params() if model_metadata else {}),
         }
 
+    def _build_prompt_kwargs(
+        self,
+        model_metadata: Optional[TypeModelMetadata],
+    ) -> Mapping[str, Any]:
+        ret = {}
+
+        if model_metadata:
+            ret["has_prompt_caching_support"] = (
+                model_metadata.llm_definition_params.get("prompt_caching_support")
+                == "true"
+            )
+        else:
+            ret["has_prompt_caching_support"] = False
+
+        return ret
+
     def _build_model(
         self,
         model_factory: TypeModelFactory,
@@ -181,6 +202,8 @@ class Prompt(RunnableBinding[Input, Output]):
         ).copy()
         # Exclude model_class_provider as it's used for factory selection, not model instantiation
         llm_params.pop("model_class_provider", None)
+        # Exclude prompt_caching_support as it's used in prompt builder, not model instantiation
+        llm_params.pop("prompt_caching_support", None)
 
         model_factory_args = {
             "disable_streaming": disable_streaming,
@@ -277,10 +300,6 @@ class Prompt(RunnableBinding[Input, Output]):
         watcher: ModelRequestInstrumentator.WatchContainer,
         usage_metadata: dict[str, UsageMetadata],
     ) -> None:
-
-        get_request_logger("prompt").info(
-            f"LLM call finished with token usage: {usage_metadata}"
-        )
         checkpointer = get_workflow_checkpointer()
         if self.internal_event_client is None and checkpointer is None:
             return
@@ -297,27 +316,46 @@ class Prompt(RunnableBinding[Input, Output]):
                     completion_tokens=usage["output_tokens"],
                 )
 
+            # Access langchain usage_metadata for optional cache
+            # specific token details
+            input_token_details = usage.get("input_token_details", {})
+            cache_creation = input_token_details.get("cache_creation", 0)
+            cache_read = input_token_details.get("cache_read", 0)
+
+            # Optional event tracking for TTL prompt caching
+            ephemeral_5m_input_tokens = input_token_details.get(
+                "ephemeral_5m_input_tokens", 0
+            )
+            ephemeral_1h_input_tokens = input_token_details.get(
+                "ephemeral_1h_input_tokens", 0
+            )
+
+            token_usage_data = {
+                "model_engine": self.model_engine,
+                "model_name": model,
+                "model_provider": self.model_provider,
+                "input_tokens": usage["input_tokens"],
+                "output_tokens": usage["output_tokens"],
+                "total_tokens": usage["total_tokens"],
+            }
+
+            token_cache_usage_data = {
+                "cache_read": cache_read,
+                "cache_creation": cache_creation,
+                "ephemeral_5m_input_tokens": ephemeral_5m_input_tokens,
+                "ephemeral_1h_input_tokens": ephemeral_1h_input_tokens,
+            }
+
+            log.info(
+                "LLM call finished with token usage",
+                **token_usage_data,
+                **token_cache_usage_data,
+            )
+
             for unit_primitive in self.unit_primitives:
-                # Access langchain usage_metadata for optional cache
-                # specific token details
-                input_token_details = usage.get("input_token_details", {})
-                cache_creation = input_token_details.get("cache_creation", 0)
-                cache_read = input_token_details.get("cache_read", 0)
-
-                # Optional event tracking for TTL prompt caching
-                ephemeral_5m_input_tokens = input_token_details.get(
-                    "ephemeral_5m_input_tokens", 0
-                )
-                ephemeral_1h_input_tokens = input_token_details.get(
-                    "ephemeral_1h_input_tokens", 0
-                )
-
                 additional_properties = InternalEventAdditionalProperties(
                     label="cache_details",
-                    cache_read=cache_read,
-                    cache_creation=cache_creation,
-                    ephemeral_5m_input_tokens=ephemeral_5m_input_tokens,
-                    ephemeral_1h_input_tokens=ephemeral_1h_input_tokens,
+                    **token_cache_usage_data,
                     **self.internal_event_extra,
                 )
 
@@ -325,13 +363,8 @@ class Prompt(RunnableBinding[Input, Output]):
                     self.internal_event_client.track_event(
                         f"token_usage_{unit_primitive}",
                         category=__name__,
-                        input_tokens=usage["input_tokens"],
-                        output_tokens=usage["output_tokens"],
-                        total_tokens=usage["total_tokens"],
-                        model_engine=self.model_engine,
-                        model_name=model,
-                        model_provider=self.model_provider,
                         additional_properties=additional_properties,
+                        **token_usage_data,
                     )
 
     @classmethod

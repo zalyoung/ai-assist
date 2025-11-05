@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any, Optional, Union
+from typing import Any, Optional
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.prompt_values import ChatPromptValue, PromptValue
@@ -9,14 +9,19 @@ from langchain_core.runnables import Runnable, RunnableConfig
 from ai_gateway.model_metadata import current_model_metadata_context
 from ai_gateway.prompts import Prompt, jinja2_formatter
 from ai_gateway.prompts.config.base import PromptConfig
-from ai_gateway.prompts.config.models import ModelClassProvider
 from duo_workflow_service.entities.state import ChatWorkflowState
 from duo_workflow_service.gitlab.gitlab_api import Namespace, Project
 from duo_workflow_service.gitlab.gitlab_service_context import GitLabServiceContext
 from duo_workflow_service.slash_commands.goal_parser import parse as slash_command_parse
+from lib.feature_flags import FeatureFlag, is_feature_enabled
+from lib.prompts.caching import is_enabled as is_prompts_caching_enabled
 
 
 class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
+    # NOTE: Do NOT set `ttl` field explicitly to the cache control because it raises an error on Claude on VertexAI.
+    # Omitting `ttl` falls back to the default TTL which is 5m expiration.
+    DEFAULT_CACHE_CONTROL = {"type": "ephemeral"}
+
     def __init__(self, config: PromptConfig):
         self.prompt_template = config.prompt_template
 
@@ -24,6 +29,7 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
         self,
         input: ChatWorkflowState,
         config: Optional[RunnableConfig] = None,  # pylint: disable=unused-argument
+        has_prompt_caching_support: Optional[bool] = False,
         **_kwargs: Any,
     ) -> PromptValue:
         messages: list[BaseMessage] = []
@@ -33,8 +39,12 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
 
         # Get GitLab instance info from context
         gitlab_instance_info = GitLabServiceContext.get_current_instance_info()
-
         model_metadata = current_model_metadata_context.get()
+
+        conversation_caching_enabled = (
+            is_feature_enabled(FeatureFlag.FULL_CONVERSATION_CACHING_FOR_AGENTIC_CHAT)
+            and is_prompts_caching_enabled()
+        )
 
         # Handle system messages with static and dynamic parts
         # Create separate system messages for static and dynamic parts
@@ -64,18 +74,11 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
                 ),
             )
             # Always cache static system prompt for Anthropic models
-            is_anthropic = _kwargs.get("is_anthropic_model", False)
-            if is_anthropic:
-                cached_static_content: list[Union[str, dict]] = [
-                    {
-                        "text": static_content_text,
-                        "type": "text",
-                        "cache_control": {"type": "ephemeral", "ttl": "5m"},
-                    }
-                ]
-                messages.append(SystemMessage(content=cached_static_content))
-            else:
-                messages.append(SystemMessage(content=static_content_text))
+            system_msg = SystemMessage(content=static_content_text)
+            if has_prompt_caching_support:
+                self._annotate_cache_control(system_msg)
+
+            messages.append(system_msg)
 
         if "system_dynamic" in self.prompt_template:
             dynamic_content = jinja2_formatter(
@@ -111,7 +114,31 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
             else:
                 messages.append(m)  # AIMessage or ToolMessage
 
+        if has_prompt_caching_support and conversation_caching_enabled:
+            self._annotate_cache_control(messages[-1])
+
         return ChatPromptValue(messages=messages)
+
+    def _annotate_cache_control(self, msg: BaseMessage):
+        if isinstance(msg.content, str):
+            msg.content = [
+                {
+                    "text": msg.content,
+                    "type": "text",
+                    "cache_control": self.DEFAULT_CACHE_CONTROL,
+                }
+            ]
+        elif isinstance(msg.content, list):
+            last_content = msg.content[-1]
+
+            if isinstance(last_content, str):
+                last_content = {
+                    "text": last_content,
+                    "type": "text",
+                    "cache_control": self.DEFAULT_CACHE_CONTROL,
+                }
+            elif isinstance(last_content, dict):
+                last_content["cache_control"] = self.DEFAULT_CACHE_CONTROL
 
 
 class BasePromptAdapter(ABC):
@@ -131,12 +158,9 @@ class BasePromptAdapter(ABC):
 
 class DefaultPromptAdapter(BasePromptAdapter):
     async def get_response(self, input: ChatWorkflowState, **kwargs) -> BaseMessage:
-        is_anthropic_model = self.prompt.model_provider == ModelClassProvider.ANTHROPIC
-
         return await self.prompt.ainvoke(
             input=input,
             agent_name=self.prompt.name,
-            is_anthropic_model=is_anthropic_model,
             **kwargs,
         )
 
