@@ -70,8 +70,8 @@ async def _execute_action_and_get_action_response(
                 action_class=action_class,
             )
             error = f"Action error: {event.actionResponse.plainTextResponse.error}"
-            # RunCommand often has important error information in the response field.
-            if action_class == "runCommand":
+            # Some actions (e.g. RunCommand) can have important error information in the `response` field.
+            if event.actionResponse.plainTextResponse.response:
                 error = truncate_string(
                     text=f"{error} {event.actionResponse.plainTextResponse.response}",
                     tool_name=action_class,

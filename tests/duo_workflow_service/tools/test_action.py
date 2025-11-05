@@ -264,8 +264,6 @@ async def test__execute_action_and_get_action_response_runcommand_error(
     metadata,
 ):
     action = contract_pb2.Action()
-    action.runCommand.program = "test"  # Set runCommand action type
-    action.runCommand.arguments.extend(["arg1", "arg2"])
     client_event = contract_pb2.ClientEvent()
 
     client_event.actionResponse.plainTextResponse.error = "Command failed"
@@ -284,28 +282,3 @@ async def test__execute_action_and_get_action_response_runcommand_error(
         "Action error: Command failed Additional error details from command output"
     )
     assert expected_text in str(exc_info.value)
-
-
-@pytest.mark.asyncio
-async def test__execute_action_and_get_action_response_non_runcommand_plaintext_error(
-    metadata,
-):
-    action = contract_pb2.Action()
-    action.runReadFile.filepath = "some_file.txt"  # Set non-runCommand action type
-    client_event = contract_pb2.ClientEvent()
-
-    # Set up plaintext response with error and additional response text
-    client_event.actionResponse.plainTextResponse.error = "File not found"
-    client_event.actionResponse.plainTextResponse.response = (
-        "Response data that should not be included"
-    )
-
-    metadata["outbox"].put_action_and_wait_for_response = AsyncMock(
-        return_value=client_event
-    )
-
-    with pytest.raises(ToolException) as exc_info:
-        await _execute_action_and_get_action_response(metadata, action)
-
-    # Verify only the error message is used, not the response
-    assert str(exc_info.value) == "Action error: File not found"
