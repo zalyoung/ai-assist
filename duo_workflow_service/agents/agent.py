@@ -30,6 +30,7 @@ from duo_workflow_service.monitoring import duo_workflow_metrics
 from duo_workflow_service.tools.handover import HandoverTool
 from duo_workflow_service.tracking.errors import log_exception
 from lib.internal_events.event_enum import CategoryEnum
+from duo_workflow_service.conversation.trimmer import trim_conversation_history
 
 log = structlog.stdlib.get_logger("agent_v2")
 
@@ -40,6 +41,7 @@ class AgentPromptTemplate(Runnable[dict, PromptValue]):
     def __init__(self, config: PromptConfig):
         self.agent_name = config.name
         self.preamble_messages = prompt_template_to_messages(config.prompt_template)
+        self.max_context_tokens = config.max_context_tokens
 
     def invoke(
         self,
@@ -49,6 +51,10 @@ class AgentPromptTemplate(Runnable[dict, PromptValue]):
     ) -> PromptValue:
         if self.agent_name in input["conversation_history"]:
             messages = input["conversation_history"][self.agent_name]
+
+            messages = trim_conversation_history(
+                messages, self.agent_name, self.max_context_tokens
+            )
         else:
             if "handover" in input:
                 # Transform handover into an agent-readable representation

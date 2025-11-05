@@ -83,10 +83,17 @@ class AgentNode:
         history = state[FlowStateKeys.CONVERSATION_HISTORY].get(
             self._component_name, []
         )
+
         variables = get_vars_from_state(self._inputs, state)
         model_name = getattr(self._prompt.model, "model_name", "unknown")
         request_type = f"{self._component_name}_completion"
         model_provider = self._prompt.model_provider
+
+        history = self._prompt._trim_conversation_history(
+            messages=history,
+            component_name=self._component_name,
+            max_context_tokens=self._prompt.max_context_tokens
+        )
 
         while True:
             try:
