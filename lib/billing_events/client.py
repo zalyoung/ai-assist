@@ -90,7 +90,7 @@ class BillingEventsClient:
             return
 
         if not is_feature_enabled(FeatureFlag.DUO_USE_BILLING_ENDPOINT):
-            self._logger.info("DUO_USE_BILLING_ENDPOINT feature flag not enabled")
+            self._logger.debug("DUO_USE_BILLING_ENDPOINT feature flag not enabled")
             return
 
         self._logger.debug("Tracking billing event", event_type=event_type)
