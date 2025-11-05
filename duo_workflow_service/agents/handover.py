@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from typing import Annotated, List, Optional
 
+import structlog
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from duo_workflow_service.entities.state import (
@@ -13,6 +14,8 @@ from duo_workflow_service.entities.state import (
 from duo_workflow_service.tools.handover import HandoverTool
 
 __all__ = ["HandoverAgent"]
+
+log = structlog.stdlib.get_logger("handover_agent")
 
 
 class HandoverAgent:
@@ -46,14 +49,17 @@ class HandoverAgent:
             )
             last_message = messages[-1]
             summary = self._extract_summary(last_message, ui_chat_logs)
-
             handover_messages = self._get_summary_to_handover(summary)
 
-        return {
+        result = {
             "status": self._new_status,
-            "handover": handover_messages,
             "ui_chat_log": ui_chat_logs,
         }
+
+        # Only overwrite handover field if there are messages
+        if handover_messages:
+            result["handover"] = handover_messages
+        return result
 
     def _replace_system_messages(
         self, messages: list[BaseMessage]
