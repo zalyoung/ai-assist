@@ -2,6 +2,8 @@ from fastapi import APIRouter, status
 from gitlab_cloud_connector import GitLabUnitPrimitive
 from pydantic import BaseModel
 from starlette.responses import JSONResponse
+from typing import Optional, Any
+
 
 from ai_gateway.model_selection import ModelSelectionConfig
 
@@ -12,6 +14,7 @@ class _GetModelResponseModel(BaseModel):
     name: str
     identifier: str
     provider: str | None = None
+    deprecation: Optional[dict[str, Any]] = None
 
 
 class _GetModelResponseUnitPrimitive(BaseModel):
@@ -41,6 +44,7 @@ async def get_models():
                 name=definition.name,
                 identifier=definition.gitlab_identifier,
                 provider=definition.provider,
+                deprecation=definition.deprecation,
             )
             for definition in selection_config.get_llm_definitions().values()
         ],

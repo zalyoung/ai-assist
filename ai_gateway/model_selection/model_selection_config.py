@@ -19,6 +19,7 @@ class LLMDefinition(BaseModel):
     provider: Optional[str] = None
     params: dict[str, Any] = {}
     family: list[str] = []
+    deprecation: Optional[dict[str, Any]] = None
 
 
 class UnitPrimitiveConfig(BaseModel):
