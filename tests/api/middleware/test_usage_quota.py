@@ -270,12 +270,9 @@ async def test_customersdot_success_returns_true(usage_quota_event_context):
     assert result is True
 
 
-@pytest.mark.parametrize("status", [401, 402, 403])
 @pytest.mark.asyncio
-async def test_customersdot_denied_status_returns_false(
-    usage_quota_event_context, status
-):
-    """Test that CustomersDot 401/402/403 responses return False (not entitled)."""
+async def test_customersdot_denied_status_returns_false(usage_quota_event_context):
+    """Test that CustomersDot 402 responses return False (not entitled)."""
     UsageQuotaMiddleware.has_usage_quota_left.cache.clear()
 
     middleware = UsageQuotaMiddleware(
@@ -287,7 +284,7 @@ async def test_customersdot_denied_status_returns_false(
         request_timeout=1.0,
     )
 
-    mock_response = MagicMock(status_code=status)
+    mock_response = MagicMock(status_code=402)
 
     with patch(
         "ai_gateway.api.middleware.usage_quota.httpx.AsyncClient"
@@ -304,9 +301,42 @@ async def test_customersdot_denied_status_returns_false(
     UsageQuotaMiddleware.has_usage_quota_left.cache.clear()
 
 
+@pytest.mark.parametrize(
+    "exception_class,exception_kwargs,expected_metric_outcome,expected_metric_status",
+    [
+        (
+            httpx.TimeoutException,
+            {"message": "Connection timed out"},
+            "timeout",
+            "timeout",
+        ),
+        (
+            httpx.HTTPStatusError,
+            {
+                "message": "Client error",
+                "request": MagicMock(),
+                "response": MagicMock(status_code=500),
+            },
+            "http_error",
+            "500",
+        ),
+        (
+            httpx.RequestError,
+            {"message": "Connection error"},
+            "unexpected",
+            "client_error",
+        ),
+    ],
+)
 @pytest.mark.asyncio
-async def test_customersdot_timeout_raises_exception(usage_quota_event_context):
-    """Test that CustomersDot timeout raises TimeoutException (prevent caching)."""
+async def test_customersdot_http_exceptions_parameterized(
+    usage_quota_event_context,
+    exception_class,
+    exception_kwargs,
+    expected_metric_outcome,
+    expected_metric_status,
+):
+    """Test that different HTTP-related exceptions are properly raised and metrics recorded."""
     middleware = UsageQuotaMiddleware(
         app=AsyncMock(),
         customersdot_url="https://customers.gitlab.local",
@@ -316,17 +346,69 @@ async def test_customersdot_timeout_raises_exception(usage_quota_event_context):
         request_timeout=1.0,
     )
 
-    with patch(
-        "ai_gateway.api.middleware.usage_quota.httpx.AsyncClient"
-    ) as mock_client_cls:
+    with (
+        patch(
+            "ai_gateway.api.middleware.usage_quota.httpx.AsyncClient"
+        ) as mock_client_cls,
+        patch(
+            "ai_gateway.api.middleware.usage_quota.USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL"
+        ) as mock_metrics,
+    ):
         mock_client = AsyncMock()
         mock_client.__aenter__.return_value = mock_client
         mock_client.__aexit__.return_value = None
-        mock_client.head.side_effect = httpx.TimeoutException("timeout")
+        exception = exception_class(**exception_kwargs)
+        mock_client.head.side_effect = exception
         mock_client_cls.return_value = mock_client
 
-        with pytest.raises(httpx.TimeoutException):
+        with pytest.raises(exception_class):
             await middleware.has_usage_quota_left(usage_quota_event_context)
+
+        mock_metrics.labels.assert_called_once_with(
+            outcome=expected_metric_outcome, status=expected_metric_status
+        )
+        mock_metrics.labels.return_value.inc.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "exception_class,exception_kwargs",
+    [
+        (httpx.TimeoutException, {"message": "Connection timed out"}),
+        (
+            httpx.HTTPStatusError,
+            {
+                "message": "Internal server error",
+                "request": MagicMock(),
+                "response": MagicMock(status_code=500),
+            },
+        ),
+        (httpx.RequestError, {"message": "Connection error"}),
+    ],
+)
+@pytest.mark.asyncio
+async def test_dispatch_fails_open_on_http_exceptions_parameterized(
+    usage_quota_middleware, exception_class, exception_kwargs
+):
+    """Test that dispatch allows requests when HTTP exceptions occur (fail-open)."""
+    request = Request(
+        {"type": "http", "path": "/api/v1/chat", "method": "POST", "headers": []}
+    )
+    call_next = AsyncMock(return_value=Response(status_code=200))
+    mock_check = AsyncMock(side_effect=exception_class(**exception_kwargs))
+
+    with (
+        patch.object(usage_quota_middleware, "has_usage_quota_left", mock_check),
+        patch(
+            "ai_gateway.api.middleware.usage_quota.USAGE_QUOTA_CHECK_TOTAL"
+        ) as mock_metrics,
+    ):
+        response = await usage_quota_middleware.dispatch(request, call_next)
+
+    assert response.status_code == 200
+    call_next.assert_called_once_with(request)
+
+    mock_metrics.labels.assert_called_once_with(result="fail_open", realm="saas")
+    mock_metrics.labels.return_value.inc.assert_called_once()
 
 
 @pytest.mark.asyncio

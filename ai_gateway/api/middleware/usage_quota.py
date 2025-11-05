@@ -63,6 +63,7 @@ class UsageQuotaMiddleware(BaseHTTPMiddleware):
         except httpx.HTTPError:
             has_usage_quota = True
             USAGE_QUOTA_CHECK_TOTAL.labels(result="fail_open", realm=realm).inc()
+            return await call_next(request)
 
         if not has_usage_quota:
             USAGE_QUOTA_CHECK_TOTAL.labels(result="deny", realm=realm).inc()
@@ -96,18 +97,17 @@ class UsageQuotaMiddleware(BaseHTTPMiddleware):
                 ).time():
                     response = await client.head(url, params=params)
 
+                # The Customers Portal responds with two HTTP status codes:
+                # - Payment Required (402):
+                #     returned when the customer does not have enough credits or when the entitlement check fails.
+                # - OK (200):
+                #     returned when the customer has sufficient credits and the entitlement check passes.
+                # For all other HTTP status codes, we allow the request to proceed,
+                # but we currently mark them as fail-open.
+
                 status = response.status_code
 
-                if status == httpx.codes.OK:
-                    USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL.labels(
-                        outcome="success", status="200"
-                    ).inc()
-                    return True
-                if status in (
-                    httpx.codes.UNAUTHORIZED,
-                    httpx.codes.PAYMENT_REQUIRED,
-                    httpx.codes.FORBIDDEN,
-                ):
+                if status == httpx.codes.PAYMENT_REQUIRED:
                     USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL.labels(
                         outcome="denied", status=str(status)
                     ).inc()
@@ -115,6 +115,9 @@ class UsageQuotaMiddleware(BaseHTTPMiddleware):
 
                 response.raise_for_status()
 
+                USAGE_QUOTA_CUSTOMERSDOT_REQUESTS_TOTAL.labels(
+                    outcome="success", status="200"
+                ).inc()
                 return True
 
         except httpx.TimeoutException as e:
