@@ -18,9 +18,9 @@ from gitlab_cloud_connector import (
 )
 from jinja2 import PackageLoader, meta
 from jinja2.sandbox import SandboxedEnvironment
-from langchain_core.messages import BaseMessage
 from langchain_core.callbacks import BaseCallbackHandler, get_usage_metadata_callback
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import BaseMessage
 from langchain_core.messages.ai import UsageMetadata
 from langchain_core.prompt_values import PromptValue
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder, string
@@ -194,7 +194,9 @@ class Prompt(RunnableBinding[Input, Output]):
         }
         return model_factory(**model_factory_args)
 
-    def _trim_conversation_history(self, messages: List[BaseMessage], component_name: str) -> List[BaseMessage]:
+    def _trim_conversation_history(
+        self, messages: List[BaseMessage], component_name: str
+    ) -> List[BaseMessage]:
 
         from duo_workflow_service.conversation.trimmer import trim_conversation_history
 

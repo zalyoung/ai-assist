@@ -1,18 +1,8 @@
 from enum import StrEnum
-from typing import (
-    Annotated,
-    Any,
-    Dict,
-    List,
-    NotRequired,
-    Optional,
-    TypedDict,
-    Union,
-)
+from typing import Annotated, Any, Dict, List, NotRequired, Optional, TypedDict, Union
+
 import structlog
-
 from langchain_core.messages import BaseMessage
-
 from pydantic import BaseModel
 
 from duo_workflow_service.entities.event import WorkflowEvent
@@ -131,6 +121,7 @@ def _plan_reducer(current: Plan, new: Optional[Plan]) -> Plan:
 
     return current
 
+
 # reducers can be called multiple times by the LangGraph framework. One MUST assure
 # that fully new object is returned from reducer function. If mutation happens instead,
 # results might be broken !!!!!!
@@ -150,6 +141,7 @@ def _conversation_history_reducer(
         reduced[agent_name] = existing_messages + new_messages
 
     return reduced
+
 
 def _ui_chat_log_reducer(
     current: List[UiChatLog], new: Optional[List[UiChatLog]]
