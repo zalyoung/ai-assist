@@ -198,6 +198,7 @@ models:
     params:
       model: gpt-5-mini-2025-08-07
       model_class_provider: "openai"
+      temperature: 1.0
       max_tokens: 4_096
 
   - name: "OpenAI GPT-5-Codex"
@@ -207,6 +208,7 @@ models:
     params:
       model: gpt-5-codex
       model_class_provider: "openai"
+      temperature: 1.0
       verbosity: "medium"
       max_tokens: 4_096
 

@@ -241,6 +241,9 @@ configurable_unit_primitives:
     default_model: "claude_3"
     selectable_models:
       - "claude_3"
+      - "gpt_5"
+      - "gpt_5_mini"
+      - "gpt_5_codex"
   - feature_setting: "fix_pipeline_context"
     unit_primitives:
       - "duo_workflow_execute_workflow"
