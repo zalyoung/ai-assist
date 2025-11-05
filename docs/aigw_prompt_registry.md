@@ -134,6 +134,11 @@ prompt_template: # Required. Templates for model interaction
 params: # Required. Request handling parameters
     timeout: <integer>              # Optional. Maximum response time in seconds (default: 30)
     max_retries: <integer>          # Optional. Maximum retry attempts (default: 3)
+
+prompt_caching: # Optional. It's populated in prompt builder for annotating cache control.
+    default_cache_control:          # Required. Default cache control annotation.
+      type: <string>                # Required. Type of the cache.
+      ttl: <string>                 # Optional. TTL of the cache.
 ```
 
 #### Example Configuration

@@ -18,6 +18,7 @@ from duo_workflow_service.slash_commands.goal_parser import parse as slash_comma
 class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
     def __init__(self, config: PromptConfig):
         self.prompt_template = config.prompt_template
+        self.prompt_caching = config.prompt_caching
 
     def invoke(
         self,
@@ -100,6 +101,34 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
                 messages.append(m)  # AIMessage or ToolMessage
 
         return ChatPromptValue(messages=messages)
+
+    def _annotate_cache_control(self, msg: BaseMessage):
+        if not self.prompt_caching:
+            return
+
+        cache_control = self.prompt_caching.default_cache_control.model_dump(
+            exclude_none=True
+        )
+
+        if isinstance(msg.content, str):
+            msg.content = [
+                {
+                    "text": msg.content,
+                    "type": "text",
+                    "cache_control": cache_control,
+                }
+            ]
+        elif isinstance(msg.content, list):
+            last_content = msg.content[-1]
+
+            if isinstance(last_content, str):
+                msg.content[-1] = {
+                    "text": last_content,
+                    "type": "text",
+                    "cache_control": cache_control,
+                }
+            elif isinstance(last_content, dict):
+                last_content["cache_control"] = cache_control
 
 
 class BasePromptAdapter(ABC):

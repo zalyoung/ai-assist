@@ -13,6 +13,10 @@ prompt_template:
     {% include 'chat/agent/partials/system_dynamic/1.0.0.jinja' %}
   user: |
     {% include 'chat/agent/partials/user/1.0.0.jinja' %}
+prompt_caching:
+  default_cache_control:
+    type: ephemeral
+    ttl: 5m
 params:
   timeout: 60
   cache_control_injection_points:
