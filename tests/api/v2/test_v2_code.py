@@ -1350,7 +1350,6 @@ class TestGitLabModelProvider:
 
         test_model = LLMDefinition(
             name="Test Model",
-            provider="Test Provider",
             gitlab_identifier=gitlab_identifier,
             description="A model description",
             cost_indicator="$",
@@ -1441,7 +1440,6 @@ class TestGitLabModelProvider:
 
         test_model = LLMDefinition(
             name="Test Model",
-            provider="Test Provider",
             gitlab_identifier="test-model-id",
             description="A model description",
             cost_indicator="$",
@@ -1511,7 +1509,6 @@ class TestGitLabModelProvider:
 
         test_model = LLMDefinition(
             name="Test Model",
-            provider="Test Provider",
             gitlab_identifier="test-model-id",
             description="A model description",
             cost_indicator="$",
