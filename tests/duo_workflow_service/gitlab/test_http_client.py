@@ -23,22 +23,13 @@ class MockGitLabHttpClient(GitlabHttpClient):
         path,
         method,
         parse_json=True,
-        use_http_response=False,
         data=None,
         params=None,
         object_hook=None,
     ):
         result = await self.mock_call(
-            path, method, parse_json, use_http_response, data, params, object_hook
+            path, method, parse_json, data, params, object_hook
         )
-
-        if use_http_response:
-            # When use_http_response=True, wrap the result in a GitLabHttpResponse
-            return GitLabHttpResponse(
-                status_code=200,
-                body=result,
-            )
-
         return result
 
     async def graphql(
@@ -55,7 +46,7 @@ def client_fixture():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "method, path, body, params, parse_json, use_http_response, mock_return_value, expected_result",
+    "method, path, body, params, parse_json, mock_return_value, expected_result",
     [
         (
             "GET",
@@ -146,7 +137,6 @@ async def test_gitlab_http_client_interface_methods(
     body,
     params,
     parse_json,
-    use_http_response,
     mock_return_value,
     expected_result,
 ):
@@ -157,45 +147,42 @@ async def test_gitlab_http_client_interface_methods(
             path,
             params=params,
             parse_json=parse_json,
-            use_http_response=use_http_response,
         )
         client.mock_call.assert_called_once_with(
-            path, "GET", parse_json, use_http_response, None, params, None
+            path, "GET", parse_json, None, params, None
         )
     elif method == "POST":
         result = await client.apost(
-            path, body, parse_json=parse_json, use_http_response=use_http_response
+            path,
+            body,
+            parse_json=parse_json,
         )
         client.mock_call.assert_called_once_with(
-            path, "POST", parse_json, use_http_response, body, None, None
+            path, "POST", parse_json, body, None, None
         )
     elif method == "PUT":
         result = await client.aput(
-            path, body, parse_json=parse_json, use_http_response=use_http_response
+            path,
+            body,
+            parse_json=parse_json,
         )
         client.mock_call.assert_called_once_with(
-            path, "PUT", parse_json, use_http_response, body, None, None
+            path, "PUT", parse_json, body, None, None
         )
     elif method == "PATCH":
         result = await client.apatch(
-            path, body, parse_json=parse_json, use_http_response=use_http_response
+            path,
+            body,
+            parse_json=parse_json,
         )
         client.mock_call.assert_called_once_with(
-            path, "PATCH", parse_json, use_http_response, body, None, None
+            path, "PATCH", parse_json, body, None, None
         )
     else:
         pytest.fail(f"Unexpected HTTP method: {method}")
         result = None
 
-    if use_http_response:
-        # When use_http_response=True, we expect a GitLabHttpResponse object
-        assert isinstance(result, GitLabHttpResponse)
-        assert isinstance(expected_result, GitLabHttpResponse)
-        assert result.status_code == expected_result.status_code
-        assert result.body == expected_result.body
-    else:
-        # When use_http_response=False, we expect the raw data
-        assert result == expected_result
+    assert result == expected_result
 
 
 @pytest.mark.asyncio
@@ -211,9 +198,7 @@ async def test_gitlab_http_client_with_object_hook(client):
     }
 
     # Configure the mock to actually apply the object_hook to the returned data
-    def side_effect(
-        path, method, parse_json, use_http_response, data, params, object_hook
-    ):
+    def side_effect(path, method, parse_json, data, params, object_hook):
         if object_hook:
             return object_hook(checkpoint_json)
         return checkpoint_json
@@ -227,7 +212,7 @@ async def test_gitlab_http_client_with_object_hook(client):
 
     # Verify the object hook was passed correctly
     client.mock_call.assert_called_once_with(
-        "/api/test", "GET", True, False, None, None, checkpoint_decoder
+        "/api/test", "GET", True, None, None, checkpoint_decoder
     )
 
     # Result should be a SystemMessage instance

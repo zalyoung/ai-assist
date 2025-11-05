@@ -47,7 +47,7 @@ async def test_execute_action_success_http_response(metadata):
 
         # Verify the log entry was created for the _execute_action call
         mock_logger.info.assert_any_call(
-            "HTTP response with use_http_response=False, returning body instead",
+            "HTTP response, returning body",
             requestID="test-request-123",
             action_class="runHTTPRequest",
         )
@@ -80,8 +80,7 @@ async def test_execute_action_success_plaintext_response(metadata):
         http_log_calls = [
             call
             for call in mock_logger.info.call_args_list
-            if len(call[0]) > 0
-            and "HTTP response with use_http_response=False" in call[0][0]
+            if len(call[0]) > 0 and "HTTP response, returning body" in call[0][0]
         ]
         assert len(http_log_calls) == 0
 

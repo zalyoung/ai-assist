@@ -131,7 +131,7 @@ async def _execute_action(metadata: Dict[str, Any], action: contract_pb2.Action)
     response_type = actionResponse.WhichOneof("response_type")
     if response_type == "httpResponse":
         log.info(
-            "HTTP response with use_http_response=False, returning body instead",
+            "HTTP response, returning body",
             requestID=actionResponse.requestID,
             action_class=action.WhichOneof("action"),
         )
