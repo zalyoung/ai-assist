@@ -20,7 +20,7 @@ def internal_event_context_fixture():
         realm="saas",
         deployment_type="saas",
         instance_id="4398e2e6-012d-49d9-bada-d419458fe75f",
-        unique_instance_id=None,
+        unique_instance_id="4398e2e6-012d-49d9-bada-d419458fe75f",
         feature_enablement_type="duo_pro",
         host_name="gitlab.local",
         instance_version="17.5.0",
