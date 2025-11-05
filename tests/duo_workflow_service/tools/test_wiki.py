@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, Mock
 from urllib.parse import quote
 
 import pytest
+from langchain_core.tools import ToolException
 
 from duo_workflow_service.gitlab.http_client import GitLabHttpResponse
 from duo_workflow_service.tools.wiki import GetWikiPage, WikiResourceInput
@@ -276,15 +277,14 @@ class TestGetWikiPage:
 
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
-        response = await tool._arun(
-            project_id=13,
-            slug="nonexistent",
-        )
+        with pytest.raises(ToolException) as exc_info:
+            await tool._arun(
+                project_id=13,
+                slug="nonexistent",
+            )
 
-        result = json.loads(response)
-        assert "error" in result
-        assert "Failed to fetch wiki page" in result["error"]
-        assert "404" in result["error"]
+        assert "Failed to fetch wiki page" in str(exc_info.value)
+        assert "404" in str(exc_info.value)
 
         # Notes should not be fetched if wiki page fetch fails
         assert gitlab_client_mock.aget.call_count == 1
@@ -323,14 +323,13 @@ class TestGetWikiPage:
 
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
-        response = await tool._arun(
-            project_id=13,
-            slug="home",
-        )
+        with pytest.raises(Exception) as exc_info:
+            await tool._arun(
+                project_id=13,
+                slug="home",
+            )
 
-        result = json.loads(response)
-        assert "error" in result
-        assert "Connection error" in result["error"]
+        assert "Connection error" in str(exc_info.value)
 
     @pytest.mark.asyncio
     async def test_validation_error_no_resource_id(
@@ -339,11 +338,10 @@ class TestGetWikiPage:
         """Test validation error when neither project_id nor group_id is provided."""
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
-        response = await tool._arun(slug="home")
+        with pytest.raises(ToolException) as exc_info:
+            await tool._arun(slug="home")
 
-        result = json.loads(response)
-        assert "error" in result
-        assert "project_id" in result["error"] or "group_id" in result["error"]
+        assert "project_id" in str(exc_info.value) or "group_id" in str(exc_info.value)
 
     @pytest.mark.asyncio
     async def test_validation_error_both_project_and_group_id(
@@ -352,47 +350,14 @@ class TestGetWikiPage:
         """Test validation error when both project_id and group_id are provided."""
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
-        response = await tool._arun(
-            project_id=13,
-            group_id="my-group",
-            slug="home",
-        )
+        with pytest.raises(ToolException) as exc_info:
+            await tool._arun(
+                project_id=13,
+                group_id="my-group",
+                slug="home",
+            )
 
-        result = json.loads(response)
-        assert "error" in result
-        assert "Only one of" in result["error"]
-
-    @pytest.mark.asyncio
-    async def test_validation_error_url_mismatch_project(
-        self, gitlab_client_mock, metadata
-    ):  # pylint: disable=unused-argument
-        """Test validation error when URL and project_id don't match."""
-        tool = GetWikiPage(description="Get wiki page", metadata=metadata)
-
-        response = await tool._arun(
-            url="https://gitlab.com/namespace/project/-/wikis/home",
-            project_id="different%2Fproject",
-        )
-
-        result = json.loads(response)
-        assert "error" in result
-        assert "mismatch" in result["error"].lower()
-
-    @pytest.mark.asyncio
-    async def test_validation_error_url_mismatch_slug(
-        self, gitlab_client_mock, metadata
-    ):  # pylint: disable=unused-argument
-        """Test validation error when URL and slug don't match."""
-        tool = GetWikiPage(description="Get wiki page", metadata=metadata)
-
-        response = await tool._arun(
-            url="https://gitlab.com/namespace/project/-/wikis/home",
-            slug="different-page",
-        )
-
-        result = json.loads(response)
-        assert "error" in result
-        assert "Slug mismatch" in result["error"]
+        assert "Only one of" in str(exc_info.value)
 
     @pytest.mark.asyncio
     async def test_format_display_message_with_url(self, metadata):

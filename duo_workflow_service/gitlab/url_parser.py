@@ -482,7 +482,7 @@ class GitLabUrlParser:
             gitlab_host: The GitLab host to validate against
 
         Returns:
-            A tuple containing the URL-encoded project path and the wiki page slug
+            A tuple containing the URL-encoded project path and the URL-encoded wiki page slug
 
         Raises:
             GitLabUrlParseError: If the URL cannot be parsed or if the netloc doesn't match gitlab_host
@@ -493,11 +493,11 @@ class GitLabUrlParser:
             url, PROJECT_WIKI_URL_REGEX, "Could not parse project wiki URL"
         )
 
-        # URL-encode the project path for API calls
+        # URL-encode the project path and slug for API calls
         encoded_path = quote(components[0], safe="")
-        slug = components[1]
+        encoded_slug = quote(components[1], safe="")
 
-        return encoded_path, slug
+        return encoded_path, encoded_slug
 
     @staticmethod
     def parse_group_wiki_url(url: str, gitlab_host: str) -> Tuple[str, str]:
@@ -512,7 +512,7 @@ class GitLabUrlParser:
             gitlab_host: The GitLab host to validate against
 
         Returns:
-            A tuple containing the URL-encoded group path and the wiki page slug
+            A tuple containing the URL-encoded group path and the URL-encoded wiki page slug
 
         Raises:
             GitLabUrlParseError: If the URL cannot be parsed or if the netloc doesn't match gitlab_host
@@ -523,8 +523,8 @@ class GitLabUrlParser:
             url, GROUP_WIKI_URL_REGEX, "Could not parse group wiki URL"
         )
 
-        # URL-encode the group path for API calls
+        # URL-encode the group path and slug for API calls
         encoded_path = quote(components[0], safe="")
-        slug = components[1]
+        encoded_slug = quote(components[1], safe="")
 
-        return encoded_path, slug
+        return encoded_path, encoded_slug

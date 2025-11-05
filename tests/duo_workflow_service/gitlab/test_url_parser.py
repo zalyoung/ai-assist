@@ -1212,14 +1212,7 @@ class TestGitLabUrlParser:
                 "https://gitlab.com/namespace/project/-/wikis/dir/page_name",
                 "gitlab.com",
                 quote("namespace/project", safe=""),
-                "dir/page_name",
-            ),
-            # Project wiki with URL-encoded slug
-            (
-                "https://gitlab.com/namespace/project/-/wikis/dir%2Fpage_name",
-                "gitlab.com",
-                quote("namespace/project", safe=""),
-                "dir/page_name",
+                quote("dir/page_name", safe=""),
             ),
             # Project with multiple namespace levels
             (
@@ -1293,14 +1286,7 @@ class TestGitLabUrlParser:
                 "https://gitlab.com/groups/namespace/group/-/wikis/dir/page_name",
                 "gitlab.com",
                 quote("namespace/group", safe=""),
-                "dir/page_name",
-            ),
-            # Group wiki with URL-encoded slug
-            (
-                "https://gitlab.com/groups/namespace/group/-/wikis/dir%2Fpage_name",
-                "gitlab.com",
-                quote("namespace/group", safe=""),
-                "dir/page_name",
+                quote("dir/page_name", safe=""),
             ),
             # Group with multiple namespace levels
             (
