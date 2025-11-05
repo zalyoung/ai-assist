@@ -3,7 +3,7 @@ models:
   - name: "Codestral 25.01 - Fireworks"
     provider: "Fireworks"
     gitlab_identifier: "codestral_2501_fireworks"
-    description: "Specialized code generation model optimized for programming tasks with fast inference."
+    description: "Fast code generation and assistance."
     cost_indicator: "$$"
     params:
       model: "codestral-2501"
@@ -13,7 +13,7 @@ models:
   - name: "Codestral 25.01 - Vertex"
     provider: "Vertex"
     gitlab_identifier: "codestral_2501_vertex"
-    description: "Specialized code generation model optimized for programming tasks with fast inference."
+    description: "Fast code generation and assistance."
     cost_indicator: "$$"
     params:
       model: "codestral-2501"
@@ -24,7 +24,7 @@ models:
   - name: "Gemini 1.5 Flash - Vertex"
     provider: "Vertex"
     gitlab_identifier: "gemini_1_5_flash_vertex"
-    description: "Fast, efficient multimodal model for quick responses with deterministic output."
+    description: "Multimodal for high-volume tasks."
     cost_indicator: "$"
     params:
       model: "vertex_ai/gemini-1.5-flash-002"
@@ -36,7 +36,7 @@ models:
   - name: "Gemini 2.0 Flash Lite - Vertex"
     provider: "Vertex"
     gitlab_identifier: "gemini_2_0_flash_lite_vertex"
-    description: "Lightweight version for simple tasks requiring minimal resources."
+    description: "Optimized for high-volume, latency-sensitive tasks."
     cost_indicator: "$"
     params:
       model: "vertex_ai/gemini-2.0-flash-lite"
@@ -48,7 +48,7 @@ models:
   - name: "Gemini 2.5 Flash - Vertex"
     provider: "Vertex"
     gitlab_identifier: "gemini_2_5_flash_vertex"
-    description: "Latest Gemini with improved reasoning and longer context support."
+    description: "Multimodal reasoning with extended context."
     cost_indicator: "$$"
     params:
       model: "gemini-2.5-flash"
@@ -59,7 +59,7 @@ models:
   - name: "Claude Opus 4.0 - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_opus_4_20250514"
-    description: "Most capable Claude model for complex reasoning, analysis, and challenging tasks."
+    description: "Coding, reasoning, and agentic workflows."
     cost_indicator: "$$$$"
     params:
       model: "claude-opus-4-20250514"
@@ -69,7 +69,7 @@ models:
   - name: "Claude Opus 4.1 - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_opus_4_1_20250805"
-    description: "Most capable Claude model for complex reasoning, analysis, and challenging tasks."
+    description: "Superseded by Sonnet 4.5 for coding, reasoning, and agentic workflows."
     cost_indicator: "$$$$"
     params:
       model: "claude-opus-4-1-20250805"
@@ -81,7 +81,7 @@ models:
     gitlab_identifier: "claude_sonnet_4_5_20250929"
     family:
       - claude_4_5
-    description: "Best balance of intelligence and speed, ideal for most everyday tasks."
+    description: "Anthropic's flagship model for real-world coding, reasoning, and agentic workflows."
     cost_indicator: "$$$"
     params:
       model: "claude-sonnet-4-5-20250929"
@@ -91,7 +91,7 @@ models:
   - name: "Claude Sonnet 4.5 - Vertex"
     provider: "Vertex"
     gitlab_identifier: "claude_sonnet_4_5_20250929_vertex"
-    description: "Best balance of intelligence and speed, ideal for most everyday tasks."
+    description: "Anthropic's flagship model for real-world coding, reasoning, and agentic workflows."
     cost_indicator: "$$$"
     family:
       - claude_vertex_4_5
@@ -118,7 +118,7 @@ models:
   - name: "Claude Haiku 4.5 20251001 - Vertex"
     provider: "Vertex"
     gitlab_identifier: "claude_haiku_4_5_20251001_vertex"
-    description: "Fastest Claude model for quick, cost-effective responses."
+    description: "Fast, cost-effective responses."
     cost_indicator: "$"
     family:
       - claude_vertex_4_5
@@ -133,7 +133,7 @@ models:
   - name: "Claude Sonnet 4.0 - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_sonnet_4_20250514"
-    description: "Strong reasoning capabilities with good efficiency for general use."
+    description: Coding, reasoning, and agentic workflows."
     cost_indicator: "$$$"
     params:
       model: "claude-sonnet-4-20250514"
@@ -143,7 +143,7 @@ models:
   - name: "Claude Sonnet 4.0 - Vertex"
     provider: "Vertex"
     gitlab_identifier: "claude_sonnet_4_20250514_vertex"
-    description: "Strong reasoning capabilities with good efficiency for general use."
+    description: "Coding, reasoning, and agentic workflows."
     cost_indicator: "$$$"
     family:
       - vertex
@@ -157,7 +157,7 @@ models:
   - name: "Claude Sonnet 3.7 - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_sonnet_3_7_20250219"
-    description: "Powerful previous-generation model with strong performance across tasks."
+    description: "Earlier generation model for coding, reasoning, and agentic workflows."
     cost_indicator: "$$$"
     params:
       model: "claude-3-7-sonnet-20250219"
@@ -170,7 +170,7 @@ models:
   - name: "Claude Sonnet 3.7 - Vertex"
     provider: "Vertex"
     gitlab_identifier: "claude_sonnet_3_7_20250219_vertex"
-    description: "Powerful previous-generation model with strong performance across tasks."
+    description: "Earlier generation model for coding, reasoning, and agentic workflows."
     cost_indicator: "$$$"
     family:
       - vertex
@@ -183,7 +183,7 @@ models:
   - name: "Claude 3.5 Haiku - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_3_5_haiku_20241022"
-    description: "Quick and affordable for straightforward tasks."
+    description: "Earlier generation model for high volume tasks."
     cost_indicator: "$"
     params:
       model: "claude-3-5-haiku-20241022"
@@ -192,8 +192,6 @@ models:
 
   - name: "General"
     gitlab_identifier: "general" # For backwards compatibility with requests asking for [prompt_id]/general
-    description: "Highly capable model for coding, analysis, and creative tasks."
-    cost_indicator: "$$$"
     family:
       - claude_3
     params:
@@ -204,8 +202,6 @@ models:
   - name: "Claude Sonnet 3.5 20241022 - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_3" # For backwards compatibility with requests asking for [prompt_id]/claude_3
-    description: "Highly capable model for coding, analysis, and creative tasks."
-    cost_indicator: "$$$"
     family:
       - claude_3
     params:
@@ -216,8 +212,6 @@ models:
   - name: "Claude Sonnet 3.5 20241022 - Vertex"
     provider: "Vertex"
     gitlab_identifier: "vertex" # For backwards compatibility with requests asking for [prompt_id]/vertex
-    description: "Highly capable model for coding, analysis, and creative tasks."
-    cost_indicator: "$$$"
     family:
       - vertex
     params:
@@ -229,7 +223,7 @@ models:
   - name: "Claude 3 Haiku - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_3_haiku_20240307"
-    description: "Budget-friendly option for simple, high-volume tasks."
+    description: "Earlier generation model for high-volume tasks."
     cost_indicator: "$"
     params:
       model: "claude-3-haiku-20240307"
@@ -239,7 +233,7 @@ models:
   - name: "Claude Sonnet 3 - Anthropic" # used by troubleshoot only
     provider: "Anthropic"
     gitlab_identifier: "claude_3_sonnet_20240229"
-    description: "Reliable baseline model for general purposes."
+    description: "Earlier generation model known for its computer use capability."
     cost_indicator: "$$$"
     params:
       model: "claude-3-sonnet-20240229"
@@ -249,7 +243,7 @@ models:
   - name: "GPT-5.1 - OpenAI"
     provider: "OpenAI"
     gitlab_identifier: "gpt_5"
-    description: "Most advanced reasoning and creative capabilities for complex problems."
+    description: "OpenAI's flagship model for coding, reasoning, writing, and agentic tasks."
     cost_indicator: "$$$$"
     family:
       - gpt_5
@@ -262,7 +256,7 @@ models:
   - name: "GPT-5-Mini - OpenAI"
     provider: "OpenAI"
     gitlab_identifier: "gpt_5_mini"
-    description: "Efficient version balancing cost and capability."
+    description: "Model for high-volume coding, reasoning, and routine workflows."
     cost_indicator: "$$"
     family:
       - gpt_5
@@ -274,7 +268,7 @@ models:
   - name: "GPT-5-Codex - OpenAI"
     provider: "OpenAI"
     gitlab_identifier: "gpt_5_codex"
-    description: "Specialized for code understanding and generation."
+    description: "Optimized for agentic coding, refactoring, code review, and extended tasks."
     cost_indicator: "$$$"
     family:
       - gpt_5
@@ -284,19 +278,15 @@ models:
       verbosity: "medium"
       max_tokens: 4_096
 
-  - name: "Amazon Q"
+  - name: Amazon Q
     gitlab_identifier: amazon_q
-    description: "Enterprise-focused model integrated with AWS services."
-    cost_indicator: "$$"
     family:
       - amazon_q
     params:
       model: amazon_q
 
-  - name: "Mistral"
+  - name: Mistral
     gitlab_identifier: mistral
-    description: "Open-source alternative with strong multilingual support."
-    cost_indicator: "$$"
     family:
       - mistral
     params:
@@ -306,8 +296,6 @@ models:
 
   - name: Mixtral
     gitlab_identifier: mixtral
-    description: "Open-source alternative with strong multilingual support."
-    cost_indicator: "$$"
     family:
       - mixtral
       - mistral
@@ -316,10 +304,8 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Codestral"
+  - name: Codestral
     gitlab_identifier: codestral
-    description: "Code-specialized model for development tasks."
-    cost_indicator: "$$"
     family:
       - codestral
       - mistral
@@ -328,10 +314,8 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Llama 3"
+  - name: Llama3
     gitlab_identifier: llama3
-    description: "Open-source model for general tasks."
-    cost_indicator: "$"
     family:
       - llama3
     params:
@@ -339,10 +323,8 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "Code Llama"
+  - name: Codellama
     gitlab_identifier: codellama
-    description: "Open-source model for coding tasks."
-    cost_indicator: "$"
     family:
       - codellama
     params:
@@ -350,10 +332,8 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "GPT"
+  - name: GPT
     gitlab_identifier: gpt
-    description: "General-purpose model for various tasks."
-    cost_indicator: "$$"
     family:
       - gpt
     params:
@@ -361,10 +341,8 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "CodeGemma"
+  - name: Codegemma
     gitlab_identifier: codegemma
-    description: "Google's code-focused model for programming assistance."
-    cost_indicator: "$"
     family:
       - codegemma
     params:
@@ -372,10 +350,8 @@ models:
       temperature: 0.0
       max_tokens: 4_096
 
-  - name: "DeepSeek Coder"
+  - name: DeepSeekCoder
     gitlab_identifier: deepseekcoder
-    description: "Specialized for complex code understanding and generation."
-    cost_indicator: "$$"
     family:
       - deepseekcoder
     params:
