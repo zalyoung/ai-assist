@@ -1352,7 +1352,6 @@ class TestGitLabModelProvider:
             name="Test Model",
             gitlab_identifier=gitlab_identifier,
             description="A model description",
-            cost_indicator="$",
             family=["test-family"],
             params={"temperature": 0.0, "max_tokens": 4096},
         )
@@ -1442,7 +1441,6 @@ class TestGitLabModelProvider:
             name="Test Model",
             gitlab_identifier="test-model-id",
             description="A model description",
-            cost_indicator="$",
             params={"temperature": 0.0, "max_tokens": 4096},
         )
 
@@ -1511,7 +1509,6 @@ class TestGitLabModelProvider:
             name="Test Model",
             gitlab_identifier="test-model-id",
             description="A model description",
-            cost_indicator="$",
             family=["test-family"],
             params={"temperature": 0.0, "max_tokens": 4096},
         )

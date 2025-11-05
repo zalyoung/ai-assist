@@ -17,7 +17,6 @@ class LLMDefinition(BaseModel):
     name: str
     gitlab_identifier: str
     description: str
-    cost_indicator: str
     params: dict[str, Any] = {}
     family: list[str] = []
 
