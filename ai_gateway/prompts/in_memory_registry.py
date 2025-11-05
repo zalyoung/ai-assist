@@ -76,7 +76,9 @@ class InMemoryPromptRegistry(BasePromptRegistry):
             unit_primitives=raw_data.get("unit_primitives", []),
             prompt_template=raw_data["prompt_template"],
             params=raw_data.get("params"),
-            max_context_tokens=model_metadata.max_context_tokens if model_metadata else None
+            max_context_tokens=(
+                model_metadata.max_context_tokens if model_metadata else None
+            ),
         )
 
         model_class_provider = prompt_config.model.params.model_class_provider

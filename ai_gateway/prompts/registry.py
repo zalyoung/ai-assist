@@ -324,7 +324,11 @@ class LocalPromptRegistry(BasePromptRegistry):
         config = self._get_prompt_config(prompt_registered.versions, prompt_version)  # type: ignore[arg-type]
 
         # Populate max_context_tokens from model metadata if available
-        if model_metadata and hasattr(model_metadata, 'max_context_tokens') and model_metadata.max_context_tokens:
+        if (
+            model_metadata
+            and hasattr(model_metadata, "max_context_tokens")
+            and model_metadata.max_context_tokens
+        ):
             config = PromptConfig(
                 name=config.name,
                 model=config.model,
