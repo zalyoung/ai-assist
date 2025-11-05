@@ -16,6 +16,7 @@ class LLMDefinition(BaseModel):
 
     name: str
     gitlab_identifier: str
+    max_context_tokens: int | None = None
     params: dict[str, Any] = {}
     family: list[str] = []
 

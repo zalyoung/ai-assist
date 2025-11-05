@@ -57,6 +57,7 @@ models:
 
   - name: "Claude Sonnet 4.5 - Anthropic"
     gitlab_identifier: "claude_sonnet_4_5_20250929"
+    max_context_tokens: 1000000
     params:
       model: "claude-sonnet-4-5-20250929"
       temperature: 0.0
@@ -207,6 +208,7 @@ models:
 
   - name: "OpenAI GPT-5"
     gitlab_identifier: "gpt_5"
+    max_context_tokens: 400000
     family:
       - gpt_5
     params:

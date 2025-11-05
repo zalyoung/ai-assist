@@ -35,6 +35,7 @@ class PromptConfig(BaseModel):
     unit_primitives: list[GitLabUnitPrimitive] = []
     prompt_template: dict[str, str]
     params: PromptParams | None = None
+    max_context_tokens: int | None = None
 
 
 class InMemoryPromptConfig(PromptConfig):
