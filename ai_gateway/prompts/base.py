@@ -18,6 +18,7 @@ from gitlab_cloud_connector import (
 )
 from jinja2 import PackageLoader, meta
 from jinja2.sandbox import SandboxedEnvironment
+from langchain_core.messages import BaseMessage
 from langchain_core.callbacks import BaseCallbackHandler, get_usage_metadata_callback
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages.ai import UsageMetadata
@@ -110,6 +111,7 @@ class Prompt(RunnableBinding[Input, Output]):
     model: Model
     unit_primitives: list[GitLabUnitPrimitive]
     prompt_tpl: Runnable[Input, PromptValue]
+    max_context_tokens: int | None
     internal_event_client: Optional[InternalEventsClient] = None
     limits: Optional[ModelLimits] = None
 
@@ -129,6 +131,8 @@ class Prompt(RunnableBinding[Input, Output]):
         model = self._build_model(
             model_factory, config.model, model_metadata, disable_streaming
         )
+
+        self.max_context_tokens = config.max_context_tokens
 
         if tools and isinstance(model, BaseChatModel):
             model = model.bind_tools(tools, tool_choice=tool_choice)  # type: ignore[assignment]
@@ -189,6 +193,16 @@ class Prompt(RunnableBinding[Input, Output]):
             ),
         }
         return model_factory(**model_factory_args)
+
+    def _trim_conversation_history(self, messages: List[BaseMessage], component_name: str) -> List[BaseMessage]:
+
+        from duo_workflow_service.conversation.trimmer import trim_conversation_history
+
+        return trim_conversation_history(
+            messages=messages,
+            component_name=component_name,
+            max_context_tokens=self.max_context_tokens,
+        )
 
     @property
     def model_name(self) -> str:
