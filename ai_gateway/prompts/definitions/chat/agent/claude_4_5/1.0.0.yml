@@ -2,7 +2,8 @@
 name: Chat Agent
 model:
   params:
-    model_class_provider: litellm
+    model_class_provider: anthropic
+    max_tokens: 32_768
 unit_primitives:
   - duo_chat
 prompt_template:
