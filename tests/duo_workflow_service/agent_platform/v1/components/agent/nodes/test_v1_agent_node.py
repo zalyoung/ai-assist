@@ -42,6 +42,9 @@ def mock_prompt_fixture(mock_ai_message):
     mock_prompt.model.model_name = "claude-3-sonnet"
     mock_prompt.model_provider = "anthropic"
     mock_prompt.ainvoke = AsyncMock(return_value=mock_ai_message)
+    mock_prompt._trim_conversation_history = Mock(
+        side_effect=lambda messages, **kwargs: messages
+    )
 
     return mock_prompt
 

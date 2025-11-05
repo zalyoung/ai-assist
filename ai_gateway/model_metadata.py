@@ -11,6 +11,7 @@ from ai_gateway.model_selection import ModelSelectionConfig
 class BaseModelMetadata(BaseModel):
     llm_definition_params: dict[str, Any] = {}
     family: list[str] = []
+    max_context_tokens: Optional[int] = None
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -94,6 +95,7 @@ def create_model_metadata(data: dict[str, Any] | None) -> Optional[TypeModelMeta
             llm_definition_params=llm_definition.params.copy(),
             family=llm_definition.family,
             friendly_name=llm_definition.name,
+            max_context_tokens=llm_definition.max_context_tokens,
             **data,
         )
 
@@ -122,6 +124,7 @@ def create_model_metadata(data: dict[str, Any] | None) -> Optional[TypeModelMeta
         llm_definition_params=llm_definition.params.copy(),
         family=llm_definition.family,
         friendly_name=llm_definition.name,
+        max_context_tokens=llm_definition.max_context_tokens,
         **data,
     )
 

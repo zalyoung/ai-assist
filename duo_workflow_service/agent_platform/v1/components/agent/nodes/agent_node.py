@@ -19,6 +19,7 @@ from duo_workflow_service.monitoring import duo_workflow_metrics
 from duo_workflow_service.token_counter.approximate_token_counter import (
     ApproximateTokenCounter,
 )
+from lib.feature_flags import FeatureFlag, is_feature_enabled
 from lib.internal_events import InternalEventAdditionalProperties, InternalEventsClient
 from lib.internal_events.event_enum import CategoryEnum, EventEnum, EventPropertyEnum
 
@@ -83,10 +84,16 @@ class AgentNode:
         history = state[FlowStateKeys.CONVERSATION_HISTORY].get(
             self._component_name, []
         )
+
         variables = get_vars_from_state(self._inputs, state)
         model_name = getattr(self._prompt.model, "model_name", "unknown")
         request_type = f"{self._component_name}_completion"
         model_provider = self._prompt.model_provider
+        if is_feature_enabled(FeatureFlag.AI_PER_MODEL_CONTEXT_WINDOW):
+            # Trim conversation history based on max context window of that particular model
+            history = self._prompt._trim_conversation_history(
+                messages=history, component_name=self._component_name
+            )
 
         while True:
             try:

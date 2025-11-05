@@ -73,6 +73,7 @@ class TestPrompt:
                         },
                         family=["mistral"],
                         friendly_name="Mistral",
+                        max_context_tokens=128000,
                     ),
                     None,
                 ),
@@ -161,7 +162,12 @@ class TestPrompt:
                 "prompt_version": prompt_version,
                 "model_metadata": input_model_metadata
                 and input_model_metadata.model_dump(
-                    exclude={"llm_definition_params", "family", "friendly_name"},
+                    exclude={
+                        "llm_definition_params",
+                        "family",
+                        "friendly_name",
+                        "max_context_tokens",
+                    },
                     mode="json",
                 ),
             },

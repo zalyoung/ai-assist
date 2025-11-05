@@ -9,10 +9,12 @@ from langchain_core.runnables import Runnable, RunnableConfig
 from ai_gateway.model_metadata import current_model_metadata_context
 from ai_gateway.prompts import Prompt, jinja2_formatter
 from ai_gateway.prompts.config.base import PromptConfig
+from duo_workflow_service.conversation.trimmer import trim_conversation_history
 from duo_workflow_service.entities.state import ChatWorkflowState
 from duo_workflow_service.gitlab.gitlab_api import Namespace, Project
 from duo_workflow_service.gitlab.gitlab_service_context import GitLabServiceContext
 from duo_workflow_service.slash_commands.goal_parser import parse as slash_command_parse
+from lib.feature_flags import FeatureFlag, is_feature_enabled
 
 
 class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
@@ -76,7 +78,19 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
             )
             messages.append(SystemMessage(content=dynamic_content))
 
-        for m in input["conversation_history"][agent_name]:
+        conversation_history = input["conversation_history"][agent_name]
+
+        if is_feature_enabled(FeatureFlag.AI_PER_MODEL_CONTEXT_WINDOW):
+            # Trim conversation history based on max context window of that particular model
+
+            max_context_tokens = getattr(model_metadata, "max_context_tokens", None)
+            conversation_history = trim_conversation_history(
+                messages=conversation_history,
+                component_name=agent_name,
+                max_context_tokens=max_context_tokens,
+            )
+
+        for m in conversation_history:
             if isinstance(m, HumanMessage):
                 slash_command = None
 
