@@ -18,6 +18,7 @@ class LLMDefinition(BaseModel):
     gitlab_identifier: str
     params: dict[str, Any] = {}
     family: list[str] = []
+    deprecation: Optional[dict[str, Any]] = None
 
 
 class UnitPrimitiveConfig(BaseModel):

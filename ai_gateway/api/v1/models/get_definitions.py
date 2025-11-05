@@ -2,15 +2,17 @@ from fastapi import APIRouter, status
 from gitlab_cloud_connector import GitLabUnitPrimitive
 from pydantic import BaseModel
 from starlette.responses import JSONResponse
+from typing import Optional, Any
+
 
 from ai_gateway.model_selection import ModelSelectionConfig
 
 router = APIRouter()
 
-
 class _GetModelResponseModel(BaseModel):
     name: str
     identifier: str
+    deprecation: Optional[dict[str, Any]] = None
 
 
 class _GetModelResponseUnitPrimitive(BaseModel):
@@ -37,7 +39,7 @@ async def get_models():
     response = _GetModelResponse(
         models=[
             _GetModelResponseModel(
-                name=definition.name, identifier=definition.gitlab_identifier
+                name=definition.name, identifier=definition.gitlab_identifier, deprecation=definition.deprecation
             )
             for definition in selection_config.get_llm_definitions().values()
         ],

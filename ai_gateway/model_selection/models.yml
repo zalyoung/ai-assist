@@ -115,6 +115,9 @@ models:
       model: "claude-3-7-sonnet-20250219"
       temperature: 0.0
       max_tokens: 4_096
+    deprecation:
+      deprecation_date: "2025-10-28"
+      removal_milestone: "18.8"
 
   - name: "Claude Sonnet 3.7 - Vertex"
     gitlab_identifier: "claude_sonnet_3_7_20250219_vertex"
@@ -139,6 +142,9 @@ models:
       model: "claude-3-5-sonnet-20240620"
       temperature: 0.0
       max_tokens: 4_096
+    deprecation:
+      deprecation_date: "2025-08-13"
+      removal_milestone: "18.7"
 
   - name: "Claude Sonnet 3.5 20241022 - Anthropic"
     gitlab_identifier: "claude_3_5_sonnet_20241022"
