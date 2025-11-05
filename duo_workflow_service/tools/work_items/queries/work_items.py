@@ -1,5 +1,5 @@
 GET_GROUP_WORK_ITEM_QUERY = """
-query GetGroupWorkItem($fullPath: ID!, $iid: String!) {
+query GetGroupWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $ChildrenEndCursor: String, $pageSize: Int, $endCursor: String ) {
     namespace(fullPath: $fullPath) {
         workItems(iid: $iid) {
             nodes {
@@ -100,12 +100,19 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!) {
                         closedAt
                         webUrl
                         }
-                        children(first: $pageSize, after: $endCursor) {
-                            pageInfo {
-                                hasNextPage
-                                hasPreviousPage
-                                startCursor
-                                endCursor
+                        children(first: $childrenPageSize, after: $childrenEndCursor) {
+                        pageInfo {
+                            hasNextPage
+                            hasPreviousPage
+                            startCursor
+                            endCursor
+                        }
+                        count
+                        nodes {
+                            id
+                            iid
+                            workItemType {
+                            name
                             }
                             count
                             nodes {
@@ -157,7 +164,7 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!) {
 """
 
 GET_PROJECT_WORK_ITEM_QUERY = """
-query GetProjectWorkItem($fullPath: ID!, $iid: String!) {
+query GetProjectWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $ChildrenEndCursor: String, $pageSize: Int, $endCursor: String ) {
     project(fullPath: $fullPath) {
         workItems(iid: $iid) {
             nodes {
@@ -259,12 +266,19 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!) {
                         closedAt
                         webUrl
                         }
-                        children(first: $pageSize, after: $endCursor) {
-                            pageInfo {
-                                hasNextPage
-                                hasPreviousPage
-                                startCursor
-                                endCursor
+                        children(first: $childrenPageSize, after: $childrenEndCursor) {
+                        pageInfo {
+                            hasNextPage
+                            hasPreviousPage
+                            startCursor
+                            endCursor
+                        }
+                        count
+                        nodes {
+                            id
+                            iid
+                            workItemType {
+                            name
                             }
                             count
                             nodes {
