@@ -4,6 +4,10 @@
 
 It takes a GitLab issue URL as input and automatically resolves it by creating code changes and submitting a merge request.
 
+The workflow automatically configures merge requests with the following settings:
+- **Squash on merge**: Enabled - All commits are combined into a single commit when merging
+- **Delete branch on merge**: Enabled - The source branch is automatically removed after successful merge
+
 ## When to Use
 
 - Creating merge requests for well-scoped GitLab issues.
