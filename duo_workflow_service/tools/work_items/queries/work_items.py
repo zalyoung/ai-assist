@@ -1,5 +1,5 @@
 GET_GROUP_WORK_ITEM_QUERY = """
-query GetGroupWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $ChildrenEndCursor: String, $pageSize: Int, $endCursor: String ) {
+query GetGroupWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $childrenEndCursor: String, $pageSize: Int, $endCursor: String ) {
     namespace(fullPath: $fullPath) {
         workItems(iid: $iid) {
             nodes {
@@ -164,7 +164,7 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $C
 """
 
 GET_PROJECT_WORK_ITEM_QUERY = """
-query GetProjectWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $ChildrenEndCursor: String, $pageSize: Int, $endCursor: String ) {
+query GetProjectWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $childrenEndCursor: String, $pageSize: Int, $endCursor: String ) {
     project(fullPath: $fullPath) {
         workItems(iid: $iid) {
             nodes {
