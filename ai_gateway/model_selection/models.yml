@@ -59,7 +59,6 @@ models:
     gitlab_identifier: "claude_sonnet_4_5_20250929"
     family:
       - claude_4_5
-      - claude_3
     params:
       model: "claude-sonnet-4-5-20250929"
       temperature: 0.0
@@ -68,7 +67,7 @@ models:
   - name: "Claude Sonnet 4.5 - Vertex"
     gitlab_identifier: "claude_sonnet_4_5_20250929_vertex"
     family:
-      - claude_4_5
+      - claude_vertex_4_5
       - vertex
     params:
       model: "claude-sonnet-4-5@20250929"
@@ -81,7 +80,6 @@ models:
     gitlab_identifier: "claude_haiku_4_5_20251001"
     family:
       - claude_4_5
-      - claude_3
     params:
       model: "claude-haiku-4-5-20251001"
       temperature: 0.0
@@ -90,7 +88,7 @@ models:
   - name: "Claude Haiku 4.5 20251001 - Vertex"
     gitlab_identifier: "claude_haiku_4_5_20251001_vertex"
     family:
-      - claude_4_5
+      - claude_vertex_4_5
       - vertex
     params:
       model: "claude-haiku-4-5@20251001"
