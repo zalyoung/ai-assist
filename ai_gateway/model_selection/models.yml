@@ -137,7 +137,7 @@ models:
       max_tokens: 4_096
     deprecation:
       deprecation_date: "2025-10-28"
-      removal_milestone: "18.8"
+      removal_version: "18.8"
 
   - name: "Claude Sonnet 3.7"
     provider: "Vertex"
