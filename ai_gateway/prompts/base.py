@@ -133,8 +133,6 @@ class Prompt(RunnableBinding[Input, Output]):
             model_factory, config.model, model_metadata, disable_streaming
         )
 
-        self.max_context_tokens = config.max_context_tokens
-
         if tools and isinstance(model, BaseChatModel):
             model = model.bind_tools(tools, tool_choice=tool_choice)  # type: ignore[assignment]
 
@@ -159,6 +157,7 @@ class Prompt(RunnableBinding[Input, Output]):
             unit_primitives=config.unit_primitives,
             bound=chain,
             prompt_tpl=prompt,
+            max_context_tokens=config.max_context_tokens,
             **kwargs,
         )  # type: ignore[call-arg]
 
