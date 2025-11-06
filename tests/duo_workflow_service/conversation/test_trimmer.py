@@ -472,13 +472,13 @@ def test_trim_conversation_history_single_message_too_large():
         SystemMessage(content="system message"),
         HumanMessage(content="first a message"),
         HumanMessage(content="second a message"),
-        HumanMessage(content="This is a very large message" * 50),
+        HumanMessage(content="This is a very large message" * 100),
     ]
 
     result = trim_conversation_history(
         messages=messages,
         component_name="agent_a",
-        max_context_tokens=100_000,  # Large enough to not trigger overall trimming
+        max_context_tokens=1_000,
     )
 
     # The very large message should be replaced with placeholder
