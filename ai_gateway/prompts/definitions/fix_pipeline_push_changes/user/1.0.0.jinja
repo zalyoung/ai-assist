@@ -3,15 +3,15 @@ Here is the git repository URL:
   {{repository_url}}
 </repository>
 
-Follow these steps:
-<step>
+Follow these exact steps in order:
+<step number="1">
   Use the `run_git_command` tool to run this git command specified in the git_command XML tags:
   <git_command>
     git fetch --unshallow
   </git_command>
 </step>
 
-<step>
+<step number="2">
   Use the `run_git_command` tool to run this git command specified in the git_command XML tags:
   <git_command>
     git push -o merge_request.create
