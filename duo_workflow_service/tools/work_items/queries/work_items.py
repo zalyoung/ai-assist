@@ -30,6 +30,17 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!) {
                     name
                 }
                 archived
+                widgets {
+                    ... on WorkItemWidgetLabels {
+                        labels {
+                            nodes {
+                                id
+                                title
+                                description
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -68,6 +79,17 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!) {
                     name
                 }
                 archived
+                widgets {
+                    ... on WorkItemWidgetLabels {
+                        labels {
+                            nodes {
+                                id
+                                title
+                                description
+                            }
+                        }
+                    }
+                }
             }
         }
     }
