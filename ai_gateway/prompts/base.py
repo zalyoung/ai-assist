@@ -36,6 +36,7 @@ from ai_gateway.model_metadata import TypeModelMetadata, current_model_metadata_
 from ai_gateway.prompts.config.base import ModelConfig, PromptConfig, PromptParams
 from ai_gateway.prompts.typing import Model, TypeModelFactory, TypePromptTemplateFactory
 from ai_gateway.structured_logging import get_request_logger
+from duo_workflow_service.conversation.trimmer import trim_conversation_history
 from lib.internal_events.client import InternalEventsClient
 from lib.internal_events.context import InternalEventAdditionalProperties
 
@@ -197,8 +198,6 @@ class Prompt(RunnableBinding[Input, Output]):
     def _trim_conversation_history(
         self, messages: List[BaseMessage], component_name: str
     ) -> List[BaseMessage]:
-
-        from duo_workflow_service.conversation.trimmer import trim_conversation_history
 
         return trim_conversation_history(
             messages=messages,

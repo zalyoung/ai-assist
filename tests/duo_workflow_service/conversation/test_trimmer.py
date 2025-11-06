@@ -369,6 +369,41 @@ def test_restore_message_consistency_tool_message_before_tool_call():
         ),
     ],
 )
+@patch("duo_workflow_service.conversation.trimmer.trim_messages")
+def test_trim_conversation_history_with_tool_messages(
+    mock_trim_messages,
+    trim_result,
+    expected_result,
+):
+    """Test that trim_conversation_history properly handles tool messages.
+
+    This test verifies the integration between trim_messages and _restore_message_consistency to ensure tool messages
+    are handled correctly.
+    """
+    mock_trim_messages.return_value = trim_result
+
+    messages = [
+        SystemMessage(content="system message"),
+        AIMessage(
+            content="ai message with tool call",
+            tool_calls=[
+                {
+                    "id": "tool-call-1",
+                    "name": "test_tool",
+                    "args": {"arg1": "value1"},
+                }
+            ],
+        ),
+        ToolMessage(content="tool response", tool_call_id="tool-call-1"),
+    ]
+
+    result = trim_conversation_history(
+        messages=messages, component_name="agent_a", max_context_tokens=400_000
+    )
+
+    assert result == expected_result
+
+
 def test_get_messages_profile():
     messages = []
     token_counter = ApproximateTokenCounter(agent_name="context_builder")
