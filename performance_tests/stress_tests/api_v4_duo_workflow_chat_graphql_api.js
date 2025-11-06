@@ -2,27 +2,24 @@
 /*
 @endpoint: `POST /api/v4/ai/duo_workflows/workflows`
 @description: API endpoint to begin a Duo Agent workflow for Chat using k6 scenarios.
- This test can run both real LLM responses and mocked responses based on scenario configuration.
+  This test can run both real LLM responses and mocked responses based on scenario configuration.
 
- For mocked responses, the Duo Workflow Service should be configured with:
- AIGW_MOCK_MODEL_RESPONSES=true
- AIGW_USE_AGENTIC_MOCK=true
+  For mocked responses, the Duo Workflow Service should be configured with:
+  AIGW_MOCK_MODEL_RESPONSES=true
+  AIGW_USE_AGENTIC_MOCK=true
 
- It uses WebSocket connections to receive LLM responses and has thresholds for establishing WebSocket
- connections and for WebSocket session duration.
+  It uses WebSocket connections to receive LLM responses and has thresholds for establishing WebSocket
+  connections and for WebSocket session duration.
 
- The test requires the following environment variables:
- - `ACCESS_TOKEN`: A personal access token with API scope
- - `AI_DUO_WORKFLOW_ROOT_NAMESPACE_ID`: The id of a namespace with Duo Agent Platform enabled
- - `AI_DUO_WORKFLOW_PROJECT_ID`: The id of a project in the above namespace
+  The test requires the following environment variables:
+  - `ACCESS_TOKEN`: A personal access token with API scope
+  - `AI_DUO_WORKFLOW_ROOT_NAMESPACE_ID`: The id of a namespace with Duo Agent Platform enabled
+  - `AI_DUO_WORKFLOW_PROJECT_ID`: The id of a project in the above namespace
 
- Optionally, set `SCENARIO_TYPE=real_llm` for actual LLM responses, otherwise it uses mocked responses by default.
+  Optionally, set `SCENARIO_TYPE=real_llm` for actual LLM responses, otherwise it uses mocked responses by default.
 
- This ends up using workhorse to proxy requests to Rails. No other executor: https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/duo_workflow/#from-the-gitlab-web-ui-without-a-separate-executor
+  This ends up using workhorse to proxy requests to Rails. No other executor: https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/duo_workflow/#from-the-gitlab-web-ui-without-a-separate-executor
 
-
-
-@gpt_data_version: 1
 @stressed_components: Duo Workflow Service, Postgres, Rails
 */
 

@@ -1,10 +1,57 @@
 ## Description
 
-The tests in this folder are designed to be used with [GitLab Performance Tool](https://gitlab.com/gitlab-org/quality/performance), to generate Duo Agent load on a GitLab instance and identify performance bottlenecks.
+The tests in this folder are designed to help identify performance bottlenecks by generating load for the
+Duo Workflow Service via a GitLab instance.
 
-They should not be added to CI pipelines at this time.
+The tests should not be added to CI pipelines at this time.
 
-## How to run
+## Running with k6 directly
+
+The `api_v4_duo_workflow_chat_graphql_api.js` test can be run directly with k6 (without requiring GitLab Performance Tool as shown below).
+
+### Prerequisites
+
+1. [Install k6](https://grafana.com/docs/k6/latest/set-up/install-k6/)
+1. A GitLab environment with Duo Agent Platform enabled (e.g., [GDK](https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/doc/howto/duo_agent_platform.md))
+    - For mocked responses, ensure the Duo Workflow Service is configured with:
+        ```
+        AIGW_MOCK_MODEL_RESPONSES=true
+        AIGW_USE_AGENTIC_MOCK=true
+        ```
+
+1. A project with appropriate feature flags enabled (such as one created by `rake gitlab:duo:setup` in GDK)
+1. A Personal Access Token with API scope
+
+### Running the test
+
+```shell
+ENVIRONMENT_URL=http://gdk.test:3000 \
+ACCESS_TOKEN=<gitlab personal access token with api scope> \
+AI_DUO_WORKFLOW_PROJECT_ID=1000000 \
+AI_DUO_WORKFLOW_ROOT_NAMESPACE_ID=1000000 \
+k6 run performance_tests/stress_tests/api_v4_duo_workflow_chat_graphql_api.js
+```
+
+### Configuration options
+
+- `ACCESS_TOKEN`: Your GitLab Personal Access Token (required)
+- `AI_DUO_WORKFLOW_ROOT_NAMESPACE_ID`: The namespace ID with Duo Agent Platform enabled (required)
+- `AI_DUO_WORKFLOW_PROJECT_ID`: The project ID in the above namespace (required)
+- `SCENARIO_TYPE`: Either `mocked_llm` (default) or `real_llm`
+
+For mocked responses, ensure the Duo Workflow Service is configured with:
+```
+AIGW_MOCK_MODEL_RESPONSES=true
+AIGW_USE_AGENTIC_MOCK=true
+```
+
+You can adjust the load scenarios by editing the `options` object in the test file.
+
+## Running with GitLab Performance Tool (GPT)
+
+The `api_v4_duo_workflow_software_development_rest_api.js` and `api_v4_duo_workflow_chat_rest_api.js` tests require [GitLab Performance Tool](https://gitlab.com/gitlab-org/quality/performance).
+
+### Prerequisites
 
 You will need a GitLab environment, with runners deployed and configured.
 
@@ -17,7 +64,7 @@ You will need a GitLab environment, with runners deployed and configured.
 1. Disable the GPT pre-flight checks that ensure data seeding was done before tests run
     1. `export GPT_SKIP_VISIBILITY_CHECK=true`
     1. `export GPT_LARGE_PROJECT_CHECK_SKIP=true`
-1. Run `AI_DUO_WORKFLOW_PROJECT_ID=<PROJECT_ID> ./bin/run-k6 --environment <ENVIRONMENT_FILE> --options <OPTIONS_FILE> --tests api_v4_duo_workflow_chat.js`
+1. Run `AI_DUO_WORKFLOW_PROJECT_ID=<PROJECT_ID> ./bin/run-k6 --environment <ENVIRONMENT_FILE> --options <OPTIONS_FILE> --tests api_v4_duo_workflow_chat_rest_api.js`
 
 ### Docker example
 
@@ -35,10 +82,11 @@ docker run -it \
   -e GPT_LARGE_PROJECT_CHECK_SKIP=true \
   -v ./performance_tests/config:/config \
   -v ./performance_tests/stress_tests:/performance/k6/tests/experimental \
+  -v ./results:/results \
   gitlab/gitlab-performance-tool \
   --environment /config/environments/load-test-agentic-chat.json \
   --options /config/options/5s_2rps.json \
-  --tests experimental/api_v4_duo_workflow_chat_graphql_api.js
+  --tests experimental/api_v4_duo_workflow_chat_rest_api.js
 ```
 
 Note the following:

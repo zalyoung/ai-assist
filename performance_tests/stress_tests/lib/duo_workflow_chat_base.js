@@ -27,10 +27,9 @@ export default function createDuoWorkflowChatTest(config) {
   const { goal, testName = "API - Duo Agent - Chat", scenarioType } = config;
   const successRate = new Rate("successful_requests");
 
-  // Access token logic
-  const access_token = __ENV.AI_ACCESS_TOKEN !== null && __ENV.AI_ACCESS_TOKEN !== undefined
-    ? __ENV.AI_ACCESS_TOKEN
-    : __ENV.ACCESS_TOKEN;
+// Access token logic - For consistency with tests run via Gitlab Performance Tool, check AI_ACCESS_TOKEN
+// otherwise fall back to the token from ACCESS_TOKEN (used for most other performance tests)
+const access_token = __ENV.AI_ACCESS_TOKEN && __ENV.AI_ACCESS_TOKEN.trim() ? __ENV.AI_ACCESS_TOKEN : __ENV.ACCESS_TOKEN;
 
   return function() {
     // Add scenario type to group name if provided
