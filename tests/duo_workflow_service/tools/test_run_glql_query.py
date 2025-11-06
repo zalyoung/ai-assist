@@ -7,191 +7,104 @@ from duo_workflow_service.gitlab.http_client import GitLabHttpResponse
 from duo_workflow_service.tools.run_glql_query import GLQLQueryInput, RunGLQLQuery
 
 
+@pytest.fixture
+def mock_gitlab_client():
+    """Fixture providing a mocked GitLab client."""
+    client = AsyncMock()
+    client.apost = AsyncMock()
+    return client
+
+
+@pytest.fixture
+def glql_tool(mock_gitlab_client):
+    """Fixture providing a RunGLQLQuery tool instance."""
+    return RunGLQLQuery(metadata={"gitlab_client": mock_gitlab_client})
+
+
+@pytest.fixture
+def mock_version_18_6():
+    """Fixture that mocks GitLab version as 18.6.0."""
+    with patch("duo_workflow_service.tools.run_glql_query.gitlab_version") as mock:
+        mock.get.return_value = "18.6.0"
+        yield mock
+
+
 @pytest.mark.asyncio
-async def test_run_glql_query_success():
-    mock_response_data = {
+async def test_successful_query_returns_data(
+    glql_tool, mock_gitlab_client, mock_version_18_6
+):
+    """Test successful GLQL query returns expected data."""
+    expected_data = {
         "data": {
             "count": 2,
             "nodes": [
-                {
-                    "id": "gid://gitlab/Issue/123",
-                    "title": "Test Issue 1",
-                    "state": "opened",
-                },
-                {
-                    "id": "gid://gitlab/Issue/124",
-                    "title": "Test Issue 2",
-                    "state": "closed",
-                },
+                {"id": "gid://gitlab/Issue/123", "title": "Test Issue 1"},
+                {"id": "gid://gitlab/Issue/124", "title": "Test Issue 2"},
             ],
-            "pageInfo": {"hasNextPage": False, "hasPreviousPage": False},
-        },
-        "success": True,
+        }
     }
-
-    mock_response = GitLabHttpResponse(status_code=200, body=mock_response_data)
-    gitlab_client_mock = AsyncMock()
-    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
-
-    tool = RunGLQLQuery(metadata={"gitlab_client": gitlab_client_mock})
-
-    glql_query = """```glql
-display: table
-fields: id, title, state
-limit: 10
-query: type = Issue and state = opened
-```"""
-
-    with patch(
-        "duo_workflow_service.tools.run_glql_query.gitlab_version"
-    ) as mock_version:
-        mock_version.get.return_value = "18.6.0"
-
-        response = await tool.arun({"glql_query": glql_query})
-        parsed_response = json.loads(response)
-
-        assert parsed_response["data"]["count"] == 2
-        assert len(parsed_response["data"]["nodes"]) == 2
-
-        body = json.loads(gitlab_client_mock.apost.call_args.kwargs["body"])
-        assert body["query"] == "type = Issue and state = opened"
-        assert body["fields"] == "id, title, state"
-        assert body["display"] == "table"
-        assert body["limit"] == 10
-
-
-@pytest.mark.asyncio
-async def test_run_glql_query_with_indentation_and_all_params():
-    mock_response = GitLabHttpResponse(
-        status_code=200, body={"data": {"count": 5, "nodes": []}}
+    mock_gitlab_client.apost.return_value = GitLabHttpResponse(
+        status_code=200, body=expected_data
     )
-    gitlab_client_mock = AsyncMock()
-    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
 
-    tool = RunGLQLQuery(metadata={"gitlab_client": gitlab_client_mock})
+    response = await glql_tool.arun({"glql_yaml": "query: type = Issue"})
+    parsed = json.loads(response)
 
-    glql_query = """```glql
-        display: orderedList
-        fields: title, state, author, created
-        title: "My Custom Title"
-        sort: updated desc
-        limit: 50
-        query: type = MergeRequest and author = currentUser()
-        ```"""
-
-    with patch(
-        "duo_workflow_service.tools.run_glql_query.gitlab_version"
-    ) as mock_version:
-        mock_version.get.return_value = "18.6.0"
-
-        response = await tool.arun({"glql_query": glql_query})
-
-        body = json.loads(gitlab_client_mock.apost.call_args.kwargs["body"])
-        assert body["query"] == "type = MergeRequest and author = currentUser()"
-        assert body["display"] == "orderedList"
-        assert body["title"] == "My Custom Title"
-        assert body["sort"] == "updated desc"
-        assert body["limit"] == 50
-        assert body["fields"] == "title, state, author, created"
+    assert parsed == expected_data
+    assert parsed["data"]["count"] == 2
+    assert len(parsed["data"]["nodes"]) == 2
 
 
 @pytest.mark.asyncio
-async def test_run_glql_query_ignores_content_outside_markers():
-    mock_response = GitLabHttpResponse(
+async def test_request_body_contains_glql_yaml(
+    glql_tool, mock_gitlab_client, mock_version_18_6
+):
+    """Test that the request body correctly includes the GLQL YAML."""
+    mock_gitlab_client.apost.return_value = GitLabHttpResponse(
         status_code=200, body={"data": {"count": 0, "nodes": []}}
     )
-    gitlab_client_mock = AsyncMock()
-    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
+    glql_yaml = """display: table
+fields: title, state
+sort: created desc
+limit: 50
+query: type = Issue"""
 
-    tool = RunGLQLQuery(metadata={"gitlab_client": gitlab_client_mock})
+    await glql_tool.arun({"glql_yaml": glql_yaml})
 
-    glql_query = """Here is some text before
-
-```glql
-display: table
-query: type = Issue
-```
-
-And some text after"""
-
-    with patch(
-        "duo_workflow_service.tools.run_glql_query.gitlab_version"
-    ) as mock_version:
-        mock_version.get.return_value = "18.6.0"
-
-        response = await tool.arun({"glql_query": glql_query})
-
-        body = json.loads(gitlab_client_mock.apost.call_args.kwargs["body"])
-        assert body["query"] == "type = Issue"
-        assert body["display"] == "table"
+    body = json.loads(mock_gitlab_client.apost.call_args.kwargs["body"])
+    assert body == {"glql_yaml": glql_yaml}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "glql_query,expected_error",
-    [
-        ("display: list\nquery: type = MergeRequest", "No GLQL block found"),
-        ("```glql\ndisplay: table\nlimit: 10\n```", "query"),
-        ("```glql\nquery: [type = Issue]\n```", "must be a string"),
-        ("```glql\nfields: [unclosed\nquery: type = Issue\n```", "Invalid GLQL syntax"),
-    ],
-)
-async def test_run_glql_query_validation_errors(glql_query, expected_error):
-    tool = RunGLQLQuery(metadata={"gitlab_client": AsyncMock()})
-
-    with patch(
-        "duo_workflow_service.tools.run_glql_query.gitlab_version"
-    ) as mock_version:
-        mock_version.get.return_value = "18.6.0"
-
-        response = await tool.arun({"glql_query": glql_query})
-        parsed_response = json.loads(response)
-
-        assert "error" in parsed_response
-        assert expected_error.lower() in parsed_response["error"].lower()
-
-
-@pytest.mark.asyncio
-async def test_run_glql_query_api_error():
-    mock_response = GitLabHttpResponse(
+async def test_api_error_returns_error_response(
+    glql_tool, mock_gitlab_client, mock_version_18_6
+):
+    """Test that API errors are properly captured and returned."""
+    mock_gitlab_client.apost.return_value = GitLabHttpResponse(
         status_code=500, body={"message": "Internal server error"}
     )
-    gitlab_client_mock = AsyncMock()
-    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
 
-    tool = RunGLQLQuery(metadata={"gitlab_client": gitlab_client_mock})
+    response = await glql_tool.arun({"glql_yaml": "query: type = Issue"})
+    parsed = json.loads(response)
 
-    with patch(
-        "duo_workflow_service.tools.run_glql_query.gitlab_version"
-    ) as mock_version:
-        mock_version.get.return_value = "18.6.0"
-
-        response = await tool.arun({"glql_query": "```glql\nquery: type = Issue\n```"})
-        parsed_response = json.loads(response)
-
-        assert "error" in parsed_response
-        assert "500" in parsed_response["error"]
+    assert "error" in parsed
+    assert "500" in parsed["error"]
 
 
 @pytest.mark.asyncio
-async def test_run_glql_query_connection_exception():
-    gitlab_client_mock = AsyncMock()
-    gitlab_client_mock.apost.side_effect = Exception("Connection timeout")
+async def test_connection_exception_propagates(
+    glql_tool, mock_gitlab_client, mock_version_18_6
+):
+    """Test that connection exceptions are raised."""
+    mock_gitlab_client.apost.side_effect = Exception("Connection timeout")
 
-    tool = RunGLQLQuery(metadata={"gitlab_client": gitlab_client_mock})
-
-    with patch(
-        "duo_workflow_service.tools.run_glql_query.gitlab_version"
-    ) as mock_version:
-        mock_version.get.return_value = "18.6.0"
-
-        with pytest.raises(Exception, match="Connection timeout"):
-            await tool.arun({"glql_query": "```glql\nquery: type = Issue\n```"})
+    with pytest.raises(Exception, match="Connection timeout"):
+        await glql_tool.arun({"glql_yaml": "query: type = Issue"})
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "gitlab_version,should_work",
+    "version,should_succeed",
     [
         ("18.5.0", False),
         ("18.6.0", True),
@@ -201,49 +114,44 @@ async def test_run_glql_query_connection_exception():
         ("invalid", False),
     ],
 )
-async def test_run_glql_query_version_check(gitlab_version, should_work):
-    """Test that GLQL query only works with GitLab 18.6 and later."""
-    mock_response = GitLabHttpResponse(
+async def test_version_check(version, should_succeed, glql_tool, mock_gitlab_client):
+    """Test that GLQL query only works with GitLab 18.6+."""
+    mock_gitlab_client.apost.return_value = GitLabHttpResponse(
         status_code=200, body={"data": {"count": 0, "nodes": []}}
     )
-    gitlab_client_mock = AsyncMock()
-    gitlab_client_mock.apost = AsyncMock(return_value=mock_response)
-
-    tool = RunGLQLQuery(metadata={"gitlab_client": gitlab_client_mock})
-
-    glql_query = "```glql\nquery: type = Issue\n```"
 
     with patch(
         "duo_workflow_service.tools.run_glql_query.gitlab_version"
     ) as mock_version:
-        mock_version.get.return_value = gitlab_version
+        mock_version.get.return_value = version
 
-        response = await tool.arun({"glql_query": glql_query})
-        parsed_response = json.loads(response)
+        response = await glql_tool.arun({"glql_yaml": "query: type = Issue"})
+        parsed = json.loads(response)
 
-        if should_work:
+        if should_succeed:
             assert (
-                "error" not in parsed_response
-                or "GLQL API is only available" not in parsed_response.get("error", "")
+                "error" not in parsed
+                or "GLQL API is only available" not in parsed.get("error", "")
             )
-            gitlab_client_mock.apost.assert_called_once()
+            mock_gitlab_client.apost.assert_called_once()
         else:
-            assert "error" in parsed_response
+            assert "error" in parsed
             assert (
-                "GLQL API is only available in GitLab 18.6 and later"
-                in parsed_response["error"]
+                "GLQL API is only available in GitLab 18.6 and later" in parsed["error"]
             )
-            gitlab_client_mock.apost.assert_not_called()
+            mock_gitlab_client.apost.assert_not_called()
 
 
-def test_run_glql_query_format_display_message():
+def test_format_display_message():
+    """Test display message formatting."""
     tool = RunGLQLQuery(metadata={})
+    query = GLQLQueryInput(glql_yaml="query: type = Issue")
 
-    query = GLQLQueryInput(glql_query="```glql\nquery: type = Issue\n```")
     assert tool.format_display_message(query) == "Execute GLQL query"
 
 
-def test_run_glql_query_tool_properties():
+def test_tool_properties():
+    """Test tool has correct name, description, and schema."""
     tool = RunGLQLQuery(metadata={})
 
     assert tool.name == "run_glql_query"
