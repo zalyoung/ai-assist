@@ -32,29 +32,37 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!) {
                 archived
                 widgets {
                     ... on WorkItemWidgetLinkedItems {
-                    type
-                    linkedItems {
-                        nodes {
-                        linkType
-                        workItemState
-                        workItem {
-                                id
-                                iid
-                            namespace {
-                                id
-                                fullPath
+                        type
+                        linkedItems {
+                            nodes {
+                            linkType
+                            workItemState
+                            workItem {
+                                    id
+                                    iid
+                                namespace {
+                                    id
+                                    fullPath
+                                }
+                                workItemType {
+                                    name
+                                }
+                                title
+                                state
+                                createdAt
+                                closedAt
+                                webUrl
                             }
-                            workItemType {
-                                name
-                            }
-                            title
-                            state
-                            createdAt
-                            closedAt
-                            webUrl
-                        }
                         }
                     }
+                    ... on WorkItemWidgetLabels {
+                        labels {
+                            nodes {
+                                id
+                                title
+                                description
+                            }
+                        }
                     }
                 }
             }
@@ -97,29 +105,37 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!) {
                 archived
                 widgets {
                     ... on WorkItemWidgetLinkedItems {
-                    type
-                    linkedItems {
-                        nodes {
-                        linkType
-                        workItemState
-                        workItem {
-                                id
-                                iid
-                            namespace {
-                                id
-                                fullPath
+                        type
+                        linkedItems {
+                            nodes {
+                            linkType
+                            workItemState
+                            workItem {
+                                    id
+                                    iid
+                                namespace {
+                                    id
+                                    fullPath
+                                }
+                                workItemType {
+                                    name
+                                }
+                                title
+                                state
+                                createdAt
+                                closedAt
+                                webUrl
                             }
-                            workItemType {
-                                name
-                            }
-                            title
-                            state
-                            createdAt
-                            closedAt
-                            webUrl
-                        }
                         }
                     }
+                    ... on WorkItemWidgetLabels {
+                        labels {
+                            nodes {
+                                id
+                                title
+                                description
+                            }
+                        }
                     }
                 }
             }
