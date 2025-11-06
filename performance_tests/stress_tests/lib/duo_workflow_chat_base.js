@@ -20,10 +20,10 @@ function logDebug(...args) {
 }
 
 function logError(...args) {
-  console.warn(...args);
+  console.error(...args);
 }
 
-export function createDuoWorkflowChatTest(config) {
+export default function createDuoWorkflowChatTest(config) {
   const { goal, testName = "API - Duo Agent - Chat", scenarioType } = config;
   const successRate = new Rate("successful_requests");
 
@@ -167,21 +167,21 @@ export function createDuoWorkflowChatTest(config) {
               }
             }
           } catch (err) {
-            console.error('Error parsing websocket message:', err.message || err.toString());
-            console.error('Error stack:', err.stack);
+            logError('Error parsing websocket message:', err.message || err.toString());
+            logError('Error stack:', err.stack);
             hasError = true;
             ws.close();
           }
         });
 
         ws.addEventListener('error', (err) => {
-          console.error('WebSocket error:', err);
+          logError('WebSocket error:', err);
           hasError = true;
         });
 
         const timeoutId = setTimeout(() => {
           if (!workflowCompleted) {
-            console.log('Timeout reached, closing connection');
+            logError('Timeout reached, closing connection');
             ws.close();
           }
         }, WORKFLOW_COMPLETE_TIMEOUT);
@@ -197,6 +197,10 @@ export function createDuoWorkflowChatTest(config) {
           });
 
           wsCheckOutput ? successRate.add(true) : successRate.add(false);
+
+          if (!wsCheckOutput) {
+            logError('Workflow failed');
+          }
         });
       });
     });
