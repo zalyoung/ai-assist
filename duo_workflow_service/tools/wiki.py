@@ -1,23 +1,21 @@
 import json
 import logging
-from typing import Any, Optional, Type, Union
+from typing import Any, Optional, Type
 from urllib.parse import quote
 
 from gitlab_cloud_connector import GitLabUnitPrimitive
 from langchain_core.tools import ToolException
 from pydantic import BaseModel, Field
 
-from duo_workflow_service.gitlab.url_parser import GitLabUrlParseError, GitLabUrlParser
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
 
 logger = logging.getLogger(__name__)
 
 # editorconfig-checker-disable
-WIKI_IDENTIFICATION_DESCRIPTION = """To identify a wiki page you can provide either:
-- A GitLab URL (e.g., https://gitlab.com/namespace/project/-/wikis/home), or
-- project_id or group_id along with a slug
+WIKI_IDENTIFICATION_DESCRIPTION = """To identify a wiki page, you must provide:
+- project_id (namespace path) or group_id (namespace path) along with a slug
 
-When extracting from URLs:
+If you encounter a GitLab URL, extract the parameters as follows:
 - https://gitlab.com/namespace/project/-/wikis/home
   > project_id="namespace/project", slug="home"
 - https://gitlab.com/groups/namespace/group/-/wikis/home
@@ -25,7 +23,9 @@ When extracting from URLs:
 - https://gitlab.com/namespace/project/-/wikis/dir/page_name
   > project_id="namespace/project", slug="dir/page_name"
 
-The slug is the unique identifier for the wiki page.
+The slug is the unique identifier for the wiki page. It comes after the '/-/wikis/' part of the URL.
+For group wikis, the group_id is the path that comes after '/groups/' and before '/-/wikis/'.
+For project wikis, the project_id is the full namespace/project path before '/-/wikis/'.
 """
 # editorconfig-checker-enable
 
@@ -37,29 +37,23 @@ class WikiBaseTool(DuoBaseTool):
 class WikiResourceInput(BaseModel):
     """Input model for wiki page resources that can belong to either a project or group."""
 
-    url: Optional[str] = Field(
-        default=None,
-        description="GitLab URL for the wiki page (alternative to providing project_id/group_id + slug).",
-    )
-    project_id: Optional[Union[int, str]] = Field(
+    project_id: Optional[str] = Field(
         default=None,
         description=(
-            "The ID or path of the project (e.g., '123' or 'namespace/project'). "
+            "The namespace path of the project (e.g., 'namespace/project'). "
             "Required if group_id is not provided."
         ),
     )
-    group_id: Optional[Union[int, str]] = Field(
+    group_id: Optional[str] = Field(
         default=None,
         description=(
-            "The ID or path of the group (e.g., '456' or 'namespace/group'). "
+            "The namespace path of the group (e.g., 'namespace/group'). "
             "Required if project_id is not provided."
         ),
     )
-    slug: Optional[str] = Field(
-        default=None,
+    slug: str = Field(
         description=(
-            "The slug of the wiki page (e.g., 'home', 'dir/page_name'). "
-            "URL encoding is handled automatically. Required when not using url parameter."
+            "The slug of the wiki page (e.g., 'home', 'dir/page_name'). Required."
         ),
     )
 
@@ -71,71 +65,39 @@ class GetWikiPage(WikiBaseTool):
 {WIKI_IDENTIFICATION_DESCRIPTION}
 
 Examples:
-- Get wiki page using URL:
-    get_wiki_page(url="https://gitlab.com/namespace/project/-/wikis/home")
-- Get wiki page from a project by ID:
-    get_wiki_page(project_id=13, slug="home")
-- Get wiki page from a project by path:
+- Get wiki page from a project:
     get_wiki_page(project_id="namespace/project", slug="home")
 - Get wiki page from a group:
     get_wiki_page(group_id="namespace/group", slug="documentation")
 - Get nested wiki page:
-    get_wiki_page(project_id=13, slug="dir/page_name")
+    get_wiki_page(project_id="namespace/project", slug="dir/page_name")
 """
     args_schema: Type[BaseModel] = WikiResourceInput  # type: ignore
 
     # pylint: disable=too-many-branches
-    async def _execute(self, slug: Optional[str] = None, **kwargs: Any) -> str:
-        url = kwargs.get("url")
+    async def _execute(self, slug: str, **kwargs: Any) -> str:
         project_id = kwargs.get("project_id")
         group_id = kwargs.get("group_id")
 
-        # Determine resource type, ID, and slug from inputs
-        if url:
-            # Parse URL to extract resource type, ID, and slug
-            try:
-                # Determine if it's a project or group wiki based on URL structure
-                url_resource_type = "group" if "/groups/" in url else "project"
+        # Validate that we have the required parameters
+        if project_id and group_id:
+            raise ToolException(
+                "Only one of 'project_id' or 'group_id' should be provided, not both"
+            )
 
-                if url_resource_type == "project":
-                    resource_id, slug = GitLabUrlParser.parse_project_wiki_url(
-                        url, self.gitlab_host
-                    )
-                    resource_type = "project"
-                else:
-                    resource_id, slug = GitLabUrlParser.parse_group_wiki_url(
-                        url, self.gitlab_host
-                    )
-                    resource_type = "group"
+        if not project_id and not group_id:
+            raise ToolException("Either 'project_id' or 'group_id' must be provided")
 
-                # URL parser already returns encoded IDs and slugs, so use them directly
-                encoded_resource_id = resource_id
-                encoded_slug = slug
+        # Determine resource type based on which ID is provided
+        resource_type = "project" if project_id else "group"
+        resource_id = project_id if project_id else group_id
 
-            except GitLabUrlParseError as e:
-                raise ToolException(f"Failed to parse URL: {str(e)}")
-        else:
-            # Validate that we have the required parameters
-            if project_id and group_id:
-                raise ToolException(
-                    "Only one of 'project_id' or 'group_id' should be provided, not both"
-                )
+        # Type assertion for mypy - validation above ensures resource_id is not None
+        assert resource_id is not None
 
-            if not project_id and not group_id:
-                raise ToolException(
-                    "Either 'project_id' or 'group_id' must be provided (or provide a URL)"
-                )
-
-            if not slug:
-                raise ToolException("'slug' parameter is required when not using URL")
-
-            # Determine resource type based on which ID is provided
-            resource_type = "project" if project_id else "group"
-            resource_id = str(project_id) if project_id else str(group_id)
-
-            # URL-encode the slug and resource_id for API calls
-            encoded_slug = quote(slug, safe="")
-            encoded_resource_id = quote(resource_id, safe="")
+        # URL-encode the slug and resource_id for API calls
+        encoded_slug = quote(slug, safe="")
+        encoded_resource_id = quote(resource_id, safe="")
 
         # Determine API path for wiki page based on resource type
         if resource_type == "project":
@@ -239,8 +201,6 @@ Examples:
     def format_display_message(
         self, args: WikiResourceInput, _tool_response: Any = None
     ) -> str:
-        if args.url:
-            return f"Read wiki page {args.url}"
         resource_type = "project" if args.project_id else "group"
         resource_id = args.project_id if args.project_id else args.group_id
         return f"Read wiki page '{args.slug}' in {resource_type} {resource_id}"

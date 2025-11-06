@@ -78,7 +78,7 @@ class TestGetWikiPage:
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
         response = await tool._arun(
-            project_id=13,
+            project_id="namespace/project",
             slug="home",
         )
 
@@ -93,8 +93,14 @@ class TestGetWikiPage:
         first_call = gitlab_client_mock.aget.call_args_list[0]
         second_call = gitlab_client_mock.aget.call_args_list[1]
 
-        assert first_call.kwargs["path"] == "/api/v4/projects/13/wikis/home"
-        assert second_call.kwargs["path"] == "/api/v4/projects/13/wiki_pages/59/notes"
+        assert (
+            first_call.kwargs["path"]
+            == f"/api/v4/projects/{quote('namespace/project', safe='')}/wikis/home"
+        )
+        assert (
+            second_call.kwargs["path"]
+            == f"/api/v4/projects/{quote('namespace/project', safe='')}/wiki_pages/59/notes"
+        )
 
     @pytest.mark.asyncio
     async def test_get_group_wiki_page_success(
@@ -154,7 +160,7 @@ class TestGetWikiPage:
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
         response = await tool._arun(
-            project_id=13,
+            project_id="namespace/project",
             slug="dir/page_name",
         )
 
@@ -166,73 +172,7 @@ class TestGetWikiPage:
         first_call = gitlab_client_mock.aget.call_args_list[0]
         assert (
             first_call.kwargs["path"]
-            == f"/api/v4/projects/13/wikis/{quote('dir/page_name', safe='')}"
-        )
-
-    @pytest.mark.asyncio
-    async def test_get_wiki_page_from_project_url(
-        self, gitlab_client_mock, metadata, wiki_page_data, wiki_notes_data
-    ):
-        """Test fetching a wiki page using a GitLab project URL."""
-        wiki_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_page_data,
-        )
-        notes_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_notes_data,
-        )
-
-        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_response, notes_response])
-
-        tool = GetWikiPage(description="Get wiki page", metadata=metadata)
-
-        response = await tool._arun(
-            url="https://gitlab.com/namespace/project/-/wikis/home",
-        )
-
-        result = json.loads(response)
-        assert "wiki_page" in result
-        assert "notes" in result
-
-        # Verify correct project path was extracted and used
-        first_call = gitlab_client_mock.aget.call_args_list[0]
-        assert (
-            first_call.kwargs["path"]
-            == f"/api/v4/projects/{quote('namespace/project', safe='')}/wikis/home"
-        )
-
-    @pytest.mark.asyncio
-    async def test_get_wiki_page_from_group_url(
-        self, gitlab_client_mock, metadata, wiki_page_data, wiki_notes_data
-    ):
-        """Test fetching a wiki page using a GitLab group URL."""
-        wiki_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_page_data,
-        )
-        notes_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_notes_data,
-        )
-
-        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_response, notes_response])
-
-        tool = GetWikiPage(description="Get wiki page", metadata=metadata)
-
-        response = await tool._arun(
-            url="https://gitlab.com/groups/namespace/group/-/wikis/home",
-        )
-
-        result = json.loads(response)
-        assert "wiki_page" in result
-        assert "notes" in result
-
-        # Verify correct group path was extracted and used
-        first_call = gitlab_client_mock.aget.call_args_list[0]
-        assert (
-            first_call.kwargs["path"]
-            == f"/api/v4/groups/{quote('namespace/group', safe='')}/wikis/home"
+            == f"/api/v4/projects/{quote('namespace/project', safe='')}/wikis/{quote('dir/page_name', safe='')}"
         )
 
     @pytest.mark.asyncio
@@ -254,7 +194,7 @@ class TestGetWikiPage:
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
         response = await tool._arun(
-            project_id=13,
+            project_id="namespace/project",
             slug="home",
         )
 
@@ -279,7 +219,7 @@ class TestGetWikiPage:
 
         with pytest.raises(ToolException) as exc_info:
             await tool._arun(
-                project_id=13,
+                project_id="namespace/project",
                 slug="nonexistent",
             )
 
@@ -306,7 +246,7 @@ class TestGetWikiPage:
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
         response = await tool._arun(
-            project_id=13,
+            project_id="namespace/project",
             slug="home",
         )
 
@@ -325,7 +265,7 @@ class TestGetWikiPage:
 
         with pytest.raises(Exception) as exc_info:
             await tool._arun(
-                project_id=13,
+                project_id="namespace/project",
                 slug="home",
             )
 
@@ -352,7 +292,7 @@ class TestGetWikiPage:
 
         with pytest.raises(ToolException) as exc_info:
             await tool._arun(
-                project_id=13,
+                project_id="namespace/project",
                 group_id="my-group",
                 slug="home",
             )
@@ -360,26 +300,15 @@ class TestGetWikiPage:
         assert "Only one of" in str(exc_info.value)
 
     @pytest.mark.asyncio
-    async def test_format_display_message_with_url(self, metadata):
-        """Test format_display_message with URL."""
-        tool = GetWikiPage(description="Get wiki page", metadata=metadata)
-        args = WikiResourceInput(
-            url="https://gitlab.com/namespace/project/-/wikis/home", slug="home"
-        )
-
-        message = tool.format_display_message(args)
-        assert "https://gitlab.com/namespace/project/-/wikis/home" in message
-
-    @pytest.mark.asyncio
     async def test_format_display_message_with_project_id(self, metadata):
         """Test format_display_message with project_id."""
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
-        args = WikiResourceInput(project_id=13, slug="home")
+        args = WikiResourceInput(project_id="namespace/project", slug="home")
 
         message = tool.format_display_message(args)
         assert "home" in message
         assert "project" in message.lower()
-        assert "13" in message
+        assert "namespace/project" in message
 
     @pytest.mark.asyncio
     async def test_format_display_message_with_group_id(self, metadata):
