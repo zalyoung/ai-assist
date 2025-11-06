@@ -257,6 +257,19 @@ class TestBillingEventsClient:
             )
             mock_track.assert_not_called()
 
+    def test_track_billing_event_feature_flag_disabled(self, client, user):
+        """Test that billing events are not tracked when feature flag is disabled."""
+        current_feature_flag_context.set(set())
+        with mock.patch.object(client.snowplow_tracker, "track") as mock_track:
+            client.track_billing_event(
+                user=user,
+                event_type="ai_completion",
+                category=__name__,
+                unit_of_measure="tokens",
+                quantity=100.0,
+            )
+            mock_track.assert_not_called()
+
     def test_track_billing_event_with_empty_metadata(
         self, client, user, mock_dependencies
     ):
