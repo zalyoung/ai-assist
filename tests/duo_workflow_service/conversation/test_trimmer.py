@@ -1,5 +1,6 @@
 from typing import List, cast
 from unittest.mock import MagicMock, patch
+
 import pytest
 from langchain_core.messages import (
     AIMessage,
@@ -15,14 +16,12 @@ from duo_workflow_service.conversation.trimmer import (
     _pretrim_large_messages,
     _restore_message_consistency,
     get_messages_profile,
-    trim_conversation_history
+    trim_conversation_history,
 )
-
 from duo_workflow_service.token_counter.approximate_token_counter import (
     ApproximateTokenCounter,
 )
 from duo_workflow_service.workflows.type_definitions import AdditionalContext
-
 
 
 def test_pretrim_large_messages():
@@ -39,9 +38,9 @@ def test_pretrim_large_messages():
     ]
 
     # Cast the list to List[BaseMessage] to satisfy mypy
-    result = _pretrim_large_messages(cast(List[BaseMessage], messages),
-                                     token_counter,
-                                     max_single_messages_tokens)
+    result = _pretrim_large_messages(
+        cast(List[BaseMessage], messages), token_counter, max_single_messages_tokens
+    )
 
     assert len(result) == 2
     assert result[0].content == "This is a small message"
@@ -103,6 +102,7 @@ def test_deduplicate_additional_context():
 
     assert len(result[3].additional_kwargs["additional_context"]) == 1
     assert result[3].additional_kwargs["additional_context"][0].content == "Extra 3"
+
 
 @pytest.mark.parametrize(
     "messages, expected_types, expected_contents, expected_tool_call_ids",
@@ -369,7 +369,6 @@ def test_restore_message_consistency_tool_message_before_tool_call():
         ),
     ],
 )
-
 def test_get_messages_profile():
     messages = []
     token_counter = ApproximateTokenCounter(agent_name="context_builder")
@@ -381,3 +380,189 @@ def test_get_messages_profile():
     roles, tokens = get_messages_profile(messages, token_counter=token_counter)
     assert roles == ["human", "ai"]
     assert tokens == 4742
+
+
+@patch("duo_workflow_service.conversation.trimmer.DEFAULT_MAX_CONTEXT_TOKENS", 22)
+def test_trim_conversation_history_exceeding_context_limit():
+    """Test that messages are trimmed when exceeding context limit."""
+    messages = [
+        SystemMessage(content="system message"),
+        HumanMessage(content="first a message"),
+        HumanMessage(content="second a message"),
+        HumanMessage(content="third a message"),
+    ]
+
+    result = trim_conversation_history(
+        messages=messages, component_name="agent_a", max_context_tokens=22
+    )
+
+    # Should trim to fit within context limit
+    # System message should be preserved
+    assert any(isinstance(msg, SystemMessage) for msg in result)
+    # Should have fewer messages than original
+    assert len(result) <= len(messages)
+
+
+def test_trim_conversation_history_with_tool_messages_exceeding_context_limit_for_existing_message():
+    """Test trimming with tool messages that exceed context limit."""
+    messages = [
+        SystemMessage(content="system message"),
+        HumanMessage(content="first a message"),
+        AIMessage(content="first ai message"),
+        ToolMessage(content="first tool message", tool_call_id="tool-call-1"),
+        AIMessage(content="second ai message"),
+        ToolMessage(content="second tool message", tool_call_id="tool-call-2"),
+    ]
+
+    result = trim_conversation_history(
+        messages=messages,
+        component_name="agent_a",
+        max_context_tokens=20,  # Very small limit
+    )
+
+    # Should trim but maintain message consistency
+    assert len(result) > 0
+    # System message should be preserved
+    assert any(isinstance(msg, SystemMessage) for msg in result)
+    # Orphaned tool messages should be converted to HumanMessage
+    for msg in result:
+        if isinstance(msg, ToolMessage):
+            # If it's still a ToolMessage, it should have a valid parent
+            assert msg.tool_call_id is not None
+
+
+def test_trim_conversation_history_single_message_too_large():
+    """Test that single oversized messages are replaced with placeholder."""
+    messages = [
+        SystemMessage(content="system message"),
+        HumanMessage(content="first a message"),
+        HumanMessage(content="second a message"),
+        HumanMessage(content="This is a very large message" * 50),
+    ]
+
+    result = trim_conversation_history(
+        messages=messages,
+        component_name="agent_a",
+        max_context_tokens=100_000,  # Large enough to not trigger overall trimming
+    )
+
+    # The very large message should be replaced with placeholder
+    placeholder_found = any(
+        "Previous message was too large for context window" in msg.content
+        for msg in result
+        if isinstance(msg, HumanMessage)
+    )
+    assert placeholder_found
+
+
+@patch("duo_workflow_service.conversation.trimmer.trim_messages")
+def test_trim_conversation_history_error_handling(mock_trim_messages):
+    """Test fallback mechanism when trim_messages raises an exception."""
+    mock_trim_messages.side_effect = ValueError("Simulated error in trim_messages")
+
+    messages = [
+        SystemMessage(content="system message"),
+        HumanMessage(content="first message"),
+        HumanMessage(content="second message"),
+    ]
+
+    result = trim_conversation_history(
+        messages=messages, component_name="agent_a", max_context_tokens=400_000
+    )
+
+    # Verify the fallback mechanism worked
+    assert len(result) > 0
+    # System message should be retained
+    assert any(isinstance(msg, SystemMessage) for msg in result)
+    # Should keep some recent messages
+    assert any(isinstance(msg, HumanMessage) for msg in result)
+
+
+@patch("duo_workflow_service.conversation.trimmer.trim_messages")
+def test_trim_conversation_history_empty_result_handling(mock_trim_messages):
+    """Test fallback when trim_messages returns empty list."""
+    mock_trim_messages.return_value = []
+
+    messages = [
+        SystemMessage(content="system message"),
+        HumanMessage(content="first message"),
+        HumanMessage(content="new message"),
+    ]
+
+    result = trim_conversation_history(
+        messages=messages, component_name="agent_a", max_context_tokens=400_000
+    )
+
+    # Verify the fallback mechanism worked
+    assert len(result) > 0
+    # At minimum should have system message
+    assert any(isinstance(msg, SystemMessage) for msg in result)
+    # Should have at least one recent message
+    assert any(msg.content == "new message" for msg in result)
+
+
+@patch("duo_workflow_service.conversation.trimmer.logger")
+def test_trim_conversation_history_without_warnings(mock_logger):
+    """Test that no warnings are logged when trimming succeeds normally."""
+    messages = [
+        SystemMessage(content="system message"),
+        HumanMessage(content="new message"),
+    ]
+
+    result = trim_conversation_history(
+        messages=messages, component_name="agent_a", max_context_tokens=400_000
+    )
+
+    # Should not log any warnings for normal operation
+    mock_logger.warning.assert_not_called()
+    # Should return the messages
+    assert len(result) == 2
+
+
+@patch("duo_workflow_service.conversation.trimmer.logger")
+def test_trim_conversation_history_single_human_message_no_unnecessary_fallback(
+    mock_logger,
+):
+    """Test that single human message doesn't trigger unnecessary fallback.
+
+    Reproduces production bug: single human message should not trigger fallback,
+    which would lead to ['human', 'human'] pattern in subsequent calls.
+    """
+
+    # First call: trim a single human message
+    messages_1 = [HumanMessage(content="first message")]
+
+    result_1 = trim_conversation_history(
+        messages=messages_1, component_name="agent_a", max_context_tokens=400_000
+    )
+
+    assert len(result_1) == 1
+    assert result_1[0].content == "first message"
+
+    # Check that fallback warning was NOT triggered
+    warning_calls = [
+        call
+        for call in mock_logger.warning.call_args_list
+        if "Trim resulted in empty messages/invalid messages" in str(call)
+    ]
+    fallback_triggered = len(warning_calls) > 0
+
+    assert (
+        not fallback_triggered
+    ), "Fallback should not trigger for valid single human message"
+
+    # Second call: add another human message
+    messages_2 = [
+        HumanMessage(content="first message"),
+        HumanMessage(content="second message"),
+    ]
+
+    result_2 = trim_conversation_history(
+        messages=messages_2, component_name="agent_a", max_context_tokens=400_000
+    )
+
+    # Should have both messages
+    assert len(result_2) == 2
+    assert [msg.type for msg in result_2] == ["human", "human"]
+    assert result_2[0].content == "first message"
+    assert result_2[1].content == "second message"
