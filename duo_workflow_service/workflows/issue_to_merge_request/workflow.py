@@ -278,7 +278,7 @@ class Workflow(AbstractWorkflow):
                         "args": f"-m 'Duo Workflow: Resolve issue #{issue_iid}'",
                     },
                     {
-                        "repository_url": (self._project["http_url_to_repo"]),  # type: ignore[index]
+                        "repository_url": self._project["http_url_to_repo"],  # type: ignore[index]
                         "command": "fetch",
                         "args": "--unshallow",
                     },
