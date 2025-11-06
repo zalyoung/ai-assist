@@ -309,7 +309,7 @@ class Workflow(AbstractWorkflow):
                     {
                         "repository_url": (self._project["http_url_to_repo"]),  # type: ignore[index]
                         "command": "fetch",
-                        "args": "--unshallow"
+                        "args": "--unshallow",
                     },
                     {
                         "repository_url": (self._project["http_url_to_repo"]),  # type: ignore[index]
