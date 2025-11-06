@@ -3,15 +3,7 @@ import { check, group } from "k6";
 import { Rate } from "k6/metrics";
 import { WebSocket } from "k6/experimental/websockets";
 
-// Common thresholds and metrics
-export const commonThresholds = {
-  'rps': { 'latest': 0.1 },
-  'ttfb': { 'latest': 50000 },
-};
-
-export const wsConnectingThreshold = 1500; // 1.5s - based on observed performance with a client in Australia and server in us-east1
-export const wsDurationThreshold = 40000; // 40s
-export const WORKFLOW_COMPLETE_TIMEOUT = wsDurationThreshold * 2; // 80s
+export const WORKFLOW_COMPLETE_TIMEOUT = 80000; // 80s
 
 function logDebug(...args) {
   if (__ENV.DEBUG === 'true') {
