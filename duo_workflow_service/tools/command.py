@@ -62,4 +62,7 @@ Instead of '{disallowed_operator}' please use {self.name} multiple times consecu
         self, args: RunCommandInput, _tool_response: Any = None
     ) -> str:
         command = f"{args.program} {args.args}".strip()
-        return f"Run command: {command}"
+        message = f"Run command: {command}"
+        if _tool_response is not None:
+            return f"{message} Output: {_tool_response}"
+        return message

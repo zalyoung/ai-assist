@@ -1,3 +1,4 @@
+import textwrap
 from typing import Any
 
 import structlog
@@ -112,10 +113,15 @@ class ToolNode:
 
             return tool_call_result
         except Exception as e:
+            response = getattr(e, "response", None)
+            if response:
+                response = f" Output: {textwrap.shorten(response, 100)}"
+
             self._ui_history.log.error(
                 tool=tool,
                 tool_call_args=tool_call_args,
                 event=UILogEventsAgent.ON_TOOL_EXECUTION_FAILED,
+                tool_response=f"{str(e)}{response}",
             )
 
             if isinstance(e, TypeError):

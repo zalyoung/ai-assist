@@ -1,4 +1,5 @@
 import re
+import textwrap
 from typing import Any, Optional
 
 import structlog
@@ -179,10 +180,15 @@ class ToolNodeWithErrorCorrection:
 
             return tool_call_result
         except Exception as e:
+            response = getattr(e, "response", None)
+            if response:
+                response = f" Output: {textwrap.shorten(response, 100)}"
+
             self._ui_history.log.error(
                 tool=tool,
                 tool_call_args=tool_call_args,
                 event=UILogEventsOneOff.ON_TOOL_EXECUTION_FAILED,
+                tool_response=f"{str(e)}{response}",
             )
             if isinstance(e, ToolException):
                 err_format = self._format_tool_exception(tool_name=tool.name, error=e)
