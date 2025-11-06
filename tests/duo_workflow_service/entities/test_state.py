@@ -7,6 +7,7 @@ from langchain_core.messages import (
     BaseMessage,
     HumanMessage,
     SystemMessage,
+    ToolCall,
     ToolMessage,
 )
 
@@ -920,7 +921,13 @@ def test_get_messages_profile():
     assert roles == []
     assert tokens == 0
 
-    messages = [HumanMessage(content="Hi"), AIMessage(content="Hello")]
+    messages = [
+        HumanMessage(content="Hi"),
+        AIMessage(
+            content="Hello",
+            tool_calls=[ToolCall(name="foo", args={"a": 1}, id="dummy_id")],
+        ),
+    ]
     roles, tokens = get_messages_profile(messages, token_counter=token_counter)
-    assert roles == ["human", "ai"]
+    assert roles == ["human", "ai with 1 tool_calls"]
     assert tokens == 4742

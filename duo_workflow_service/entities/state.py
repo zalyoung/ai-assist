@@ -209,13 +209,25 @@ def _plan_reducer(current: Plan, new: Optional[Plan]) -> Plan:
     return current
 
 
+def get_messages_role(messages: List[BaseMessage]) -> List[str]:
+    roles = [
+        (
+            msg.type
+            if not isinstance(msg, AIMessage)
+            else f"ai with {len(msg.tool_calls)} tool_calls"
+        )
+        for msg in messages
+    ]
+    return roles
+
+
 def get_messages_profile(
     messages: List[BaseMessage],
     token_counter: ApproximateTokenCounter,
     include_tool_tokens: bool = True,
 ) -> Tuple[List[str], int]:
 
-    roles = [msg.type for msg in messages]
+    roles = get_messages_role(messages=messages)
     token_size = (
         token_counter.count_tokens(messages, include_tool_tokens=include_tool_tokens)
         if messages
@@ -377,8 +389,9 @@ def _conversation_history_reducer(
 
 
 def _restore_message_consistency(messages: List[BaseMessage]) -> List[BaseMessage]:
-    if not messages:
-        return []
+
+    roles = get_messages_role(messages=messages)
+    logger.info(f"Message roles before restore: {roles}")
 
     # Identify all AIMessages with tool calls
     tool_call_indices = {}
@@ -408,6 +421,9 @@ def _restore_message_consistency(messages: List[BaseMessage]) -> List[BaseMessag
                     result.append(HumanMessage(content=msg.content))
         else:
             result.append(msg)
+
+    roles = get_messages_role(messages=messages)
+    logger.info(f"Message roles after restore: {roles}")
 
     return result
 
