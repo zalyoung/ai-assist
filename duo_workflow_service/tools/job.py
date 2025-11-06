@@ -49,6 +49,13 @@ class GetLogsFromJob(DuoBaseTool):
     # editorconfig-checker-enable
 
     args_schema: Type[BaseModel] = GetLogsFromJobInput  # type: ignore
+    truncation_config: TruncationConfig = Field(
+        default_factory=lambda: TruncationConfig(
+            max_bytes=200 * 1024,  # 200 KiB
+            truncated_size=150 * 1024,  # 150 KiB
+            reverse=True,  # Keep the most recent logs (bottom)
+        )
+    )
 
     def _validate_job_url(
         self,

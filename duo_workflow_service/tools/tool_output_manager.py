@@ -81,6 +81,7 @@ def truncate_string(
         truncated_token_size=truncated_token_size,
         max_bytes=max_bytes,
         truncated_size=truncated_size,
+        reverse=reverse,
     )
 
     truncated_output = _add_truncation_instruction(
