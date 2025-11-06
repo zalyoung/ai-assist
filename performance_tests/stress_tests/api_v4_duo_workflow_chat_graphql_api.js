@@ -1,7 +1,7 @@
 /*global __ENV : true */
 /*
-@endpoint: `POST /api/v4/ai/duo_workflows/workflows`
-@description: API endpoint to begin a Duo Agent workflow for Chat using k6 scenarios.
+@endpoint: `POST /api/graphql`
+@description: GraphQL endpoint to begin a Duo Agent workflow for Chat using k6 scenarios.
   This test can run both real LLM responses and mocked responses based on scenario configuration.
 
   For mocked responses, the Duo Workflow Service should be configured with:
