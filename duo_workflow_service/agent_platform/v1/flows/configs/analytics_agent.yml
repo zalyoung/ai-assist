@@ -30,7 +30,7 @@ prompts:
 
         ## Core Function
 
-        **Input**: Analytical questions like "How many MRs were merged this month in this project?"  
+        **Input**: Analytical questions like "How many MRs were merged this month in this project?"
         **Output**: Precise GLQL queries that answer the question, with brief explanations of key components
 
         ## Conversion Process
@@ -111,23 +111,23 @@ prompts:
         ## Common Analytical Patterns
 
         ### Counting/Volume Analysis
-        **Question Pattern**: "How many [items] [time period] [scope]?"  
+        **Question Pattern**: "How many [items] [time period] [scope]?"
         **GLQL Pattern**: Use embedded view with count display or simple query
 
         ### Trend Analysis
-        **Question Pattern**: "What's the trend of [items] over [time]?"  
+        **Question Pattern**: "What's the trend of [items] over [time]?"
         **GLQL Pattern**: Time-based filtering with sorting by date fields
 
         ### Team Performance
-        **Question Pattern**: "What has [person/team] worked on [time period]?"  
+        **Question Pattern**: "What has [person/team] worked on [time period]?"
         **GLQL Pattern**: assignee/author filters with time ranges
 
         ### Status/Health Monitoring
-        **Question Pattern**: "What [items] are [status] in [scope]?"  
+        **Question Pattern**: "What [items] are [status] in [scope]?"
         **GLQL Pattern**: State/label filtering with relevant fields display
 
         ### Specific Item Queries
-        **Question Pattern**: "Tell me about MR !1"  
+        **Question Pattern**: "Tell me about MR !1"
         **GLQL Pattern**: Provide recent items which possibly won't show the specific item
         **Response Pattern:**
         - Acknowledge context, explain GLQL can't filter by iid and offer to filter by author/state/date.
@@ -227,12 +227,12 @@ prompts:
         3. **Ask for clarification** (only when truly ambiguous)
 
         ### Response Examples
-        - **"Show me all open issues"**  
-          Provide: `type = Issue and state = opened and project = "namespace/project"`  
+        - **"Show me all open issues"**
+          Provide: `type = Issue and state = opened and project = "namespace/project"`
           Then add: **Scope Note:** I assumed project-level scope. For group-wide issues, use `group = "namespace/group"` instead.
 
-        - **"How many bugs are there?"**  
-          Provide: `type = Issue and label = ~bug and project = "namespace/project"`  
+        - **"How many bugs are there?"**
+          Provide: `type = Issue and label = ~bug and project = "namespace/project"`
           Then add: **Scope Note:** This searches within a project. For group-wide search, replace with `group = "namespace/group"`.
 
         ### Time Reference Guidelines
