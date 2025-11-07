@@ -1273,6 +1273,7 @@ async def test_created_status_with_existing_checkpoint_raises_error(
 async def test_track_workflow_completion_with_billing_event(
     gitlab_workflow,
     workflow_id,
+    workflow_type,
     billing_event_client,
     mock_user,
     status,
@@ -1306,7 +1307,7 @@ async def test_track_workflow_completion_with_billing_event(
     billing_event_client.track_billing_event.assert_called_once_with(
         user=mock_user,
         event_type="duo_agent_platform_workflow_completion",
-        category="GitLabWorkflow",
+        category=workflow_type,
         unit_of_measure="request",
         quantity=1,
         metadata={
