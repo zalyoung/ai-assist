@@ -2,7 +2,6 @@ import json
 from typing import Any, Optional, Type
 
 import structlog
-from gitlab_cloud_connector import GitLabUnitPrimitive
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.tools.duo_base_tool import (
@@ -51,8 +50,6 @@ class GetPipelineErrors(DuoBaseTool):
         get_pipeline_errors(url="https://gitlab.com/namespace/project/-/pipelines/33")
     """
     args_schema: Type[BaseModel] = GetPipelineErrorsInput
-
-    unit_primitive: GitLabUnitPrimitive = GitLabUnitPrimitive.ASK_MERGE_REQUEST
 
     async def _execute(  # pylint: disable=too-many-return-statements,too-many-branches
         self, **kwargs: Any
