@@ -50,7 +50,7 @@ async def test_get_pipeline_errors(gitlab_client_mock, metadata):
     # Validate the output
     expected_response = {
         "merge_request": {"id": 1, "title": "Merge Request 1"},
-        "traces": "Failed Jobs:\nName: job2\nJob ID: 102\nTrace: Job 102 trace log\n",
+        "traces": "Failed Jobs:\nJob Name: job2\nJob ID: 102\nTrace: Job 102 trace log\n\n",
     }
 
     assert json.loads(response) == expected_response
@@ -60,7 +60,7 @@ async def test_get_pipeline_errors(gitlab_client_mock, metadata):
         call(
             path="/api/v4/projects/1/merge_requests/1/pipelines", use_http_response=True
         ),
-        call(path="/api/v4/projects/1/pipelines/10/jobs", use_http_response=True),
+        call(path="/api/v4/projects/1/pipelines/10/jobs?page=1", use_http_response=True),
         call(
             path="/api/v4/projects/1/jobs/102/trace",
             parse_json=False,
@@ -166,7 +166,7 @@ async def test_get_pipeline_errors_with_url_success(
     expected_response = json.dumps(
         {
             "merge_request": {"id": 1, "title": "Merge Request 1"},
-            "traces": "Failed Jobs:\nName: job2\nJob ID: 102\nTrace: Job 102 trace log\n",
+            "traces": "Failed Jobs:\nJob Name: job2\nJob ID: 102\nTrace: Job 102 trace log\n\n",
         }
     )
     assert response == expected_response
@@ -312,7 +312,7 @@ async def test_get_pipeline_errors_jobs_error(gitlab_client_mock, metadata):
         call(
             path="/api/v4/projects/1/merge_requests/1/pipelines", use_http_response=True
         ),
-        call(path="/api/v4/projects/1/pipelines/10/jobs", use_http_response=True),
+        call(path="/api/v4/projects/1/pipelines/10/jobs?page=1", use_http_response=True),
     ]
 
 
@@ -354,7 +354,7 @@ async def test_get_pipeline_errors_trace_exception(gitlab_client_mock, metadata)
         call(
             path="/api/v4/projects/1/merge_requests/1/pipelines", use_http_response=True
         ),
-        call(path="/api/v4/projects/1/pipelines/10/jobs", use_http_response=True),
+        call(path="/api/v4/projects/1/pipelines/10/jobs?page=1", use_http_response=True),
         call(path="/api/v4/projects/1/jobs/102/trace", parse_json=False),
     ]
 
@@ -425,8 +425,8 @@ async def test_get_pipeline_errors_with_pipeline_url_success(
 
     expected_traces = (
         "Failed Jobs:\n"
-        "Name: job2\nJob ID: 102\nTrace: Job 102 trace log\n"
-        "Name: job3\nJob ID: 103\nTrace: Job 103 trace log\n"
+        "Job Name: job2\nJob ID: 102\nTrace: Job 102 trace log\n\n"
+        "Job Name: job3\nJob ID: 103\nTrace: Job 103 trace log\n\n"
     )
 
     assert response_json == {
@@ -436,7 +436,7 @@ async def test_get_pipeline_errors_with_pipeline_url_success(
 
     assert gitlab_client_mock.aget.call_args_list == [
         call(
-            path=f"/api/v4/projects/{expected_project_id}/pipelines/{expected_pipeline_id}/jobs",
+            path=f"/api/v4/projects/{expected_project_id}/pipelines/{expected_pipeline_id}/jobs?page=1",
             use_http_response=True,
         ),
         call(
@@ -478,7 +478,7 @@ async def test_get_pipeline_errors_with_pipeline_url_no_failed_jobs(
     }
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path="/api/v4/projects/namespace%2Fproject/pipelines/123/jobs",
+        path="/api/v4/projects/namespace%2Fproject/pipelines/123/jobs?page=1",
         use_http_response=True,
     )
 
@@ -504,7 +504,7 @@ async def test_get_pipeline_errors_with_pipeline_url_jobs_not_found(
     assert "Failed to fetch jobs for pipeline 123" in response_json["error"]
 
     gitlab_client_mock.aget.assert_called_once_with(
-        path="/api/v4/projects/namespace%2Fproject/pipelines/123/jobs",
+        path="/api/v4/projects/namespace%2Fproject/pipelines/123/jobs?page=1",
         use_http_response=True,
     )
 
@@ -532,7 +532,7 @@ async def test_get_pipeline_errors_with_pipeline_url_trace_error(
 
     expected_traces = (
         "Failed Jobs:\n"
-        "Name: job1\nJob ID: 101\nError fetching trace: Trace fetch failed\n"
+        "Job Name: job1\nJob ID: 101\nError fetching trace: Trace fetch failed\n\n"
     )
 
     assert response_json == {
@@ -542,7 +542,7 @@ async def test_get_pipeline_errors_with_pipeline_url_trace_error(
 
     assert gitlab_client_mock.aget.call_args_list == [
         call(
-            path="/api/v4/projects/namespace%2Fproject/pipelines/123/jobs",
+            path="/api/v4/projects/namespace%2Fproject/pipelines/123/jobs?page=1",
             use_http_response=True,
         ),
         call(
@@ -613,7 +613,7 @@ async def test_get_pipeline_errors_with_pipeline_url_and_conflicting_params(
     response_json = json.loads(response)
 
     expected_traces = (
-        "Failed Jobs:\n" "Name: job1\nJob ID: 101\nTrace: Job 101 trace log\n"
+        "Failed Jobs:\n" "Job Name: job1\nJob ID: 101\nTrace: Job 101 trace log\n\n"
     )
 
     assert response_json == {
@@ -624,7 +624,7 @@ async def test_get_pipeline_errors_with_pipeline_url_and_conflicting_params(
     # Should use the pipeline URL, not the merge request params
     assert gitlab_client_mock.aget.call_args_list == [
         call(
-            path="/api/v4/projects/namespace%2Fproject/pipelines/123/jobs",
+            path="/api/v4/projects/namespace%2Fproject/pipelines/123/jobs?page=1",
             use_http_response=True,
         ),
         call(

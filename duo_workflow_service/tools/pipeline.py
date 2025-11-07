@@ -129,47 +129,60 @@ class GetPipelineErrors(DuoBaseTool):
                 last_pipeline = pipelines[0]
                 pipeline_id = last_pipeline["id"]
 
-            jobs_response = await self.gitlab_client.aget(
-                path=f"/api/v4/projects/{validation_result.project_id}/pipelines/{pipeline_id}/jobs",
-                use_http_response=True,
-            )
-
-            if not jobs_response.is_success():
-                log.error(
-                    "Failed to fetch jobs: status_code=%s, response=%s",
-                    jobs_response.status_code,
-                    jobs_response.body,
-                )
-
-            jobs = jobs_response.body
-            if not isinstance(jobs, list):
-                return json.dumps(
-                    {
-                        "error": f"Failed to fetch jobs for pipeline {pipeline_id}: {jobs}"
-                    }
-                )
-
+            next_page = "1"
             traces = "Failed Jobs:\n"
-            for job in jobs:
-                if job["status"] == "failed":
-                    job_id = job["id"]
-                    job_name = job["name"]
-                    traces += f"Name: {job_name}\nJob ID: {job_id}\n"
-                    try:
-                        trace = await self.gitlab_client.aget(
-                            path=f"/api/v4/projects/{validation_result.project_id}/jobs/{job_id}/trace",
-                            parse_json=False,
+            while next_page:
+                jobs_response = await self.gitlab_client.aget(
+                    # path=f"/api/v4/projects/{validation_result.project_id}/pipelines/{pipeline_id}/jobs?per_page=1&order_by=id&page={next_page}",
+                    path=f"/api/v4/projects/{validation_result.project_id}/pipelines/{pipeline_id}/jobs?page={next_page}",
+                    use_http_response=True,
+                )
+
+                if not jobs_response.is_success():
+                    log.error(
+                        "Failed to fetch jobs: status_code=%s, response=%s",
+                        jobs_response.status_code,
+                        jobs_response.body,
+                    )
+
+                jobs = jobs_response.body
+                if not isinstance(jobs, list):
+                    return json.dumps(
+                        {
+                            "error": f"Failed to fetch jobs for pipeline {pipeline_id}: {jobs}"
+                        }
+                    )
+
+                for job in jobs:
+                    if job["status"] == "failed":
+                        job_name = job["name"]
+                        job_id = job["id"]
+                        job_trace = await self._get_log_for_job_id(
+                            validation_result.project_id, job_id
                         )
-                        traces += f"Trace: {trace}\n"
-                    except Exception as e:
-                        traces += f"Error fetching trace: {str(e)}\n"
+                        traces += (
+                            f"Job Name: {job_name}\nJob ID: {job_id}\n{job_trace}\n\n"
+                        )
 
-            if merge_request:
-                return json.dumps({"merge_request": merge_request, "traces": traces})
+                if merge_request:
+                    return json.dumps(
+                        {"merge_request": merge_request, "traces": traces}
+                    )
 
+                next_page = jobs_response.headers.get("X-Next-Page", "")
             return json.dumps({"pipeline_id": pipeline_id, "traces": traces})
         except Exception as e:
             return json.dumps({"error": str(e)})
+
+    async def _get_log_for_job_id(self, project_id: str, job_id: str) -> str:
+        try:
+            trace = await self.gitlab_client.aget(
+                path=f"/api/v4/projects/{project_id}/jobs/{job_id}/trace",
+                parse_json=False,
+            )
+            return f"Trace: {trace}"
+        except Exception as e:
+            return f"Error fetching trace: {str(e)}"
 
     def format_display_message(
         self, args: GetPipelineErrorsInput, _tool_response: Any = None
