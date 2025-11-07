@@ -40,6 +40,25 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!) {
                             }
                         }
                     }
+                    ... on WorkItemWidgetMilestone {
+                        milestone {
+                            id
+                            title
+                            state
+                            expired
+                            upcoming
+                            startDate
+                            dueDate
+                        }
+                    }
+                    ... on WorkItemWidgetIteration {
+                        iteration {
+                            id
+                            title
+                            startDate
+                            dueDate
+                        }
+                    }
                 }
             }
         }
@@ -89,6 +108,25 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!) {
                             }
                         }
                     }
+                    ... on WorkItemWidgetMilestone {
+                        milestone {
+                            id
+                            title
+                            state
+                            expired
+                            upcoming
+                            startDate
+                            dueDate
+                        }
+                    }
+                    ... on WorkItemWidgetIteration {
+                        iteration {
+                            id
+                            title
+                            startDate
+                            dueDate
+                        }
+                    }
                 }
             }
         }
@@ -128,6 +166,14 @@ query ListGroupWorkItems($fullPath: ID!, $state: IssuableState, $search: String,
                 author {
                     username
                     name
+                }
+                widgets {
+                    ... on WorkItemWidgetMilestone {
+                        milestone {
+                            id
+                            title
+                        }
+                    }
                 }
             }
         }
