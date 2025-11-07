@@ -5,6 +5,7 @@ import pytest
 from snowplow_tracker import SelfDescribingJson, Snowplow, StructuredEvent
 
 from ai_gateway.tracking import (
+    AIContext,
     SnowplowClient,
     SnowplowClientConfiguration,
     SnowplowEvent,
@@ -80,6 +81,29 @@ class TestSnowplowClient:
                     ),
                 )
             ),
+            (
+                SnowplowEvent(
+                    category="code_suggestions",
+                    action="suggestion_requested",
+                    label="some label",
+                    value=1,
+                    context=SnowplowEventContext(
+                        gitlab_realm="saas",
+                        input_tokens=100,
+                        output_tokens=50,
+                    ),
+                    ai_context=AIContext(
+                        session_id="session123",
+                        workflow_id="workflow456",
+                        flow_type="chat",
+                        agent_name="duo_chat",
+                        app_id="gitlab",
+                        input_tokens=100,
+                        output_tokens=50,
+                        total_tokens=150,
+                    ),
+                )
+            ),
         ],
     )
     def test_track(self, inputs):
@@ -106,13 +130,39 @@ class TestSnowplowClient:
             assert event_init_args["action"] == inputs.action
             assert event_init_args["label"] == inputs.label
 
-            if inputs.context is None:
+            if inputs.context is None and inputs.ai_context is None:
                 return
 
-            context = event_init_args["context"][0]
-            assert isinstance(context, SelfDescribingJson)
-            assert context.to_json()["schema"] == SnowplowClient.SCHEMA
-            assert context.to_json()["data"] == asdict(inputs.context)
+            context_list = event_init_args["context"]
+            assert isinstance(context_list, list)
+
+            # Check standard context if present
+            if inputs.context is not None:
+                standard_context = next(
+                    (
+                        ctx
+                        for ctx in context_list
+                        if ctx.to_json()["schema"] == SnowplowClient.SCHEMA
+                    ),
+                    None,
+                )
+                assert standard_context is not None
+                assert isinstance(standard_context, SelfDescribingJson)
+                assert standard_context.to_json()["data"] == asdict(inputs.context)
+
+            # Check AI context if present
+            if inputs.ai_context is not None:
+                ai_context = next(
+                    (
+                        ctx
+                        for ctx in context_list
+                        if ctx.to_json()["schema"] == SnowplowClient.AI_CONTEXT_SCHEMA
+                    ),
+                    None,
+                )
+                assert ai_context is not None
+                assert isinstance(ai_context, SelfDescribingJson)
+                assert ai_context.to_json()["data"] == asdict(inputs.ai_context)
 
 
 class TestSnowplowInstrumentator:

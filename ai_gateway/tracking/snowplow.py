@@ -11,6 +11,7 @@ __all__ = [
     "SnowplowClientStub",
     "SnowplowEvent",
     "SnowplowEventContext",
+    "AIContext",
 ]
 
 
@@ -23,6 +24,26 @@ class SnowplowClientConfiguration:
     app_id: str = "gitlab_ai_gateway"
     batch_size: int = 1
     thread_count: int = 1
+
+
+@dataclass
+class AIContext:
+    """AI-specific context properties for DAP (Duo Agentic Platform) and AI Gateway events.
+
+    This context follows the com.gitlab/ai_context/jsonschema/1-0-0 schema.
+    """
+
+    session_id: Optional[str] = None
+    workflow_id: Optional[str] = None
+    flow_type: Optional[str] = None
+    agent_name: Optional[str] = None
+    app_id: Optional[str] = None
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
+    total_tokens: Optional[int] = None
+    ephemeral_5m_input_tokens: Optional[int] = None
+    ephemeral_1h_input_tokens: Optional[int] = None
+    cache_read: Optional[int] = None
 
 
 @dataclass
@@ -65,6 +86,7 @@ class SnowplowEvent:
     """Abstracted Snowplow event."""
 
     context: Optional[SnowplowEventContext] = None
+    ai_context: Optional[AIContext] = None
     category: str = "code_suggestions"
     action: str = "suggestion_requested"
     label: Optional[str] = None
@@ -85,6 +107,7 @@ class SnowplowClient(Client):
     """
 
     SCHEMA = "iglu:com.gitlab/code_suggestions_context/jsonschema/3-6-0"
+    AI_CONTEXT_SCHEMA = "iglu:com.gitlab/ai_context/jsonschema/1-0-0"
 
     def __init__(self, configuration: SnowplowClientConfiguration) -> None:
         emitter = AsyncEmitter(
@@ -105,12 +128,20 @@ class SnowplowClient(Client):
         Args:
             event: A domain event which is transformed to Snowplow StructuredEvent for tracking.
         """
+        context_list = []
+
+        # Add standard context if present
+        if event.context:
+            context_list.append(SelfDescribingJson(self.SCHEMA, asdict(event.context)))
+
+        # Add AI context if present
+        if event.ai_context:
+            context_list.append(
+                SelfDescribingJson(self.AI_CONTEXT_SCHEMA, asdict(event.ai_context))
+            )
+
         structured_event = StructuredEvent(
-            context=(
-                [SelfDescribingJson(self.SCHEMA, asdict(event.context))]
-                if event.context
-                else None
-            ),
+            context=context_list if context_list else None,
             category=event.category,
             action=event.action,
             label=event.label,
