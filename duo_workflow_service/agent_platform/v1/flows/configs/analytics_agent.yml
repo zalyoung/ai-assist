@@ -9,7 +9,8 @@ components:
         as: "goal"
       - from: "context:project_id"
         as: "project_id"
-    toolset: []
+    toolset:
+      - "get_current_user"
     ui_log_events:
       - "on_agent_final_answer"
       - "on_tool_execution_success"
