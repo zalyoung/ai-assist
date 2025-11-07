@@ -262,6 +262,14 @@ query ListProjectWorkItems($fullPath: ID!, $state: IssuableState, $search: Strin
                     username
                     name
                 }
+                widgets {
+                    ... on WorkItemWidgetMilestone {
+                        milestone {
+                            id
+                            title
+                        }
+                    }
+                }
             }
         }
     }
