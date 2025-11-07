@@ -195,7 +195,7 @@ class TestBillingEventsClient:
             "project_id": kwargs.get("project_id"),
             "namespace_id": kwargs.get("namespace_id"),
             "root_namespace_id": kwargs.get("root_namespace_id"),
-            "subject": kwargs.get("global_user_id"),
+            "subject": kwargs.get("user_id"),
             "global_user_id": kwargs.get("global_user_id"),
             "correlation_id": "corr-123",
             "metadata": metadata or {},
@@ -328,7 +328,7 @@ class TestBillingEventsClient:
         assert billing_data["event_type"] == "duo_workflow"
         assert billing_data["realm"] == "project"
         assert billing_data["instance_id"] == "gitlab-instance-456"
-        assert billing_data["subject"] == "global-user-456"
+        assert billing_data["subject"] == "user-456"
         assert billing_data["global_user_id"] == "global-user-456"
         assert billing_data["correlation_id"] == "request-789"
         assert billing_data["metadata"] == {"workflow_type": "code_review"}
