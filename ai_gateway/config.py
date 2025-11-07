@@ -82,6 +82,7 @@ class ConfigBillingEvent(BaseModel):
     endpoint: Optional[str] = None
     batch_size: Optional[int] = 1
     thread_count: Optional[int] = 1
+    user_id_hash_salt: str = ""
 
 
 # TODO: Migrate to InternalEvent

@@ -1,3 +1,4 @@
+import hashlib
 import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional
@@ -32,10 +33,12 @@ class BillingEventsClient:
         batch_size: int,
         thread_count: int,
         internal_event_client: InternalEventsClient,
+        user_id_hash_salt: str = "",
     ) -> None:
         self._logger = structlog.stdlib.get_logger("billing_events_client")
         self.enabled = enabled
         self.internal_event_client = internal_event_client
+        self.user_id_hash_salt = user_id_hash_salt
 
         self._logger.info(
             "Initializing BillingEventsClient",
@@ -63,6 +66,34 @@ class BillingEventsClient:
             self._logger.info(
                 "Billing events disabled - skipping tracker initialization"
             )
+
+    def _hash_user_id(self, user_id: str) -> int:
+        """
+        Create a deterministic hash of user_id that cannot be reversed.
+
+        Args:
+            user_id: The user ID to hash
+
+        Returns:
+            A deterministic positive integer hash in range [1, 2147483647]
+        """
+        MAX_INT_VALUE = 2147483647
+
+        if not self.user_id_hash_salt:
+            self._logger.warning(
+                "user_id_hash_salt not configured, using user_id directly"
+            )
+            if user_id.isdigit():
+                return (int(user_id) % MAX_INT_VALUE) + 1
+            return (abs(hash(user_id)) % MAX_INT_VALUE) + 1
+
+        combined = f"{self.user_id_hash_salt}:{user_id}"
+
+        hash_obj = hashlib.sha256(combined.encode('utf-8'))
+
+        hash_int = int.from_bytes(hash_obj.digest()[:8], byteorder='big', signed=False)
+
+        return (hash_int % MAX_INT_VALUE) + 1
 
     def track_billing_event(
         self,
@@ -125,7 +156,7 @@ class BillingEventsClient:
             unit_of_measure=unit_of_measure,
             quantity=quantity,
             metadata=metadata,
-            subject=internal_context.global_user_id,
+            subject=str(self._hash_user_id(str(internal_context.user_id))) if internal_context.is_gitlab_team_member else internal_context.user_id,
             global_user_id=internal_context.global_user_id,
             seat_ids=["TODO"],  # TODO : We need to pass seatIDs from GitLab instance
             realm=mapped_realm,

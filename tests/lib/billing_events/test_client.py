@@ -84,6 +84,7 @@ class TestBillingEventsClient:
                 batch_size=3,
                 thread_count=2,
                 internal_event_client=MagicMock(spec=InternalEventsClient),
+                user_id_hash_salt="test-salt-12345",
             )
 
     @pytest.fixture(name="user")
@@ -423,3 +424,55 @@ class TestBillingEventsClient:
         )
 
         client.internal_event_client.track_event.assert_not_called()
+
+    def test_hash_user_id_deterministic_and_in_range(self, client):
+        """Test that _hash_user_id is deterministic and produces values in [1, 2147483647]."""
+        hash1 = client._hash_user_id("12345")
+        hash2 = client._hash_user_id("12345")
+
+        assert hash1 == hash2
+        assert 1 <= hash1 <= 2147483647
+
+    def test_gitlab_team_member_subject_is_hashed(self, client, user, mock_dependencies):
+        """Test that GitLab team member user_id is hashed in subject field."""
+        current_feature_flag_context.set({FeatureFlag.DUO_USE_BILLING_ENDPOINT})
+        current_event_context.set(
+            EventContext(user_id="12345", is_gitlab_team_member=True)
+        )
+
+        client.track_billing_event(
+            user=user,
+            event_type="ai_completion",
+            category="test",
+            unit_of_measure="tokens",
+            quantity=100.0,
+        )
+
+        event_args = mock_dependencies["structured_event_init"].call_args[1]
+        subject = event_args["context"][0].data["subject"]
+
+        assert subject != "12345"
+        assert isinstance(subject, str)
+        assert 1 <= int(subject) <= 2147483647
+
+    def test_non_gitlab_team_member_subject_not_hashed(
+        self, client, user, mock_dependencies
+    ):
+        """Test that non-GitLab team member user_id is NOT hashed in subject field."""
+        current_feature_flag_context.set({FeatureFlag.DUO_USE_BILLING_ENDPOINT})
+        current_event_context.set(
+            EventContext(user_id="12345", is_gitlab_team_member=False)
+        )
+
+        client.track_billing_event(
+            user=user,
+            event_type="ai_completion",
+            category="test",
+            unit_of_measure="tokens",
+            quantity=100.0,
+        )
+
+        event_args = mock_dependencies["structured_event_init"].call_args[1]
+        subject = event_args["context"][0].data["subject"]
+
+        assert subject == "12345"
