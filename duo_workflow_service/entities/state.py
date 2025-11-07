@@ -210,15 +210,19 @@ def _plan_reducer(current: Plan, new: Optional[Plan]) -> Plan:
 
 
 def get_messages_role(messages: List[BaseMessage]) -> List[str]:
-    roles = [
+    # log the tool call id suffix 8 character to keep it concise
+    return [
         (
-            msg.type
-            if not isinstance(msg, AIMessage)
-            else f"ai with {len(msg.tool_calls)} tool_calls"
+            f"{msg.type}-{[(call.get("id") or "")[-8:] for call in msg.tool_calls]}"
+            if isinstance(msg, AIMessage)
+            else (
+                f"{msg.type}-{msg.tool_call_id[-8:]}"
+                if isinstance(msg, ToolMessage)
+                else msg.type
+            )
         )
         for msg in messages
     ]
-    return roles
 
 
 def get_messages_profile(
@@ -389,6 +393,8 @@ def _conversation_history_reducer(
 
 
 def _restore_message_consistency(messages: List[BaseMessage]) -> List[BaseMessage]:
+    if not messages:
+        return []
 
     roles = get_messages_role(messages=messages)
     logger.info(f"Message roles before restore: {roles}")
@@ -422,7 +428,7 @@ def _restore_message_consistency(messages: List[BaseMessage]) -> List[BaseMessag
         else:
             result.append(msg)
 
-    roles = get_messages_role(messages=messages)
+    roles = get_messages_role(messages=result)
     logger.info(f"Message roles after restore: {roles}")
 
     return result
