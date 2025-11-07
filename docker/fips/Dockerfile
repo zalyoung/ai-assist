@@ -1,6 +1,6 @@
 # Use official Red Hat UBI9 Python 3.12 full image for FIPS compliance
 # Using full image instead of minimal to have access to dnf and standard utilities like parallel
-FROM registry.access.redhat.com/ubi9/python-312:latest AS base-image
+FROM registry.access.redhat.com/ubi9/python-312-minimal:latest AS base-image
 
 USER 0
 
@@ -27,12 +27,13 @@ ENV POETRY_VERSION=${POETRY_VERSION} \
 
 WORKDIR /home/aigateway/app
 
-RUN dnf install -y --nodocs \
-    https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm \
-    && dnf install -y --nodocs \
-    findutils \
-    parallel \
-    && dnf clean all
+RUN curl -JLO --retry 6 https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm \
+    && rpm -i epel-release-latest-9.noarch.rpm \
+    && microdnf upgrade --nodocs --best --assumeyes --setopt=install_weak_deps=0 \
+    && microdnf install --nodocs --best --assumeyes --setopt=install_weak_deps=0 \
+        findutils \
+        parallel \
+    && microdnf clean all
 
 RUN pip install "poetry==$POETRY_VERSION"
 
@@ -52,13 +53,13 @@ COPY vendor/ vendor/
 ##
 FROM base-image AS install-image
 
-RUN dnf install -y \
-    gcc \
-    gcc-c++ \
-    make \
-    python3.12-devel \
-    libstdc++-static \
-    && dnf clean all
+RUN microdnf install --nodocs --best --assumeyes --setopt=install_weak_deps=0 \
+        gcc \
+        gcc-c++ \
+        make \
+        python3.12-devel \
+        libstdc++-static \
+    && microdnf clean all
 
 RUN poetry install --compile --no-interaction --no-ansi --no-cache --only main
 
