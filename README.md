@@ -102,7 +102,7 @@ lefthook run pre-commit
 
 ### Frameworks
 
-This project is built with the following frameworks:
+This project is built with the following frameworks: 
 
 1. [FastAPI](https://fastapi.tiangolo.com/)
 1. [Dependency Injector](https://python-dependency-injector.ets-labs.org/introduction/di_in_python.html)
