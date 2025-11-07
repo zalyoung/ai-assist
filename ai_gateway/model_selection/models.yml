@@ -89,8 +89,7 @@ models:
     gitlab_identifier: "claude_haiku_4_5_20251001"
     family:
       - claude_4_5
-    description: "Fastest Claude model for quick, cost-effective responses."
-    cost_indicator: "$"
+    description: "Fast, cost-effective responses."
     params:
       model: "claude-haiku-4-5-20251001"
       temperature: 0.0
