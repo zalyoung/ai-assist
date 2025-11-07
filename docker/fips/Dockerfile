@@ -61,7 +61,9 @@ RUN microdnf install --nodocs --best --assumeyes --setopt=install_weak_deps=0 \
         libstdc++-static \
     && microdnf clean all
 
-RUN poetry install --compile --no-interaction --no-ansi --no-cache --only main
+# Specifically compile dependency_injector, instead of relying upon the wheel.
+# This prevents: __Pyx_GetCurrentInterpreterId failed. Try setting the C define CYTHON_PEP489_MULTI_PHASE_INIT=0
+RUN POETRY_INSTALLER_NO_BINARY=dependency_injector poetry install --compile --no-interaction --no-ansi --no-cache --only main
 
 ##
 ## Final image
@@ -75,9 +77,7 @@ USER aigateway
 
 COPY --chown=aigateway:aigateway --from=install-image /home/aigateway/app/venv/ /home/aigateway/app/venv/
 
-# Run bootstrap to prefetch tokenizers with Cython workaround for ARM64
-# Set CYTHON_PEP489_MULTI_PHASE_INIT=0 inline to work around subinterpreters issue
-RUN CYTHON_PEP489_MULTI_PHASE_INIT=0 poetry run python scripts/bootstrap.py
+RUN poetry run python scripts/bootstrap.py
 
 USER 0
 
