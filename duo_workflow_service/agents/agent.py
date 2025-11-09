@@ -71,6 +71,7 @@ class Agent(BaseAgent):
     http_client: GitlabHttpClient
     prompt_template_inputs: dict = {}
 
+    # tgao k1
     async def run(self, state: DuoWorkflowStateType) -> dict[str, Any]:
         with duo_workflow_metrics.time_compute(
             operation_type=f"{self.prompt.name}_processing"

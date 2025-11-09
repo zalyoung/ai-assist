@@ -30,6 +30,7 @@ class UserInterface:
         self.ui_chat_log: list[UiChatLog] = []
         self.status = WorkflowStatusEnum.NOT_STARTED
         self.steps: list[dict] = []
+        self.log = structlog.stdlib.get_logger("workflow")
 
     async def send_event(
         self,
@@ -37,9 +38,17 @@ class UserInterface:
         state: Union[dict, tuple[BaseMessage, dict]],
         stream: bool,
     ):
+        log = structlog.stdlib.get_logger("workflow")
+        log.info(f"tgao xx2 {type} :::: {str(isinstance(state, dict))}")
+
         if type == "values" and isinstance(state, dict):
+            self.log.info(f"tgao xx3 {str(state["ui_chat_log"])}")
+            self.log.info(f"tgao xx3 {state["status"]}")
+
             self.status = state["status"]
             self.steps = state.get("plan", {}).get("steps", [])
+            self.log.info(f"tgao xx4 {str(self.steps)}")
+
             self.ui_chat_log = deepcopy(state["ui_chat_log"])
 
             return await self._execute_action()
@@ -71,6 +80,9 @@ class UserInterface:
                 ),
             ),
         )
+        from google.protobuf.json_format import MessageToJson
+        json_action = MessageToJson(action)
+        self.log.info("tgao xxx5: NewCheckpoint JSON:\n%s", json_action)
 
         log = structlog.stdlib.get_logger("workflow")
         log.info("Attempting to add NewCheckpoint to outbox")

@@ -199,7 +199,7 @@ def _should_continue(
 
     return Routes.BUILD_CONTEXT
 
-
+# tgao501 legacy workflow
 class Workflow(AbstractWorkflow):
     async def _handle_workflow_failure(
         self, error: BaseException, compiled_graph, graph_config
@@ -243,7 +243,7 @@ class Workflow(AbstractWorkflow):
                 approved_agent_name="planner",
                 approved_agent_state=WorkflowStatusEnum.PLANNING,
             )
-
+        #  tgao k7 
         planner_entry_node = planner_component.attach(
             graph=graph,
             next_node="set_status_to_execution",
@@ -301,7 +301,11 @@ class Workflow(AbstractWorkflow):
         tools_registry: ToolsRegistry,
         checkpointer: BaseCheckpointSaver,
     ):
+        print("tgao2")
         graph = StateGraph(WorkflowState)
+
+        print("tgao2: tools_registry:", ", ".join(tools_registry._enabled_tools.keys()))
+        print("tgao2: checkpointer class:", type(checkpointer).__name__)
 
         graph = self._setup_workflow_graph(
             graph,
@@ -309,7 +313,18 @@ class Workflow(AbstractWorkflow):
             goal,
         )
 
-        return graph.compile(checkpointer=checkpointer)
+        # tgao x1
+        # ascii_map = graph.draw_ascii()
+        # self.log.info("workflow_graph=\n%s", ascii_map)
+
+        compiled = graph.compile(checkpointer=checkpointer)
+        try:
+            compiled_ascii = compiled.get_graph().draw_ascii()
+            self.log.info("tgao2: compiled_workflow_graph=\n%s", compiled_ascii)
+        except ImportError:
+            self.log.warning("tgao2: Install grandalf to draw compiled graph.")
+
+        return compiled
 
     def get_workflow_state(self, goal: str) -> WorkflowState:
         initial_ui_chat_log = UiChatLog(
@@ -376,13 +391,17 @@ class Workflow(AbstractWorkflow):
     ) -> Annotated[str, "The name of the last handover node"]:
         context_builder_components = self._setup_context_builder(tools_registry)
 
+        # tgao k1 
         graph.add_node("build_context", context_builder_components["agent"].run)
+        # tgao k2
         graph.add_node(
             "build_context_tools", context_builder_components["tools_executor"].run
         )
+        # tgao k3
         graph.add_node(
             "build_context_handover", context_builder_components["handover"].run
         )
+        # tgao k4
         graph.add_node(
             "build_context_supervisor", context_builder_components["supervisor"].run
         )

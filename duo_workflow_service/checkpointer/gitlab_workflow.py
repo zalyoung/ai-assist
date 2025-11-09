@@ -139,7 +139,7 @@ def _attribute_dirty(attribute: str, metadata: CheckpointMetadata) -> bool:
         (True for node_writes in writes.values() if attribute in node_writes), False
     )
 
-
+# tgao 101 checkpointer
 class GitLabWorkflow(
     BaseCheckpointSaver[Any], AbstractAsyncContextManager[Any]
 ):  # pylint: disable=too-many-instance-attributes

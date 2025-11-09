@@ -69,7 +69,7 @@ class McpTool(BaseTool):
             extra=log_context,
         )
 
-        return await _execute_action(
+        response = await _execute_action(
             metadata,
             contract_pb2.Action(
                 runMCPTool=contract_pb2.RunMCPTool(
@@ -77,6 +77,12 @@ class McpTool(BaseTool):
                 )
             ),
         )
+        log.info(
+            "tgao h1 calling semantic code search 101 MCP tool response",
+            tool_name=self.name,
+            response_preview=str(response)[:1024],
+        )
+        return response
 
     def format_display_message(self, arguments, _tool_response: Any = None) -> str:
         return f"Run MCP tool {self.name}: {arguments}"
