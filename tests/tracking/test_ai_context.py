@@ -1,7 +1,5 @@
 """Tests for AI context utilities."""
 
-import pytest
-
 from ai_gateway.tracking import (
     AIContext,
     SnowplowEventContext,

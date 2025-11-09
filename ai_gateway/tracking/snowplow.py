@@ -27,7 +27,7 @@ class SnowplowClientConfiguration:
 
 
 @dataclass
-class AIContext:
+class AIContext:  # pylint: disable=too-many-instance-attributes
     """AI-specific context properties for DAP (Duo Agentic Platform) and AI Gateway events.
 
     This context follows the com.gitlab/ai_context/jsonschema/1-0-0 schema.

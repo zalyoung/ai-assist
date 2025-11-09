@@ -69,7 +69,7 @@ class TestGetSnowplowCodeSuggestionContexts:
         """Test that AI context has the correct values."""
         mock_request.headers = {}
 
-        snowplow_context, ai_context = get_snowplow_code_suggestion_contexts(
+        _, ai_context = get_snowplow_code_suggestion_contexts(
             req=mock_request,
             region="us-east-1",
             prefix="def hello",
