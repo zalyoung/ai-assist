@@ -1,5 +1,4 @@
 # Use official Red Hat UBI9 Python 3.12 minimal image for FIPS compliance
-# Using minimal image for reduced size and attack surface
 FROM registry.access.redhat.com/ubi9/python-312-minimal:latest AS base-image
 
 USER 0
@@ -81,7 +80,7 @@ USER aigateway
 
 COPY --chown=aigateway:aigateway --from=install-image /home/aigateway/app/venv/ /home/aigateway/app/venv/
 
-# Ensure poetry recognizes the venv copied from install-image not the 
+# Ensure poetry recognizes the venv copied from install-image not the
 # Poetry default /opt/app-root and can't find installed entry points
 RUN poetry env use venv/ai-gateway-*/bin/python
 
