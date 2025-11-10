@@ -281,10 +281,10 @@ class LiteLlmChatModel(ChatModelBase):
             if endpoint is not None or api_key is not None:
                 raise ValueError("specifying custom models endpoint is disabled")
 
-        if provider == KindModelProvider.MISTRALAI:
+        if provider_keys is not None and provider == KindModelProvider.MISTRALAI:
             api_key = provider_keys.get("mistral_api_key")
 
-        if provider == KindModelProvider.FIREWORKS:
+        if provider_keys is not None and provider == KindModelProvider.FIREWORKS:
             api_key = provider_keys.get("fireworks_api_key")
 
             endpoint, identifier = _get_fireworks_config(provider_endpoints, name)
@@ -519,10 +519,10 @@ class LiteLlmTextGenModel(TextGenModelBase):
             if endpoint is not None or api_key is not None:
                 raise ValueError("specifying custom models endpoint is disabled")
 
-        if provider == KindModelProvider.MISTRALAI:
+        if provider_keys is not None and provider == KindModelProvider.MISTRALAI:
             api_key = provider_keys.get("mistral_api_key")
 
-        if provider == KindModelProvider.FIREWORKS:
+        if provider_keys is not None and provider == KindModelProvider.FIREWORKS:
             api_key = provider_keys.get("fireworks_api_key")
 
             if not api_key:
