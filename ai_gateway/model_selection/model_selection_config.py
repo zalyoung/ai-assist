@@ -16,7 +16,7 @@ class LLMDefinition(BaseModel):
 
     name: str
     gitlab_identifier: str
-    description: str
+    description: Optional[str] = ""
     params: dict[str, Any] = {}
     family: list[str] = []
 
