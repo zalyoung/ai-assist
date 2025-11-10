@@ -22,17 +22,21 @@ __all__ = ["BillingEventsClient"]
 MAX_INT_VALUE = 2_147_483_647
 
 
-def hash_global_user_id_to_int(global_user_id: str) -> int:
+def hash_global_user_id_to_int(global_user_id: Optional[str]) -> int:
     """Convert global_user_id to deterministic integer using SHA-256.
 
     Args:
         global_user_id: anonymized global user id
 
     Returns:
-        A deterministic positive integer derived from the global_user_id. For GitLab team members, 
+        A deterministic positive integer derived from the global_user_id. For GitLab team members,
         this is the hashed global_user_id. For non-team members, this is the user_id.
+        Returns -1 if global_user_id is not defined (None or empty).
         Ref - https://gitlab.com/groups/gitlab-org/-/epics/18586#note_2872728169
     """
+    if not global_user_id:
+        return -1
+
     hash_bytes = hashlib.sha256(global_user_id.encode("utf-8")).digest()
     hash_int = int.from_bytes(hash_bytes[:8], byteorder="big")
     return (hash_int % MAX_INT_VALUE) + 1
@@ -146,7 +150,7 @@ class BillingEventsClient:
             quantity=quantity,
             metadata=metadata,
             subject=(
-                str(hash_global_user_id_to_int(internal_context.global_user_id))  # type: ignore[arg-type]
+                str(hash_global_user_id_to_int(internal_context.global_user_id))
                 if internal_context.is_gitlab_team_member
                 else internal_context.user_id
             ),

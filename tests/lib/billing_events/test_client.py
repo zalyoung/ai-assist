@@ -474,3 +474,27 @@ class TestBillingEventsClient:
         subject = event_args["context"][0].data["subject"]
 
         assert subject == "12345"
+
+    def test_gitlab_team_member_with_empty_global_user_id(
+        self, client, user, mock_dependencies
+    ):
+        """Test that empty global_user_id returns -1 in subject field."""
+        current_feature_flag_context.set({FeatureFlag.DUO_USE_BILLING_ENDPOINT})
+        current_event_context.set(
+            EventContext(
+                user_id="12345", global_user_id=None, is_gitlab_team_member=True
+            )
+        )
+
+        client.track_billing_event(
+            user=user,
+            event_type="ai_completion",
+            category="test",
+            unit_of_measure="tokens",
+            quantity=100.0,
+        )
+
+        event_args = mock_dependencies["structured_event_init"].call_args[1]
+        subject = event_args["context"][0].data["subject"]
+
+        assert subject == "-1"
