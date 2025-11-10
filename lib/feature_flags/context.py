@@ -12,6 +12,7 @@ class FeatureFlag(StrEnum):
     DUO_USE_BILLING_ENDPOINT = "duo_use_billing_endpoint"
     USAGE_QUOTA_LEFT_CHECK = "usage_quota_left_check"
     COMPRESS_CHECKPOINT = "duo_workflow_compress_checkpoint"
+    USE_GENERIC_GITLAB_API_TOOLS = "use_generic_gitlab_api_tools"
 
 
 def is_feature_enabled(feature_name: FeatureFlag | str) -> bool:
