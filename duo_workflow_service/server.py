@@ -477,7 +477,7 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
                     },
                 )
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(f"Something went wrong")
+            context.set_details(f"Something went wrong: {type(err).__name__}: {err}")
             await abort_workflow(workflow_task, err)
         finally:
             await workflow.cleanup(workflow_id)
