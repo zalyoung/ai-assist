@@ -72,7 +72,7 @@ class PlannerComponent(BaseComponent):
             self.prompt_registry,
             self.user,
             "workflow/planner",
-            "^1.0.0",
+            "^1.2.0",
             tools=planner_toolset.bindable,  # type: ignore[arg-type]
             workflow_id=self.workflow_id,
             workflow_type=self.workflow_type,

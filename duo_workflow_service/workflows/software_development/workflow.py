@@ -2,8 +2,6 @@
 import os
 from datetime import datetime, timezone
 from enum import StrEnum
-from functools import partial
-from typing import Annotated
 
 # pylint disables are going to be fixed via
 # https://gitlab.com/gitlab-org/duo-workflow/duo-workflow-service/-/issues/78
@@ -22,9 +20,7 @@ from duo_workflow_service.agents import (
     HandoverAgent,
     PlanSupervisorAgent,
     PlanTerminatorAgent,
-    ToolsExecutor,
 )
-from duo_workflow_service.agents.agent import build_agent
 from duo_workflow_service.components import (
     PlanApprovalComponent,
     ToolsApprovalComponent,
@@ -39,9 +35,6 @@ from duo_workflow_service.entities import (
     UiChatLog,
     WorkflowState,
     WorkflowStatusEnum,
-)
-from duo_workflow_service.entities.agent_user_environment import (
-    process_agent_user_environment,
 )
 from duo_workflow_service.tools.handover import HandoverTool
 from duo_workflow_service.tracking.errors import log_exception
@@ -112,8 +105,14 @@ EXECUTOR_TOOLS = [
     "post_duo_code_review",
 ]
 
-CONTEXT_BUILDER_TOOLS = [
+PLANNER_TOOLS = [
     "get_previous_session_context",
+    "get_plan",
+    "add_new_task",
+    "remove_task",
+    "update_task_description",
+    "handover_tool",
+    "create_plan",
     "list_issues",
     "get_issue",
     "list_issue_notes",
@@ -132,7 +131,6 @@ CONTEXT_BUILDER_TOOLS = [
     "find_files",
     "list_dir",
     "grep",
-    "handover_tool",
     "get_epic",
     "list_epics",
     "get_repository_file",
@@ -145,16 +143,6 @@ CONTEXT_BUILDER_TOOLS = [
     "list_work_items",
     "get_work_item_notes",
     "create_work_item",
-]
-
-PLANNER_TOOLS = [
-    "get_previous_session_context",
-    "get_plan",
-    "add_new_task",
-    "remove_task",
-    "update_task_description",
-    "handover_tool",
-    "create_plan",
 ]
 
 
@@ -218,10 +206,6 @@ class Workflow(AbstractWorkflow):
             "allow_agent_to_request_user", True
         )
         # Add nodes to the graph
-        graph.set_entry_point("build_context")
-
-        last_node_name = self._add_context_builder_nodes(graph, tools_registry)
-
         planner_component = PlannerComponent(
             user=self._user,
             workflow_id=self._workflow_id,
@@ -250,9 +234,9 @@ class Workflow(AbstractWorkflow):
             exit_node="plan_terminator",
             approval_component=plan_approval_component,
         )
-        graph.add_edge(last_node_name, planner_entry_node)
 
         plan_terminator = PlanTerminatorAgent(workflow_id=self._workflow_id)
+        graph.set_entry_point(planner_entry_node)
         graph.add_node("plan_terminator", plan_terminator.run)
 
         graph.add_node(
@@ -260,6 +244,7 @@ class Workflow(AbstractWorkflow):
             HandoverAgent(
                 new_status=WorkflowStatusEnum.EXECUTION,
                 handover_from="planner",
+                include_conversation_history=True,
             ).run,
         )
 
@@ -334,92 +319,3 @@ class Workflow(AbstractWorkflow):
             goal=goal,
             additional_context=self._additional_context,
         )
-
-    def _setup_context_builder(self, tools_registry: ToolsRegistry):
-        context_builder_toolset = tools_registry.toolset(CONTEXT_BUILDER_TOOLS)
-
-        context_builder = build_agent(
-            "context_builder",
-            self._prompt_registry,
-            self._user,
-            "workflow/context_builder",
-            "^1.0.0",
-            tools=context_builder_toolset.bindable,  # type: ignore[arg-type]
-            workflow_id=self._workflow_id,
-            workflow_type=self._workflow_type,
-            http_client=self._http_client,
-        )
-
-        context_builder.prompt_template_inputs.setdefault(
-            "agent_user_environment", {}
-        ).update(process_agent_user_environment(self._additional_context))
-
-        return {
-            "agent": context_builder,
-            "toolset": context_builder_toolset,
-            "handover": HandoverAgent(
-                new_status=WorkflowStatusEnum.PLANNING,
-                handover_from=context_builder.name,
-                include_conversation_history=True,
-            ),
-            "supervisor": PlanSupervisorAgent(supervised_agent_name="context_builder"),
-            "tools_executor": ToolsExecutor(
-                tools_agent_name=context_builder.name,
-                toolset=context_builder_toolset,
-                workflow_id=self._workflow_id,
-                workflow_type=self._workflow_type,
-            ),
-        }
-
-    def _add_context_builder_nodes(
-        self, graph: StateGraph, tools_registry: ToolsRegistry
-    ) -> Annotated[str, "The name of the last handover node"]:
-        context_builder_components = self._setup_context_builder(tools_registry)
-
-        graph.add_node("build_context", context_builder_components["agent"].run)
-        graph.add_node(
-            "build_context_tools", context_builder_components["tools_executor"].run
-        )
-        graph.add_node(
-            "build_context_handover", context_builder_components["handover"].run
-        )
-        graph.add_node(
-            "build_context_supervisor", context_builder_components["supervisor"].run
-        )
-
-        context_builder_approval_component = ToolsApprovalComponent(
-            workflow_id=self._workflow_id,
-            approved_agent_name="context_builder",
-            approved_agent_state=WorkflowStatusEnum.NOT_STARTED,
-            toolset=context_builder_components["toolset"],
-        )
-
-        context_builder_approval_entry_node = context_builder_approval_component.attach(
-            graph=graph,
-            next_node="build_context_tools",
-            back_node="build_context",
-            exit_node="plan_terminator",
-        )
-
-        graph.add_conditional_edges(
-            "build_context",
-            partial(_router, "context_builder", tools_registry),
-            {
-                Routes.CALL_TOOL: "build_context_tools",
-                Routes.TOOLS_APPROVAL: context_builder_approval_entry_node,
-                Routes.HANDOVER: "build_context_handover",
-                Routes.SUPERVISOR: "build_context_supervisor",
-                Routes.STOP: "plan_terminator",
-            },
-        )
-        graph.add_conditional_edges(
-            "build_context_tools",
-            _should_continue,
-            {
-                Routes.BUILD_CONTEXT: "build_context",
-                Routes.STOP: "plan_terminator",
-            },
-        )
-
-        graph.add_edge("build_context_supervisor", "build_context")
-        return "build_context_handover"
