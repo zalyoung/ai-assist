@@ -18,8 +18,8 @@ from lib.internal_events.context import (
 
 __all__ = ["BillingEventsClient"]
 
-# Based on https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/database.rb#L23
-MAX_INT_VALUE = 2147483647
+# Based on https://gitlab.com/gitlab-org/gitlab/-/blob/3c53c0fa/lib/gitlab/database.rb#L23
+MAX_INT_VALUE = 2_147_483_647
 
 
 def hash_global_user_id_to_int(global_user_id: str) -> int:
@@ -29,7 +29,9 @@ def hash_global_user_id_to_int(global_user_id: str) -> int:
         global_user_id: anonymized global user id
 
     Returns:
-        A deterministic positive integer derived from the global_user_id
+        A deterministic positive integer derived from the global_user_id. For GitLab team members, 
+        this is the hashed global_user_id. For non-team members, this is the user_id.
+        Ref - https://gitlab.com/groups/gitlab-org/-/epics/18586#note_2872728169
     """
     hash_bytes = hashlib.sha256(global_user_id.encode("utf-8")).digest()
     hash_int = int.from_bytes(hash_bytes[:8], byteorder="big")
