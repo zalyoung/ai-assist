@@ -385,8 +385,10 @@ class LiteLlmTextGenModel(TextGenModelBase):
 
         # For fireworks/qwen, use logprob of first token as score
         if self.provider == KindModelProvider.FIREWORKS:
-            score = suggestion.choices[0].logprobs.token_logprobs[0]
-
+            if hasattr(suggestion, "choices"):
+                logprobs = getattr(suggestion.choices[0], "logprobs", None)
+                if logprobs and hasattr(logprobs, "token_logprobs"):
+                    score = logprobs.token_logprobs[0]
         return TextGenModelOutput(
             text=self._extract_suggestion_text(suggestion),
             score=score,
