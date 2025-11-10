@@ -319,7 +319,9 @@ class LiteLlmChatModel(ChatModelBase):
 class LiteLlmTextGenModel(TextGenModelBase):
     @property
     def input_token_limit(self) -> int:
-        return INPUT_TOKENS_LIMIT.get(self.model_name, DEFAULT_TOKEN_LIMIT)
+        if isinstance(self.model_name, KindLiteLlmModel):
+            return INPUT_TOKENS_LIMIT.get(self.model_name, DEFAULT_TOKEN_LIMIT)
+        return DEFAULT_TOKEN_LIMIT
 
     def __init__(
         self,
@@ -341,7 +343,10 @@ class LiteLlmTextGenModel(TextGenModelBase):
         self.disable_streaming = disable_streaming
         self.vertex_model_location = vertex_model_location
 
-        self.stop_tokens = MODEL_STOP_TOKENS.get(model_name, [])
+        if isinstance(model_name, KindLiteLlmModel):
+            self.stop_tokens = MODEL_STOP_TOKENS.get(model_name, [])
+        else:
+            self.stop_tokens = []
         self.async_fireworks_client = async_fireworks_client
         self.using_cache = using_cache
 
