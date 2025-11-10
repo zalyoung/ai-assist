@@ -324,7 +324,9 @@ class LiteLlmTextGenModel(TextGenModelBase):
     def __init__(
         self,
         using_cache: bool,
-        model_name: KindLiteLlmModel = KindLiteLlmModel.CODEGEMMA,
+        model_name: Union[
+            KindVertexTextModel, KindLiteLlmModel
+        ] = KindLiteLlmModel.CODEGEMMA,
         vertex_model_location: str = "",
         provider: Optional[KindModelProvider] = KindModelProvider.LITELLM,
         metadata: Optional[ModelMetadata] = None,
@@ -349,7 +351,11 @@ class LiteLlmTextGenModel(TextGenModelBase):
 
     @property
     def specifications(self):
-        return MODEL_SPECIFICATIONS.get(self.provider, {}).get(self.model_name, {})
+        provider_spec = MODEL_SPECIFICATIONS.get(self.provider, {})
+        # graceful type guard
+        if not isinstance(provider_spec, dict):
+            return {}
+        return provider_spec.get(self.model_name, {})
 
     async def generate(
         self,
@@ -524,6 +530,8 @@ class LiteLlmTextGenModel(TextGenModelBase):
         async_fireworks_client: Optional[AsyncOpenAI] = None,
         using_cache: bool = True,
     ):
+        if not provider:
+            provider = KindModelProvider.LITELLM
         if not custom_models_enabled:
             if endpoint is not None or api_key is not None:
                 raise ValueError("specifying custom models endpoint is disabled")
@@ -607,17 +615,21 @@ def _get_fireworks_config(provider_endpoints: dict, model_name: str) -> tuple[st
 
 def _init_litellm_model_metadata(
     metadata: Optional[ModelMetadata] = None,
-    model_name: KindLiteLlmModel = KindLiteLlmModel.MISTRAL,
+    model_name: Union[KindVertexTextModel, KindLiteLlmModel] = KindLiteLlmModel.MISTRAL,
     provider: Optional[KindModelProvider] = KindModelProvider.LITELLM,
 ) -> ModelMetadata:
     if metadata:
         return ModelMetadata(
             **(metadata._asdict() | {"api_key": metadata.api_key or STUBBED_API_KEY})
         )
-    # fallback if provider is none
     resolved_provider = provider or KindModelProvider.LITELLM
+    if isinstance(model_name, KindVertexTextModel):
+        name = model_name.text_model(resolved_provider)
+    else:
+        name = model_name.chat_model(resolved_provider)
+
     return ModelMetadata(
-        name=model_name.chat_model(resolved_provider),
+        name=name,
         api_key=STUBBED_API_KEY,
         engine=resolved_provider.value,
     )
