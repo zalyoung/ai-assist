@@ -525,11 +525,13 @@ class LiteLlmTextGenModel(TextGenModelBase):
         if not custom_models_enabled:
             if endpoint is not None or api_key is not None:
                 raise ValueError("specifying custom models endpoint is disabled")
+        # fallback if provider is none
+        resolved_provider = provider or KindModelProvider.LITELLM
 
-        if provider_keys is not None and provider == KindModelProvider.MISTRALAI:
+        if provider_keys and resolved_provider == KindModelProvider.MISTRALAI:
             api_key = provider_keys.get("mistral_api_key")
 
-        if provider_keys is not None and provider == KindModelProvider.FIREWORKS:
+        if provider_keys and resolved_provider == KindModelProvider.FIREWORKS:
             api_key = provider_keys.get("fireworks_api_key")
 
             if not api_key:
@@ -540,7 +542,8 @@ class LiteLlmTextGenModel(TextGenModelBase):
                 identifier = f"text-completion-openai/{identifier}"
 
         try:
-            if provider == KindModelProvider.VERTEX_AI:
+            kind_model: Union[KindVertexTextModel, KindLiteLlmModel]
+            if resolved_provider == KindModelProvider.VERTEX_AI:
                 kind_model = KindVertexTextModel(name)
             else:
                 kind_model = KindLiteLlmModel(name)
@@ -548,8 +551,8 @@ class LiteLlmTextGenModel(TextGenModelBase):
             raise ValueError(f"no model found by the name '{name}'")
 
         metadata = ModelMetadata(
-            name=kind_model.text_model(provider),
-            engine=provider.value,
+            name=kind_model.text_model(resolved_provider),
+            engine=resolved_provider.value,
             endpoint=endpoint,
             api_key=api_key,
             identifier=identifier,
@@ -557,7 +560,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
 
         return cls(
             model_name=kind_model,
-            provider=provider,
+            provider=resolved_provider,
             metadata=metadata,
             disable_streaming=disable_streaming,
             async_fireworks_client=async_fireworks_client,
@@ -609,9 +612,10 @@ def _init_litellm_model_metadata(
         return ModelMetadata(
             **(metadata._asdict() | {"api_key": metadata.api_key or STUBBED_API_KEY})
         )
-
+    # fallback if provider is none
+    resolved_provider = provider or KindModelProvider.LITELLM
     return ModelMetadata(
-        name=model_name.chat_model(provider),
+        name=model_name.chat_model(resolved_provider),
         api_key=STUBBED_API_KEY,
-        engine=provider.value(),
+        engine=resolved_provider.value,
     )
