@@ -21,5 +21,4 @@ class ContainerBillingEvent(containers.DeclarativeContainer):
         app_id=config.app_id,
         namespace=config.namespace,
         internal_event_client=internal_event.client,
-        user_id_hash_salt=config.user_id_hash_salt,
     )
