@@ -416,13 +416,14 @@ class LiteLlmTextGenModel(TextGenModelBase):
 
     async def _handle_stream(
         self,
-        response: CustomStreamWrapper,
+        response: Union[ModelResponse, CustomStreamWrapper],
         after_callback: Callable,
         error_callback: Callable,
     ) -> AsyncIterator[TextGenModelChunk]:
         try:
-            async for chunk in response:
-                yield TextGenModelChunk(text=(chunk.choices[0].delta.content or ""))
+            if isinstance(response, CustomStreamWrapper):
+                async for chunk in response:
+                    yield TextGenModelChunk(text=(chunk.choices[0].delta.content or ""))
         except Exception:
             error_callback()
             raise
