@@ -280,6 +280,8 @@ class LiteLlmChatModel(ChatModelBase):
         if not custom_models_enabled:
             if endpoint is not None or api_key is not None:
                 raise ValueError("specifying custom models endpoint is disabled")
+        if not provider:
+            provider = KindModelProvider.LITELLM
 
         if provider_keys is not None and provider == KindModelProvider.MISTRALAI:
             api_key = provider_keys.get("mistral_api_key")
@@ -328,6 +330,8 @@ class LiteLlmTextGenModel(TextGenModelBase):
         disable_streaming: bool = False,
         async_fireworks_client: Optional[AsyncOpenAI] = None,
     ):
+        if not provider:
+            provider = KindModelProvider.LITELLM
         self.provider = provider
         self.model_name = model_name
         self._metadata = _init_litellm_model_metadata(metadata, model_name, provider)
@@ -531,8 +535,9 @@ class LiteLlmTextGenModel(TextGenModelBase):
             if not api_key:
                 raise ValueError("Fireworks API key is missing from configuration.")
 
-            endpoint, identifier = _get_fireworks_config(provider_endpoints, name)
-            identifier = f"text-completion-openai/{identifier}"
+            if provider_endpoints:
+                endpoint, identifier = _get_fireworks_config(provider_endpoints, name)
+                identifier = f"text-completion-openai/{identifier}"
 
         try:
             if provider == KindModelProvider.VERTEX_AI:
