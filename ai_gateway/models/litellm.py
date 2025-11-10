@@ -287,8 +287,9 @@ class LiteLlmChatModel(ChatModelBase):
         if provider_keys is not None and provider == KindModelProvider.FIREWORKS:
             api_key = provider_keys.get("fireworks_api_key")
 
-            endpoint, identifier = _get_fireworks_config(provider_endpoints, name)
-            identifier = f"fireworks_ai/{identifier}"
+            if provider_endpoints:
+                endpoint, identifier = _get_fireworks_config(provider_endpoints, name)
+                identifier = f"fireworks_ai/{identifier}"
 
         try:
             kind_model = KindLiteLlmModel(name)
