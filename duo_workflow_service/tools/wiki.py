@@ -12,21 +12,15 @@ from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
 logger = logging.getLogger(__name__)
 
 # editorconfig-checker-disable
-WIKI_IDENTIFICATION_DESCRIPTION = """To identify a wiki page, you must provide:
-- project_id (namespace path) or group_id (namespace path) along with a slug
-
-If you encounter a GitLab URL, extract the parameters as follows:
+WIKI_IDENTIFICATION_DESCRIPTION = """If you encounter a GitLab URL, extract the parameters as follows:
 - https://gitlab.com/namespace/project/-/wikis/home
   > project_id="namespace/project", slug="home"
 - https://gitlab.com/groups/namespace/group/-/wikis/home
   > group_id="namespace/group", slug="home"
 - https://gitlab.com/namespace/project/-/wikis/dir/page_name
   > project_id="namespace/project", slug="dir/page_name"
-
-The slug is the unique identifier for the wiki page. It comes after the '/-/wikis/' part of the URL.
-For group wikis, the group_id is the path that comes after '/groups/' and before '/-/wikis/'.
-For project wikis, the project_id is the full namespace/project path before '/-/wikis/'.
 """
+
 # editorconfig-checker-enable
 
 
@@ -63,14 +57,6 @@ class GetWikiPage(WikiBaseTool):
     description: str = f"""Get a single wiki page from a GitLab project or group, including all its comments.
 
 {WIKI_IDENTIFICATION_DESCRIPTION}
-
-Examples:
-- Get wiki page from a project:
-    get_wiki_page(project_id="namespace/project", slug="home")
-- Get wiki page from a group:
-    get_wiki_page(group_id="namespace/group", slug="documentation")
-- Get nested wiki page:
-    get_wiki_page(project_id="namespace/project", slug="dir/page_name")
 """
     args_schema: Type[BaseModel] = WikiResourceInput  # type: ignore
 
