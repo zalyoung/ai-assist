@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import AsyncIterator, Callable, Optional, Sequence, Union
+from typing import Any, AsyncIterator, Callable, Optional, Sequence, Union
 
 from litellm import CustomStreamWrapper, ModelResponse, acompletion
 from litellm.exceptions import APIConnectionError, InternalServerError
@@ -196,6 +196,7 @@ class LiteLlmChatModel(ChatModelBase):
         temperature: float = 0.2,
         max_output_tokens: int = 2048,
         top_p: float = 0.95,
+        top_k: Optional[int] = None,
         code_context: Optional[Sequence[str]] = None,  # pylint: disable=unused-argument
     ) -> Union[TextGenModelOutput, AsyncIterator[TextGenModelChunk]]:
         should_stream = not self.disable_streaming and stream
@@ -205,11 +206,12 @@ class LiteLlmChatModel(ChatModelBase):
 
         litellm_messages = [message.model_dump(mode="json") for message in messages]
 
-        completion_args = {
+        completion_args: dict[str, Any] = {
             "messages": litellm_messages,
             "stream": should_stream,
             "temperature": temperature,
             "top_p": top_p,
+            "top_k": top_k,
             "max_tokens": max_output_tokens,
             "timeout": 30.0,
             "stop": self.stop_tokens,
@@ -277,17 +279,19 @@ class LiteLlmChatModel(ChatModelBase):
         provider_endpoints: Optional[dict] = None,
         async_fireworks_client: Optional[AsyncOpenAI] = None,
     ):
+        if not provider:
+            provider = KindModelProvider.LITELLM
         if not custom_models_enabled:
             if endpoint is not None or api_key is not None:
                 raise ValueError("specifying custom models endpoint is disabled")
 
         if provider == KindModelProvider.MISTRALAI:
-            api_key = provider_keys.get("mistral_api_key")
+            api_key = (provider_keys or {}).get("mistral_api_key")
 
         if provider == KindModelProvider.FIREWORKS:
-            api_key = provider_keys.get("fireworks_api_key")
+            api_key = (provider_keys or {}).get("fireworks_api_key")
 
-            endpoint, identifier = _get_fireworks_config(provider_endpoints, name)
+            endpoint, identifier = _get_fireworks_config(provider_endpoints or {}, name)
             identifier = f"fireworks_ai/{identifier}"
 
         try:
@@ -320,13 +324,15 @@ class LiteLlmTextGenModel(TextGenModelBase):
     def __init__(
         self,
         using_cache: bool,
-        model_name: KindLiteLlmModel = KindLiteLlmModel.CODEGEMMA,
+        model_name: Union[KindLiteLlmModel, KindVertexTextModel] = KindLiteLlmModel.CODEGEMMA,
         vertex_model_location: str = "",
         provider: Optional[KindModelProvider] = KindModelProvider.LITELLM,
         metadata: Optional[ModelMetadata] = None,
         disable_streaming: bool = False,
         async_fireworks_client: Optional[AsyncOpenAI] = None,
     ):
+        if not provider:
+            provider = KindModelProvider.LITELLM
         self.provider = provider
         self.model_name = model_name
         self._metadata = _init_litellm_model_metadata(metadata, model_name, provider)
@@ -343,7 +349,11 @@ class LiteLlmTextGenModel(TextGenModelBase):
 
     @property
     def specifications(self):
-        return MODEL_SPECIFICATIONS.get(self.provider, {}).get(self.model_name, {})
+        provider_spec = MODEL_SPECIFICATIONS.get(self.provider, {})
+        # graceful type guard
+        if not isinstance(provider_spec, dict):
+            return {}
+        return provider_spec.get(self.model_name, {})
 
     async def generate(
         self,
@@ -353,6 +363,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
         temperature: float = 0.95,
         max_output_tokens: int = 16,
         top_p: float = 0.95,
+        top_k: Optional[int] = None,
         code_context: Optional[Sequence[str]] = None,  # pylint: disable=unused-argument
         snowplow_event_context: Optional[SnowplowEventContext] = None,
     ) -> Union[TextGenModelOutput, AsyncIterator[TextGenModelChunk]]:
@@ -375,6 +386,11 @@ class LiteLlmTextGenModel(TextGenModelBase):
                 raise LiteLlmInternalServerError.from_exception(ex)
 
             if should_stream:
+                if not isinstance(suggestion, CustomStreamWrapper):
+                    raise TypeError(
+                        f"Expected `CustomStreamWrapper` when streaming from provider "
+                        f"`{self.provider}`, but got `{type(suggestion).__name__}` instead. "
+                    )
                 return self._handle_stream(
                     suggestion,
                     watcher.finish,
@@ -385,7 +401,10 @@ class LiteLlmTextGenModel(TextGenModelBase):
 
         # For fireworks/qwen, use logprob of first token as score
         if self.provider == KindModelProvider.FIREWORKS:
-            score = suggestion.choices[0].logprobs.token_logprobs[0]
+            if hasattr(suggestion, "choices"):
+                logprobs = getattr(suggestion.choices[0], "logprobs", None)
+                if logprobs and hasattr(logprobs, "token_logprobs"):
+                    score = logprobs.token_logprobs[0]
 
         return TextGenModelOutput(
             text=self._extract_suggestion_text(suggestion),
@@ -416,6 +435,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
         temperature: float,
         max_output_tokens: int,
         top_p: float,
+        top_k: Optional[int] = None,
         suffix: Optional[str] = "",
         snowplow_event_context: Optional[SnowplowEventContext] = None,
     ) -> Union[ModelResponse, CustomStreamWrapper]:
@@ -430,6 +450,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
             "max_tokens": max_output_tokens,
             "temperature": temperature,
             "top_p": top_p,
+            "top_k": top_k,
             "stream": stream,
             "timeout": self.specifications.get("timeout", 30.0),
             "stop": self._get_stop_tokens(suffix),
@@ -518,21 +539,23 @@ class LiteLlmTextGenModel(TextGenModelBase):
         if not custom_models_enabled:
             if endpoint is not None or api_key is not None:
                 raise ValueError("specifying custom models endpoint is disabled")
+        # fallback if provider is none
+        resolved_provider = provider or KindModelProvider.LITELLM
 
-        if provider == KindModelProvider.MISTRALAI:
-            api_key = provider_keys.get("mistral_api_key")
+        if resolved_provider == KindModelProvider.MISTRALAI:
+            api_key = (provider_keys or {}).get("mistral_api_key")
 
-        if provider == KindModelProvider.FIREWORKS:
-            api_key = provider_keys.get("fireworks_api_key")
+        if resolved_provider == KindModelProvider.FIREWORKS:
+            api_key = (provider_keys or {}).get("fireworks_api_key")
 
             if not api_key:
                 raise ValueError("Fireworks API key is missing from configuration.")
 
-            endpoint, identifier = _get_fireworks_config(provider_endpoints, name)
+            endpoint, identifier = _get_fireworks_config(provider_endpoints or {}, name)
             identifier = f"text-completion-openai/{identifier}"
 
         try:
-            if provider == KindModelProvider.VERTEX_AI:
+            if resolved_provider == KindModelProvider.VERTEX_AI:
                 kind_model = KindVertexTextModel(name)
             else:
                 kind_model = KindLiteLlmModel(name)
@@ -540,8 +563,8 @@ class LiteLlmTextGenModel(TextGenModelBase):
             raise ValueError(f"no model found by the name '{name}'")
 
         metadata = ModelMetadata(
-            name=kind_model.text_model(provider),
-            engine=provider.value,
+            name=kind_model.text_model(resolved_provider),
+            engine=resolved_provider.value,
             endpoint=endpoint,
             api_key=api_key,
             identifier=identifier,
@@ -549,7 +572,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
 
         return cls(
             model_name=kind_model,
-            provider=provider,
+            provider=resolved_provider,
             metadata=metadata,
             disable_streaming=disable_streaming,
             async_fireworks_client=async_fireworks_client,
@@ -601,9 +624,10 @@ def _init_litellm_model_metadata(
         return ModelMetadata(
             **(metadata._asdict() | {"api_key": metadata.api_key or STUBBED_API_KEY})
         )
-
+    # fallback if provider is none
+    resolved_provider = provider or KindModelProvider.LITELLM
     return ModelMetadata(
         name=model_name.chat_model(provider),
         api_key=STUBBED_API_KEY,
-        engine=provider.value(),
+        engine=resolved_provider.value,
     )
