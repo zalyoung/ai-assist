@@ -1,5 +1,5 @@
-# Use official Red Hat UBI9 Python 3.12 full image for FIPS compliance
-# Using full image instead of minimal to have access to dnf and standard utilities like parallel
+# Use official Red Hat UBI9 Python 3.12 minimal image for FIPS compliance
+# Using minimal image for reduced size and attack surface
 FROM registry.access.redhat.com/ubi9/python-312-minimal:latest AS base-image
 
 USER 0
@@ -25,6 +25,9 @@ ENV POETRY_VERSION=${POETRY_VERSION} \
     POETRY_CACHE_DIR=/home/aigateway/app/.cache/pypoetry \
     ENABLE_DUO_WORKFLOW_SERVICE=true
 
+RUN useradd --create-home --user-group aigateway \
+    && install --owner aigateway --group aigateway -d /home/aigateway/app
+
 WORKDIR /home/aigateway/app
 
 RUN curl -JLO --retry 6 https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm \
@@ -39,14 +42,14 @@ RUN pip install "poetry==$POETRY_VERSION"
 
 RUN mkdir -p -m 777 $POETRY_CONFIG_DIR $POETRY_DATA_DIR $POETRY_CACHE_DIR
 
-COPY poetry.lock pyproject.toml ./
-COPY README.md README.md
-COPY ai_gateway/ ai_gateway/
-COPY duo_workflow_service/ duo_workflow_service/
-COPY lib/ lib/
-COPY contract/ contract/
-COPY scripts/ scripts/
-COPY vendor/ vendor/
+COPY --chown=aigateway:aigateway poetry.lock pyproject.toml ./
+COPY --chown=aigateway:aigateway README.md README.md
+COPY --chown=aigateway:aigateway ai_gateway/ ai_gateway/
+COPY --chown=aigateway:aigateway duo_workflow_service/ duo_workflow_service/
+COPY --chown=aigateway:aigateway lib/ lib/
+COPY --chown=aigateway:aigateway contract/ contract/
+COPY --chown=aigateway:aigateway scripts/ scripts/
+COPY --chown=aigateway:aigateway vendor/ vendor/
 
 ##
 ## Intermediate image contains build dependencies
@@ -65,17 +68,22 @@ RUN microdnf install --nodocs --best --assumeyes --setopt=install_weak_deps=0 \
 # This prevents: __Pyx_GetCurrentInterpreterId failed. Try setting the C define CYTHON_PEP489_MULTI_PHASE_INIT=0
 RUN POETRY_INSTALLER_NO_BINARY=dependency_injector poetry install --compile --no-interaction --no-ansi --no-cache --only main
 
+RUN find /home/aigateway/app/venv -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true && \
+    find /home/aigateway/app/venv -type d -name "tests" -exec rm -rf {} + 2>/dev/null || true && \
+    rm -rf /home/aigateway/app/venv/*/lib*/python3.12/site-packages/{pip,setuptools,wheel}*
+
 ##
 ## Final image
 ##
 FROM base-image AS final
 
-RUN useradd aigateway && \
-    chown -R aigateway:aigateway /home/aigateway/
-
 USER aigateway
 
 COPY --chown=aigateway:aigateway --from=install-image /home/aigateway/app/venv/ /home/aigateway/app/venv/
+
+# Ensure poetry recognizes the venv copied from install-image not the 
+# Poetry default /opt/app-root and can't find installed entry points
+RUN poetry env use venv/ai-gateway-*/bin/python
 
 RUN poetry run python scripts/bootstrap.py
 
