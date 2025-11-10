@@ -424,14 +424,16 @@ class TestBillingEventsClient:
 
         client.internal_event_client.track_event.assert_not_called()
 
-    def test_gitlab_team_member_subject_is_hashed(self, client, user, mock_dependencies):
+    def test_gitlab_team_member_subject_is_hashed(
+        self, client, user, mock_dependencies
+    ):
         """Test that GitLab team member global_user_id is hashed to integer in subject field."""
         current_feature_flag_context.set({FeatureFlag.DUO_USE_BILLING_ENDPOINT})
         current_event_context.set(
             EventContext(
                 user_id="12345",
                 global_user_id="global-user-abc-123",
-                is_gitlab_team_member=True
+                is_gitlab_team_member=True,
             )
         )
 

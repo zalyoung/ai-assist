@@ -18,6 +18,9 @@ from lib.internal_events.context import (
 
 __all__ = ["BillingEventsClient"]
 
+# Based on https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/database.rb#L23
+MAX_INT_VALUE = 2147483647
+
 
 def hash_global_user_id_to_int(global_user_id: str) -> int:
     """Convert global_user_id to deterministic integer using SHA-256.
@@ -28,9 +31,8 @@ def hash_global_user_id_to_int(global_user_id: str) -> int:
     Returns:
         A deterministic positive integer derived from the global_user_id
     """
-    MAX_INT_VALUE = 2147483647 # Based on https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/database.rb#L23
-    hash_bytes = hashlib.sha256(global_user_id.encode('utf-8')).digest()
-    hash_int = int.from_bytes(hash_bytes[:8], byteorder='big')
+    hash_bytes = hashlib.sha256(global_user_id.encode("utf-8")).digest()
+    hash_int = int.from_bytes(hash_bytes[:8], byteorder="big")
     return (hash_int % MAX_INT_VALUE) + 1
 
 
@@ -141,7 +143,11 @@ class BillingEventsClient:
             unit_of_measure=unit_of_measure,
             quantity=quantity,
             metadata=metadata,
-            subject=str(hash_global_user_id_to_int(internal_context.global_user_id)) if internal_context.is_gitlab_team_member else internal_context.user_id,
+            subject=(
+                str(hash_global_user_id_to_int(internal_context.global_user_id))  # type: ignore[arg-type]
+                if internal_context.is_gitlab_team_member
+                else internal_context.user_id
+            ),
             global_user_id=internal_context.global_user_id,
             seat_ids=["TODO"],  # TODO : We need to pass seatIDs from GitLab instance
             realm=mapped_realm,
