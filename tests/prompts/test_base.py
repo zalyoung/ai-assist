@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Generator, Iterator, List, Optional, Type
 from unittest import mock
-from unittest.mock import Mock, PropertyMock, call
+from unittest.mock import Mock, call
 
 import pytest
 from anthropic import APITimeoutError, AsyncAnthropic
@@ -332,7 +332,7 @@ configurable_unit_primitives:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("usage_metadata", "internal_event_extra", "expected_additional_properties"),
+        ("usage_metadata", "expected_additional_properties"),
         [
             (
                 UsageMetadata(
@@ -343,7 +343,6 @@ configurable_unit_primitives:
                         audio=0, cache_creation=0, cache_read=0
                     ),
                 ),
-                {},
                 InternalEventAdditionalProperties(
                     label="cache_details",
                     property=None,
@@ -366,7 +365,6 @@ configurable_unit_primitives:
                         ephemeral_5m_input_tokens=10,  # type: ignore[typeddict-unknown-key]
                     ),
                 ),
-                {"test_key": "test_value"},
                 InternalEventAdditionalProperties(
                     label="cache_details",
                     property=None,
@@ -375,7 +373,6 @@ configurable_unit_primitives:
                     cache_creation=0,
                     ephemeral_5m_input_tokens=10,
                     ephemeral_1h_input_tokens=0,
-                    test_key="test_value",
                 ),
             ),
             (
@@ -390,7 +387,6 @@ configurable_unit_primitives:
                         ephemeral_1h_input_tokens=25,  # type: ignore[typeddict-unknown-key]
                     ),
                 ),
-                {},
                 InternalEventAdditionalProperties(
                     label="cache_details",
                     property=None,
@@ -414,7 +410,6 @@ configurable_unit_primitives:
                         ephemeral_1h_input_tokens=25,  # type: ignore[typeddict-unknown-key]
                     ),
                 ),
-                {},
                 InternalEventAdditionalProperties(
                     label="cache_details",
                     property=None,
@@ -433,23 +428,13 @@ configurable_unit_primitives:
         internal_event_client: mock.Mock,
         prompt: Prompt,
         usage_metadata: UsageMetadata,
-        internal_event_extra: dict[str, Any],
         expected_additional_properties: InternalEventAdditionalProperties,
     ):
         mock_watcher = mock_watch.return_value.__enter__.return_value
 
         prompt.internal_event_client = internal_event_client
 
-        with (
-            self._mock_usage_metadata(prompt.model_name, usage_metadata),
-            mock.patch.object(
-                Prompt,
-                "internal_event_extra",
-                new_callable=PropertyMock,
-                return_value=internal_event_extra,
-            ),
-            capture_logs() as cap_logs,
-        ):
+        with self._mock_usage_metadata(prompt.model_name, usage_metadata), capture_logs() as cap_logs:
             await prompt.ainvoke({"name": "Duo", "content": "What's up?"})
 
         _assert_usage_metadata_handling(
