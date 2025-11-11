@@ -56,24 +56,22 @@ def _get_tool_name(tool: Union[BaseTool, Type[BaseModel]]) -> str:
     """Get the name of a tool, handling both BaseTool instances and Type[BaseModel] classes."""
     if isinstance(tool, BaseTool):
         return tool.name
-    elif inspect.isclass(tool) and issubclass(tool, BaseModel):
+    if inspect.isclass(tool) and issubclass(tool, BaseModel):
         # For Type[BaseModel], use the class name
         return tool.__name__
-    else:
-        # Fallback: try to get name attribute or use class name
-        return getattr(tool, "name", tool.__class__.__name__)
+    # Fallback: try to get name attribute or use class name
+    return getattr(tool, "name", tool.__class__.__name__)
 
 
 def _get_tool_description(tool: Union[BaseTool, Type[BaseModel]]) -> str:
     """Get the description of a tool, handling both BaseTool instances and Type[BaseModel] classes."""
     if isinstance(tool, BaseTool):
         return tool.description
-    elif inspect.isclass(tool) and issubclass(tool, BaseModel):
+    if inspect.isclass(tool) and issubclass(tool, BaseModel):
         # For Type[BaseModel], use the docstring
         return tool.__doc__ or ""
-    else:
-        # Fallback: try to get description attribute or use empty string
-        return getattr(tool, "description", "")
+    # Fallback: try to get description attribute or use empty string
+    return getattr(tool, "description", "")
 
 
 def compute_tool_signature(tools: List[Union[BaseTool, Type[BaseModel]]]) -> str:
@@ -140,8 +138,9 @@ class BindToolsCache:
             OrderedDict()
         )
         self._lock = threading.RLock()
+        # Cache config is loaded at initialization time, not via dependency injection
         self._log_hits = (
-            os.environ.get("BIND_TOOLS_CACHE_LOG_HITS", "false").lower() == "true"
+            os.environ.get("BIND_TOOLS_CACHE_LOG_HITS", "false").lower() == "true"  # pylint: disable=direct-environment-variable-reference
         )
 
         log.info(
@@ -262,15 +261,16 @@ _CACHE_INIT_LOCK = threading.Lock()
 
 
 def get_bind_tools_cache() -> BindToolsCache:
-    global _GLOBAL_CACHE
+    global _GLOBAL_CACHE  # pylint: disable=global-statement
 
     if _GLOBAL_CACHE is None:
         with _CACHE_INIT_LOCK:
             if _GLOBAL_CACHE is None:
+                # Cache config is loaded at initialization time, not via dependency injection
                 enabled = (
-                    os.environ.get("BIND_TOOLS_CACHE_ENABLED", "true").lower() == "true"
+                    os.environ.get("BIND_TOOLS_CACHE_ENABLED", "true").lower() == "true"  # pylint: disable=direct-environment-variable-reference
                 )
-                max_size = int(os.environ.get("BIND_TOOLS_CACHE_MAX_SIZE", "128"))
+                max_size = int(os.environ.get("BIND_TOOLS_CACHE_MAX_SIZE", "128"))  # pylint: disable=direct-environment-variable-reference
 
                 _GLOBAL_CACHE = BindToolsCache(max_size=max_size, enabled=enabled)
 
