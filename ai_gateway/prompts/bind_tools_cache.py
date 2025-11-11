@@ -5,7 +5,7 @@ import os
 import threading
 import time
 from collections import OrderedDict
-from typing import List, Optional, Tuple, Type, Union
+from typing import Optional, Sequence, Tuple, Type, Union
 
 import structlog
 from langchain_core.language_models import BaseChatModel
@@ -74,7 +74,7 @@ def _get_tool_description(tool: Union[BaseTool, Type[BaseModel]]) -> str:
     return getattr(tool, "description", "")
 
 
-def compute_tool_signature(tools: List[Union[BaseTool, Type[BaseModel]]]) -> str:
+def compute_tool_signature(tools: Sequence[Union[BaseTool, Type[BaseModel]]]) -> str:
     """Compute a deterministic signature for a list of tools.
 
     Args:
@@ -99,7 +99,7 @@ def compute_tool_signature(tools: List[Union[BaseTool, Type[BaseModel]]]) -> str
             and hasattr(tool, "args_schema")
             and tool.args_schema
         ):
-            schema = tool.args_schema.model_json_schema()
+            schema = tool.args_schema.model_json_schema()  # type: ignore[union-attr]
             schema_str = json.dumps(schema, sort_keys=True)
             signature_parts.append(f"schema:{schema_str}")
         elif inspect.isclass(tool) and issubclass(tool, BaseModel):
@@ -140,8 +140,10 @@ class BindToolsCache:
         self._lock = threading.RLock()
         # Cache config is loaded at initialization time, not via dependency injection
         self._log_hits = (
-            os.environ.get("BIND_TOOLS_CACHE_LOG_HITS", "false").lower()
-            == "true"  # pylint: disable=direct-environment-variable-reference
+            os.environ.get(  # pylint: disable=direct-environment-variable-reference
+                "BIND_TOOLS_CACHE_LOG_HITS", "false"
+            ).lower()
+            == "true"
         )
 
         log.info(
@@ -155,7 +157,7 @@ class BindToolsCache:
         self,
         model: BaseChatModel,
         model_id: str,
-        tools: List[Union[BaseTool, Type[BaseModel]]],
+        tools: Sequence[Union[BaseTool, Type[BaseModel]]],
         tool_choice: Optional[str],
         model_provider: str = "unknown",
     ) -> BaseChatModel:
@@ -175,7 +177,7 @@ class BindToolsCache:
             BIND_TOOLS_DURATION.labels(
                 cache_status="disabled", model_provider=model_provider
             ).observe(duration)
-            return bound_model
+            return bound_model  # type: ignore[return-value]
 
         tool_signature = compute_tool_signature(tools)
         cache_key = (model_id, tool_signature, tool_choice)
@@ -203,7 +205,7 @@ class BindToolsCache:
                         duration_ms=duration * 1000,
                     )
 
-                return bound_model
+                return bound_model  # type: ignore[return-value]
 
             # Cache miss - bind tools
             log.info(
@@ -217,7 +219,7 @@ class BindToolsCache:
             # Perform expensive bind_tools operation
             bound_model = model.bind_tools(tools, tool_choice=tool_choice)  # type: ignore[assignment]
 
-            self._cache[cache_key] = bound_model
+            self._cache[cache_key] = bound_model  # type: ignore[assignment]
 
             # Evict LRU entry if cache is full
             if len(self._cache) > self._max_size:
@@ -237,7 +239,7 @@ class BindToolsCache:
                 cache_status="miss", model_provider=model_provider
             ).observe(duration)
 
-            return bound_model
+            return bound_model  # type: ignore[return-value]
 
     def clear(self) -> None:
         """Clear all cache entries."""
@@ -269,12 +271,16 @@ def get_bind_tools_cache() -> BindToolsCache:
             if _GLOBAL_CACHE is None:
                 # Cache config is loaded at initialization time, not via dependency injection
                 enabled = (
-                    os.environ.get("BIND_TOOLS_CACHE_ENABLED", "true").lower()
-                    == "true"  # pylint: disable=direct-environment-variable-reference
+                    os.environ.get(  # pylint: disable=direct-environment-variable-reference
+                        "BIND_TOOLS_CACHE_ENABLED", "true"
+                    ).lower()
+                    == "true"
                 )
                 max_size = int(
-                    os.environ.get("BIND_TOOLS_CACHE_MAX_SIZE", "128")
-                )  # pylint: disable=direct-environment-variable-reference
+                    os.environ.get(  # pylint: disable=direct-environment-variable-reference
+                        "BIND_TOOLS_CACHE_MAX_SIZE", "128"
+                    )
+                )
 
                 _GLOBAL_CACHE = BindToolsCache(max_size=max_size, enabled=enabled)
 
