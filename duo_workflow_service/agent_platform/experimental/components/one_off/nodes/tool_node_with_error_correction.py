@@ -18,6 +18,7 @@ from duo_workflow_service.agent_platform.experimental.state import (
 )
 from duo_workflow_service.agent_platform.experimental.ui_log import UIHistory
 from duo_workflow_service.monitoring import duo_workflow_metrics
+from duo_workflow_service.security.error_sanitizer import sanitize_error_message
 from duo_workflow_service.security.prompt_security import (
     PromptSecurity,
     SecurityException,
@@ -249,7 +250,7 @@ class ToolNodeWithErrorCorrection:
             event_name=EventEnum.WORKFLOW_TOOL_FAILURE,
             tool_name=tool.name,
             extra={
-                "error": str(error),
+                "error": sanitize_error_message(str(error)),
                 "error_type": type(error).__name__,
             },
         )
@@ -266,7 +267,7 @@ class ToolNodeWithErrorCorrection:
             event_name=EventEnum.WORKFLOW_TOOL_FAILURE,
             tool_name=tool_name,
             extra={
-                "error": str(error),
+                "error": sanitize_error_message(str(error)),
                 "error_type": type(error).__name__,
             },
         )
@@ -282,7 +283,7 @@ class ToolNodeWithErrorCorrection:
             event_name=EventEnum.WORKFLOW_TOOL_FAILURE,
             tool_name=tool_name,
             extra={
-                "error": str(error),
+                "error": sanitize_error_message(str(error)),
                 "error_type": type(error).__name__,
             },
         )
@@ -295,7 +296,7 @@ class ToolNodeWithErrorCorrection:
             event_name=EventEnum.WORKFLOW_TOOL_FAILURE,
             tool_name=tool_name,
             extra={
-                "error": str(error),
+                "error": sanitize_error_message(str(error)),
                 "error_type": type(error).__name__,
             },
         )
