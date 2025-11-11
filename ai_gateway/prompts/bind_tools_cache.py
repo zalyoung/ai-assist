@@ -140,7 +140,8 @@ class BindToolsCache:
         self._lock = threading.RLock()
         # Cache config is loaded at initialization time, not via dependency injection
         self._log_hits = (
-            os.environ.get("BIND_TOOLS_CACHE_LOG_HITS", "false").lower() == "true"  # pylint: disable=direct-environment-variable-reference
+            os.environ.get("BIND_TOOLS_CACHE_LOG_HITS", "false").lower()
+            == "true"  # pylint: disable=direct-environment-variable-reference
         )
 
         log.info(
@@ -268,9 +269,12 @@ def get_bind_tools_cache() -> BindToolsCache:
             if _GLOBAL_CACHE is None:
                 # Cache config is loaded at initialization time, not via dependency injection
                 enabled = (
-                    os.environ.get("BIND_TOOLS_CACHE_ENABLED", "true").lower() == "true"  # pylint: disable=direct-environment-variable-reference
+                    os.environ.get("BIND_TOOLS_CACHE_ENABLED", "true").lower()
+                    == "true"  # pylint: disable=direct-environment-variable-reference
                 )
-                max_size = int(os.environ.get("BIND_TOOLS_CACHE_MAX_SIZE", "128"))  # pylint: disable=direct-environment-variable-reference
+                max_size = int(
+                    os.environ.get("BIND_TOOLS_CACHE_MAX_SIZE", "128")
+                )  # pylint: disable=direct-environment-variable-reference
 
                 _GLOBAL_CACHE = BindToolsCache(max_size=max_size, enabled=enabled)
 
