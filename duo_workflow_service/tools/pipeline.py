@@ -131,7 +131,7 @@ class GetPipelineErrors(DuoBaseTool):
 
             next_page = "1"
             page_count = 0
-            max_pages = 10
+            max_pages = 20
             traces = "Failed Jobs:\n<jobs>\n"
             while next_page and page_count < max_pages:
                 page_count += 1
@@ -182,11 +182,19 @@ class GetPipelineErrors(DuoBaseTool):
 
     async def _get_log_for_job_id(self, project_id: str, job_id: str) -> str:
         try:
-            trace = await self.gitlab_client.aget(
+            trace_response = await self.gitlab_client.aget(
                 path=f"/api/v4/projects/{project_id}/jobs/{job_id}/trace",
                 parse_json=False,
             )
-            return trace
+            if not trace_response.is_success():
+                error_str = (
+                    f"Failed to fetch job trace: status_code={trace_response.status_code}, "
+                    f"response={trace_response.body}"
+                )
+                log.error(error_str)
+                return f"Error fetching trace: {error_str}"
+
+            return trace_response.body
         except Exception as e:
             return f"Error fetching trace: {str(e)}"
 

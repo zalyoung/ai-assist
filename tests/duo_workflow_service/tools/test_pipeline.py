@@ -38,7 +38,7 @@ async def test_get_pipeline_errors(gitlab_client_mock, metadata):
                 {"id": 102, "name": "job2", "status": "failed"},
             ],
         ),
-        "Job 102 trace log",
+        GitLabHttpResponse(status_code=200, body="Job 102 trace log"),
     ]
 
     gitlab_client_mock.aget = AsyncMock(side_effect=responses)
@@ -65,8 +65,7 @@ async def test_get_pipeline_errors(gitlab_client_mock, metadata):
 
     assert gitlab_client_mock.aget.call_args_list == [
         call(path="/api/v4/projects/1/merge_requests/1"),
-        call(
-            path="/api/v4/projects/1/merge_requests/1/pipelines"),
+        call(path="/api/v4/projects/1/merge_requests/1/pipelines"),
         call(
             path="/api/v4/projects/1/pipelines/10/jobs?per_page=100&page=1",
         ),
@@ -154,13 +153,12 @@ async def test_get_pipeline_errors_with_url_success(
         {"id": 101, "name": "job1", "status": "success"},
         {"id": 102, "name": "job2", "status": "failed"},
     ]
-    trace_response = "Job 102 trace log"
 
     responses = [
         GitLabHttpResponse(status_code=200, body=merge_request_response),
         GitLabHttpResponse(status_code=200, body=pipelines_response),
         GitLabHttpResponse(status_code=200, body=jobs_response),
-        trace_response,
+        GitLabHttpResponse(status_code=200, body="Job 102 trace log"),
     ]
     gitlab_client_mock.aget = AsyncMock(side_effect=responses)
 
@@ -318,12 +316,8 @@ async def test_get_pipeline_errors_jobs_error(gitlab_client_mock, metadata):
 
     assert gitlab_client_mock.aget.call_args_list == [
         call(path="/api/v4/projects/1/merge_requests/1"),
-        call(
-            path="/api/v4/projects/1/merge_requests/1/pipelines"
-        ),
-        call(
-            path="/api/v4/projects/1/pipelines/10/jobs?per_page=100&page=1"
-        ),
+        call(path="/api/v4/projects/1/merge_requests/1/pipelines"),
+        call(path="/api/v4/projects/1/pipelines/10/jobs?per_page=100&page=1"),
     ]
 
 
@@ -362,9 +356,7 @@ async def test_get_pipeline_errors_trace_exception(gitlab_client_mock, metadata)
 
     assert gitlab_client_mock.aget.call_args_list == [
         call(path="/api/v4/projects/1/merge_requests/1"),
-        call(
-            path="/api/v4/projects/1/merge_requests/1/pipelines"
-        ),
+        call(path="/api/v4/projects/1/merge_requests/1/pipelines"),
         call(
             path="/api/v4/projects/1/pipelines/10/jobs?per_page=100&page=1",
         ),
@@ -421,13 +413,10 @@ async def test_get_pipeline_errors_with_pipeline_url_success(
         {"id": 102, "name": "job2", "status": "failed"},
         {"id": 103, "name": "job3", "status": "failed"},
     ]
-    trace_response_1 = "Job 102 trace log"
-    trace_response_2 = "Job 103 trace log"
-
     responses = [
         GitLabHttpResponse(status_code=200, body=jobs_response),
-        "Job 102 trace log",
-        "Job 103 trace log",
+        GitLabHttpResponse(status_code=200, body="Job 102 trace log"),
+        GitLabHttpResponse(status_code=200, body="Job 103 trace log"),
     ]
     gitlab_client_mock.aget = AsyncMock(side_effect=responses)
 
@@ -458,7 +447,7 @@ async def test_get_pipeline_errors_with_pipeline_url_success(
 
     assert gitlab_client_mock.aget.call_args_list == [
         call(
-            path=f"/api/v4/projects/{expected_project_id}/pipelines/{expected_pipeline_id}/jobs",
+            path=f"/api/v4/projects/{expected_project_id}/pipelines/{expected_pipeline_id}/jobs?per_page=100&page=1",
         ),
         call(
             path=f"/api/v4/projects/{expected_project_id}/jobs/102/trace",
@@ -621,11 +610,10 @@ async def test_get_pipeline_errors_with_pipeline_url_and_conflicting_params(
     jobs_response = [
         {"id": 101, "name": "job1", "status": "failed"},
     ]
-    trace_response = "Job 101 trace log"
 
     responses = [
         GitLabHttpResponse(status_code=200, body=jobs_response),
-        "Job 101 trace log",
+        GitLabHttpResponse(status_code=200, body="Job 101 trace log"),
     ]
     gitlab_client_mock.aget = AsyncMock(side_effect=responses)
 
@@ -714,17 +702,13 @@ async def test_get_pipeline_errors_jobs_pagination(gitlab_client_mock, metadata)
         headers={},
     )
 
-    # Mock trace responses for failed jobs
-    trace_job_102 = "Job 102 trace log"
-    trace_job_103 = "Job 103 trace log"
-
     responses = [
         merge_request_response,
         pipelines_response,
         jobs_page_1_response,
-        trace_job_102,
+        GitLabHttpResponse(status_code=200, body="Job 102 trace log"),
         jobs_page_2_response,
-        trace_job_103,
+        GitLabHttpResponse(status_code=200, body="Job 103 trace log"),
     ]
 
     gitlab_client_mock.aget = AsyncMock(side_effect=responses)
@@ -754,18 +738,14 @@ async def test_get_pipeline_errors_jobs_pagination(gitlab_client_mock, metadata)
     assert json.loads(response) == expected_response
 
     expected_calls = [
-        call(path="/api/v4/projects/1/merge_requests/1", use_http_response=True),
-        call(
-            path="/api/v4/projects/1/merge_requests/1/pipelines", use_http_response=True
-        ),
+        call(path="/api/v4/projects/1/merge_requests/1"),
+        call(path="/api/v4/projects/1/merge_requests/1/pipelines"),
         call(
             path="/api/v4/projects/1/pipelines/10/jobs?per_page=100&page=1",
-            use_http_response=True,
         ),
         call(path="/api/v4/projects/1/jobs/102/trace", parse_json=False),
         call(
             path="/api/v4/projects/1/pipelines/10/jobs?per_page=100&page=2",
-            use_http_response=True,
         ),
         call(path="/api/v4/projects/1/jobs/103/trace", parse_json=False),
     ]
@@ -806,15 +786,11 @@ async def test_get_pipeline_errors_jobs_pagination_with_pipeline_url(
         headers={},
     )
 
-    # Mock trace responses for failed jobs
-    trace_job_201 = "Build job failed with error"
-    trace_job_203 = "Deploy job failed with error"
-
     responses = [
         jobs_page_1_response,
-        trace_job_201,
+        GitLabHttpResponse(status_code=200, body="Build job failed with error"),
         jobs_page_2_response,
-        trace_job_203,
+        GitLabHttpResponse(status_code=200, body="Deploy job failed with error"),
         jobs_page_3_response,
     ]
 
@@ -852,21 +828,18 @@ async def test_get_pipeline_errors_jobs_pagination_with_pipeline_url(
     expected_calls = [
         call(
             path="/api/v4/projects/namespace%2Fproject/pipelines/456/jobs?per_page=100&page=1",
-            use_http_response=True,
         ),
         call(
             path="/api/v4/projects/namespace%2Fproject/jobs/201/trace", parse_json=False
         ),
         call(
             path="/api/v4/projects/namespace%2Fproject/pipelines/456/jobs?per_page=100&page=2",
-            use_http_response=True,
         ),
         call(
             path="/api/v4/projects/namespace%2Fproject/jobs/203/trace", parse_json=False
         ),
         call(
             path="/api/v4/projects/namespace%2Fproject/pipelines/456/jobs?per_page=100&page=3",
-            use_http_response=True,
         ),
     ]
 
