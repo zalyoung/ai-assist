@@ -82,7 +82,7 @@ class Grep(DuoBaseTool):
     ) -> str:
         if not (search_dir := args.search_directory):
             search_dir = "directory"
-        message = f"Search for '{args.pattern}' in files in '{search_dir}'"
+        message = f"Search for '{args.keywords}' in files in '{search_dir}'"
         return message
 
 
