@@ -34,6 +34,7 @@ from ai_gateway.config import ConfigModelLimits, ModelLimits
 from ai_gateway.instrumentators.model_requests import ModelRequestInstrumentator
 from ai_gateway.model_metadata import TypeModelMetadata, current_model_metadata_context
 from ai_gateway.prompts.caching import CacheControlInjectionPointsConverter
+from ai_gateway.prompts.bind_tools_cache import get_bind_tools_cache
 from ai_gateway.prompts.config.base import ModelConfig, PromptConfig, PromptParams
 from ai_gateway.prompts.config.models import ModelClassProvider, TypeModelParams
 from ai_gateway.prompts.typing import Model, TypeModelFactory, TypePromptTemplateFactory
@@ -138,7 +139,16 @@ class Prompt(RunnableBinding[Input, Output]):
         )
 
         if tools and isinstance(model, BaseChatModel):
-            model = model.bind_tools(tools, tool_choice=tool_choice)  # type: ignore[assignment]
+            # Use cached bind_tools to avoid expensive repeated operations
+            cache = get_bind_tools_cache()
+            model_id = f"{model_provider}:{config.model.params.model}"
+            model = cache.get_or_bind(
+                model=model,
+                model_id=model_id,
+                tools=tools,
+                tool_choice=tool_choice,
+                model_provider=model_provider,
+            )  # type: ignore[assignment]
 
         prompt = (
             prompt_template_factory(config)
