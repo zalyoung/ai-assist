@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Literal
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolCall, ToolMessage
@@ -5,13 +6,19 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolCall, ToolMessa
 from duo_workflow_service.components.human_approval.component import (
     HumanApprovalComponent,
 )
-from duo_workflow_service.entities.state import WorkflowState, WorkflowStatusEnum
+from duo_workflow_service.entities.state import (
+    MessageTypeEnum,
+    ToolInfo,
+    ToolStatus,
+    UiChatLog,
+    WorkflowState,
+    WorkflowStatusEnum,
+)
 from duo_workflow_service.tools import (
     MalformedToolCallError,
     Toolset,
     format_tool_display_message,
 )
-from lib import Result, result
 
 
 class ToolsApprovalComponent(HumanApprovalComponent):
@@ -79,7 +86,17 @@ class ToolsApprovalComponent(HumanApprovalComponent):
                     ]
                 },
             }
-        return super()._request_approval(state)
+
+        # Get approval messages for tools requiring approval
+        approval_required, approval_messages = self._get_approvals(last_message)
+
+        if not approval_required:
+            raise RuntimeError("No valid tool calls were found to display.")
+
+        return {
+            "status": self._approval_req_workflow_state,
+            "ui_chat_log": approval_messages,
+        }
 
     def _filter_valid_tool_calls(
         self, tool_calls: list[ToolCall]
@@ -96,37 +113,46 @@ class ToolsApprovalComponent(HumanApprovalComponent):
                 invalid_tool_calls.append(e)
         return valid_tool_calls, invalid_tool_calls
 
-    def _build_approval_request(
-        self, state: WorkflowState
-    ) -> Result[str, RuntimeError]:
-        conversation = state["conversation_history"][self._approved_agent_name]
-        last_message = conversation[-1]
+    def _get_approvals(self, message: AIMessage) -> tuple[bool, list[UiChatLog]]:
+        """Build approval request UI messages for tools requiring approval.
 
-        tool_call_messages: list[str] = []
-        for idx, call in enumerate(last_message.tool_calls):  # type: ignore[attr-defined]
-            try:
-                if self._toolset.approved(call["name"]):
-                    continue
+        Args:
+            message: The AIMessage containing tool calls
 
-                tool = self._toolset[call["name"]]
-                if (msg := format_tool_display_message(tool, call["args"])) is None:
-                    continue
+        Returns:
+            Tuple of (approval_required, approval_messages)
+        """
+        approval_required = False
+        approval_messages = []
 
-                tool_call_messages.append(f"{idx + 1}. {msg}")
-            except KeyError:
-                # tool call referred to NO-OP tool like HandOver tool which does not
-                # require approvals
+        for call in message.tool_calls:
+            # Skip pre-approved tools
+            if self._toolset.approved(call["name"]):
                 continue
 
-        if len(tool_call_messages) == 0:
-            raise RuntimeError("No valid tool calls were found to display.")
+            try:
+                tool = self._toolset[call["name"]]
+            except KeyError:
+                # Skip NO-OP tools like HandOver that don't require approval
+                continue
 
-        tool_calls_msgs = "\n".join(tool_call_messages)
+            # Get formatted display message for the tool
+            msg = format_tool_display_message(tool, call["args"])
+            if msg is None:
+                continue
 
-        return result.Ok(
-            "In order to complete the current task I would like to run following tools:\n\n"
-            f"{tool_calls_msgs}\n\n"
-            "In order to approve the execution, select Approve, "
-            "select Deny to reject requested tool runs,"
-            "otherwise provide your feedback via chat UI"
-        )
+            approval_required = True
+            approval_messages.append(
+                UiChatLog(
+                    correlation_id=None,
+                    message_type=MessageTypeEnum.REQUEST,
+                    message_sub_type=None,
+                    content=msg,
+                    timestamp=datetime.now(timezone.utc).isoformat(),
+                    status=ToolStatus.SUCCESS,
+                    tool_info=ToolInfo(name=call["name"], args=call["args"]),
+                    additional_context=None,
+                )
+            )
+
+        return approval_required, approval_messages

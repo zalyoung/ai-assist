@@ -1,3 +1,4 @@
+# pylint: disable=file-naming-for-tests, unused-argument, redefined-outer-name, direct-environment-variable-reference
 """Tests for ToolsApprovalComponent."""
 
 import os
@@ -177,16 +178,28 @@ class TestToolsApprovalComponent:
 
             assert response["status"] == WorkflowStatusEnum.PLANNING
             assert "ui_chat_log" in response
-            assert len(response["ui_chat_log"]) == 1
-            chat_log = response["ui_chat_log"][0]
-            assert chat_log["correlation_id"] is None
-            assert chat_log["message_type"] == MessageTypeEnum.REQUEST
-            assert "Using mock tool1: {'arg1': 'value1'}" in chat_log["content"]
-            assert "Using mock tool2: {'arg2': 'value2'}" in chat_log["content"]
-            assert "In order to complete the current task" in chat_log["content"]
-            assert chat_log["timestamp"] is not None
-            assert chat_log["status"] == ToolStatus.SUCCESS
-            assert chat_log["tool_info"] is None
+            # 2 now as software_dev has moved to using separate message for approval
+            assert len(response["ui_chat_log"]) == 2
+
+            tool1_log = response["ui_chat_log"][0]
+            assert tool1_log["correlation_id"] is None
+            assert tool1_log["message_type"] == MessageTypeEnum.REQUEST
+            assert tool1_log["content"] == "Using mock tool1: {'arg1': 'value1'}"
+            assert tool1_log["timestamp"] is not None
+            assert tool1_log["status"] == ToolStatus.SUCCESS
+            assert tool1_log["tool_info"] is not None
+            assert tool1_log["tool_info"]["name"] == "tool1"
+            assert tool1_log["tool_info"]["args"] == {"arg1": "value1"}
+
+            tool2_log = response["ui_chat_log"][1]
+            assert tool2_log["correlation_id"] is None
+            assert tool2_log["message_type"] == MessageTypeEnum.REQUEST
+            assert tool2_log["content"] == "Using mock tool2: {'arg2': 'value2'}"
+            assert tool2_log["timestamp"] is not None
+            assert tool2_log["status"] == ToolStatus.SUCCESS
+            assert tool2_log["tool_info"] is not None
+            assert tool2_log["tool_info"]["name"] == "tool2"
+            assert tool2_log["tool_info"]["args"] == {"arg2": "value2"}
 
             assert mock_toolset.validate_tool_call.call_count == 3
             mock_toolset.validate_tool_call.assert_has_calls(
@@ -277,7 +290,7 @@ class TestToolsApprovalComponent:
             patch(
                 "duo_workflow_service.components.human_approval.tools_approval.format_tool_display_message",
                 return_value=None,
-            ) as mock_format_tool_msg,
+            ),
             patch.dict(os.environ, {"WORKFLOW_INTERRUPT": "True"}),
         ):
             node_resp = [
@@ -585,11 +598,12 @@ class TestToolsApprovalComponent:
             chat_log = response["ui_chat_log"][0]
             assert chat_log["correlation_id"] is None
             assert chat_log["message_type"] == MessageTypeEnum.REQUEST
-            assert "Using mock tool1: {'arg1': 'value1'}" in chat_log["content"]
-            assert "In order to complete the current task" in chat_log["content"]
+            assert chat_log["content"] == "Using mock tool1: {'arg1': 'value1'}"
             assert chat_log["timestamp"] is not None
             assert chat_log["status"] == ToolStatus.SUCCESS
-            assert chat_log["tool_info"] is None
+            assert chat_log["tool_info"] is not None
+            assert chat_log["tool_info"]["name"] == "tool1"
+            assert chat_log["tool_info"]["args"] == {"arg1": "value1"}
 
             mock_format_tool_msg.assert_has_calls(
                 [

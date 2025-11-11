@@ -1,7 +1,7 @@
 # pylint: disable=direct-environment-variable-reference
 
 import os
-from abc import ABC, abstractmethod
+from abc import ABC
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Annotated, Literal
@@ -43,12 +43,14 @@ class HumanApprovalComponent(ABC):
         self._approved_agent_name = approved_agent_name
         self._approved_agent_state = approved_agent_state
 
-    @abstractmethod
     def _build_approval_request(
         self, state: WorkflowState
     ) -> Result[str, RuntimeError]:
-        """Prepares a request for approval, it returns a Result object indicating success or failure of the request
-        preparation."""
+        """Prepares a request for approval..."""
+        raise NotImplementedError(
+            f"{self.__class__.__name__} must implement _build_approval_request "
+            "or override _request_approval"
+        )
 
     def attach(
         self,
