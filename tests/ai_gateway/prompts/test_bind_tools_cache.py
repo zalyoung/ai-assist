@@ -179,7 +179,9 @@ class TestBindToolsCache:
         return BindToolsCache(max_size=128, enabled=True)
 
     @patch.object(FakeModel, "bind_tools", return_value=mock.Mock())
-    def test_cache_hit(self, mock_bind_tools, cache, fake_model, read_file_tool, write_file_tool):
+    def test_cache_hit(
+        self, mock_bind_tools, cache, fake_model, read_file_tool, write_file_tool
+    ):
         """Second call with same tools should hit cache."""
         tools = [read_file_tool, write_file_tool]
 
@@ -195,7 +197,13 @@ class TestBindToolsCache:
 
     @patch.object(FakeModel, "bind_tools", return_value=mock.Mock())
     def test_cache_miss_different_tools(
-        self, mock_bind_tools, cache, fake_model, read_file_tool, write_file_tool, list_dir_tool
+        self,
+        mock_bind_tools,
+        cache,
+        fake_model,
+        read_file_tool,
+        write_file_tool,
+        list_dir_tool,
     ):
         """Different tools should miss cache."""
         # Configure mock to return different objects for each call
@@ -248,7 +256,12 @@ class TestBindToolsCache:
 
     @patch.object(FakeModel, "bind_tools")
     def test_lru_eviction(
-        self, mock_bind_tools, fake_model, read_file_tool, write_file_tool, list_dir_tool
+        self,
+        mock_bind_tools,
+        fake_model,
+        read_file_tool,
+        write_file_tool,
+        list_dir_tool,
     ):
         """Cache should evict LRU entries when full."""
         # Configure mock to return different objects for each call
@@ -288,7 +301,9 @@ class TestBindToolsCache:
         assert bound1 is not bound1_new
 
     @patch.object(FakeModel, "bind_tools")
-    def test_cache_disabled(self, mock_bind_tools, fake_model, read_file_tool, write_file_tool):
+    def test_cache_disabled(
+        self, mock_bind_tools, fake_model, read_file_tool, write_file_tool
+    ):
         """When disabled, cache should always bind tools."""
         # Configure mock to return different objects for each call
         mock_bind_tools.side_effect = [mock.Mock(), mock.Mock()]
@@ -305,7 +320,9 @@ class TestBindToolsCache:
         assert mock_bind_tools.call_count == 2
 
     @patch.object(FakeModel, "bind_tools")
-    def test_clear_cache(self, mock_bind_tools, cache, fake_model, read_file_tool, write_file_tool):
+    def test_clear_cache(
+        self, mock_bind_tools, cache, fake_model, read_file_tool, write_file_tool
+    ):
         """Clear should remove all entries."""
         # Configure mock to return different objects for each call
         mock_bind_tools.side_effect = [mock.Mock(), mock.Mock()]
@@ -325,7 +342,9 @@ class TestBindToolsCache:
         assert mock_bind_tools.call_count == 2
 
     @patch.object(FakeModel, "bind_tools", return_value=mock.Mock())
-    def test_get_stats(self, mock_bind_tools, cache, fake_model, read_file_tool, write_file_tool):
+    def test_get_stats(
+        self, mock_bind_tools, cache, fake_model, read_file_tool, write_file_tool
+    ):
         """get_stats should return cache statistics."""
         tools = [read_file_tool, write_file_tool]
 

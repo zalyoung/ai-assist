@@ -5,7 +5,7 @@ import os
 import threading
 import time
 from collections import OrderedDict
-from typing import List, Optional, Tuple, Union, Type
+from typing import List, Optional, Tuple, Type, Union
 
 import structlog
 from langchain_core.language_models import BaseChatModel
@@ -96,7 +96,11 @@ def compute_tool_signature(tools: List[Union[BaseTool, Type[BaseModel]]]) -> str
         signature_parts.append(f"desc:{tool_desc}")
 
         # Handle schema for both BaseTool and Type[BaseModel]
-        if isinstance(tool, BaseTool) and hasattr(tool, "args_schema") and tool.args_schema:
+        if (
+            isinstance(tool, BaseTool)
+            and hasattr(tool, "args_schema")
+            and tool.args_schema
+        ):
             schema = tool.args_schema.model_json_schema()
             schema_str = json.dumps(schema, sort_keys=True)
             signature_parts.append(f"schema:{schema_str}")
