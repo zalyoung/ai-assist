@@ -8,6 +8,8 @@ from pydantic import Field
 from ai_gateway.container import ContainerApplication
 from ai_gateway.model_metadata import current_model_metadata_context
 from ai_gateway.prompts import InMemoryPromptRegistry, LocalPromptRegistry
+from ai_gateway.schemas import BaseSchemaRegistry
+from ai_gateway.schemas.utils import json_schema_to_pydantic_model
 from duo_workflow_service.agent_platform.v1.components.agent.nodes import (
     AgentFinalOutput,
     AgentNode,
@@ -68,11 +70,14 @@ class AgentComponent(BaseComponent):
 
     prompt_id: str
     prompt_version: Optional[str] = None
+    response_schema_id: Optional[str] = None
+    response_schema_version: Optional[str] = None
     toolset: Toolset
 
     prompt_registry: LocalPromptRegistry | InMemoryPromptRegistry = Provide[
         ContainerApplication.pkg_prompts.prompt_registry
     ]
+    schema_registry = Provide[ContainerApplication.pkg_schemas.schema_registry]
     internal_event_client: InternalEventsClient = Provide[
         ContainerApplication.internal_event.client
     ]
@@ -100,8 +105,26 @@ class AgentComponent(BaseComponent):
         if not last_message.tool_calls:
             raise RoutingError(f"Tool calls not found for component {self.name}")
 
+        # Check for final response tool - use the response model's tool_title if available
+        response_tool_title = getattr(
+            AgentFinalOutput if not self.response_schema_id else None,
+            "tool_title",
+            AgentFinalOutput.tool_title
+        )
+        
+        # For custom schemas, check the title from the schema
+        if self.response_schema_id:
+            try:
+                schema = self.schema_registry.get(
+                    self.response_schema_id,
+                    self.response_schema_version,
+                )
+                response_tool_title = schema.get("title", AgentFinalOutput.tool_title)
+            except Exception:
+                response_tool_title = AgentFinalOutput.tool_title
+        
         if any(
-            tool_call["name"] == AgentFinalOutput.tool_title
+            tool_call["name"] == response_tool_title
             for tool_call in last_message.tool_calls
         ):
             return f"{self.name}#final_response"
@@ -111,7 +134,16 @@ class AgentComponent(BaseComponent):
         return f"{self.name}#agent"
 
     def attach(self, graph: StateGraph, router: RouterProtocol) -> None:
-        tools = self.toolset.bindable + [AgentFinalOutput]
+        # Determine the response model to use
+        response_model = AgentFinalOutput
+        if self.response_schema_id:
+            schema = self.schema_registry.get(
+                self.response_schema_id,
+                self.response_schema_version,
+            )
+            response_model = json_schema_to_pydantic_model(schema)
+        
+        tools = self.toolset.bindable + [response_model]
         tool_choice = "any"  # make sure the LLM always uses a tool to respond.
 
         prompt = self.prompt_registry.get(
@@ -130,6 +162,7 @@ class AgentComponent(BaseComponent):
             flow_id=self.flow_id,
             flow_type=self.flow_type,
             internal_event_client=self.internal_event_client,
+            response_model=response_model,
         )
         node_tools = ToolNode(
             name=f"{self.name}#tools",
@@ -154,6 +187,7 @@ class AgentComponent(BaseComponent):
                     events_class=UILogEventsAgent, ui_role_as=self.ui_role_as
                 ),
             ),
+            response_model=response_model,
         )
 
         graph.add_node(self.__entry_hook__(), node_agent.run)

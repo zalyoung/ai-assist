@@ -1,4 +1,4 @@
-from typing import ClassVar, Self
+from typing import ClassVar, Self, Type
 
 import structlog
 from anthropic import APIStatusError
@@ -58,6 +58,7 @@ class AgentNode:
     _flow_id: str
     _flow_type: CategoryEnum
     _error_handler: ModelErrorHandler
+    _response_model: Type[BaseModel]
 
     def __init__(
         self,
@@ -68,6 +69,7 @@ class AgentNode:
         inputs: list[IOKey],
         component_name: str,
         internal_event_client: InternalEventsClient,
+        response_model: Type[BaseModel] = AgentFinalOutput,
     ):
         self._flow_id = flow_id
         self._flow_type = flow_type
@@ -78,6 +80,7 @@ class AgentNode:
         self._internal_event_client = internal_event_client
         self._approximate_token_counter = ApproximateTokenCounter(component_name)
         self._error_handler = ModelErrorHandler()
+        self._response_model = response_model
 
     async def run(self, state: FlowState) -> dict:
         history = state[FlowStateKeys.CONVERSATION_HISTORY].get(
@@ -141,11 +144,18 @@ class AgentNode:
                 await self._error_handler.handle_error(model_error)
 
     def _final_answer_validate(self, completion: AIMessage) -> list:
+        # Get the tool title from the response model
+        tool_title = getattr(
+            self._response_model,
+            "tool_title",
+            getattr(self._response_model.model_config, "title", "final_response_tool")
+        )
+        
         final_answer = next(
             (
                 tool_call
                 for tool_call in completion.tool_calls
-                if tool_call["name"] == AgentFinalOutput.tool_title
+                if tool_call["name"] == tool_title
             ),
             None,
         )
@@ -156,20 +166,21 @@ class AgentNode:
         if len(completion.tool_calls) > 1:
             return [completion] + [
                 ToolMessage(
-                    content=f"{AgentFinalOutput.tool_title} mustn't be combined with other tool calls",
+                    content=f"{tool_title} mustn't be combined with other tool calls",
                     tool_call_id=tool_call["id"],
                 )
                 for tool_call in completion.tool_calls
             ]
 
         try:
-            AgentFinalOutput.from_ai_message(completion)
+            # Validate using the response model
+            self._response_model(**final_answer["args"])
             return []
         except ValidationError as ve:
             return [
                 completion,
                 ToolMessage(
-                    content=f"{AgentFinalOutput.tool_title} raised validation error: {ve}",
+                    content=f"{tool_title} raised validation error: {ve}",
                     tool_call_id=final_answer["id"],
                 ),
             ]
