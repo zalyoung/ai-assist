@@ -33,7 +33,10 @@ from langgraph.checkpoint.base import (
 from langgraph.checkpoint.memory import MemorySaver
 
 from ai_gateway.container import ContainerApplication
-from ai_gateway.instrumentators.model_requests import get_llm_operations
+from ai_gateway.instrumentators.model_requests import (
+    get_llm_operations,
+    init_llm_operations,
+)
 from duo_workflow_service.checkpointer.gitlab_workflow_utils import (
     STATUS_TO_EVENT_PROPERTY,
     WorkflowStatusEventEnum,
@@ -291,6 +294,8 @@ class GitLabWorkflow(
         try:
             if self._offline_mode:
                 return MemorySaver()
+
+            init_llm_operations()
 
             config: RunnableConfig = {"configurable": {}}
             self.initial_status_event, event_property = (
@@ -574,7 +579,6 @@ class GitLabWorkflow(
                 response = await self._client.aget(
                     path=endpoint,
                     object_hook=checkpoint_decoder,
-                    use_http_response=True,
                 )
 
                 if not response.is_success():
@@ -606,7 +610,6 @@ class GitLabWorkflow(
                 response = await self._client.aget(
                     path=endpoint,
                     object_hook=checkpoint_decoder,
-                    use_http_response=True,
                 )
 
                 if not response.is_success():
@@ -648,7 +651,6 @@ class GitLabWorkflow(
             response = await self._client.aget(
                 path=endpoint,
                 object_hook=checkpoint_decoder,
-                use_http_response=True,
             )
 
             if not response.is_success():
@@ -713,7 +715,6 @@ class GitLabWorkflow(
         ):
             response = await self._client.apost(
                 path=endpoint,
-                use_http_response=True,
                 body=json.dumps(payload, cls=CustomEncoder),
             )
             duo_workflow_metrics.count_checkpoints(
