@@ -12,6 +12,9 @@ from duo_workflow_service.agent_platform.experimental.state import (
     merge_nested_dict,
     merge_nested_dict_reducer,
 )
+from duo_workflow_service.agent_platform.experimental.state.base import (
+    _conversation_history_replace_reducer,
+)
 from duo_workflow_service.entities.state import WorkflowStatusEnum
 
 
@@ -1191,10 +1194,6 @@ class TestConversationHistoryReplaceReducer:
 
     def test_basic_replacement(self):
         """Test that new messages replace existing messages for the same component."""
-        from duo_workflow_service.agent_platform.experimental.state.base import (
-            _conversation_history_replace_reducer,
-        )
-
         current = {
             "component1": [
                 SystemMessage(content="Old system message"),
@@ -1220,10 +1219,6 @@ class TestConversationHistoryReplaceReducer:
 
     def test_none_handling(self):
         """Test that current state is returned when new is None."""
-        from duo_workflow_service.agent_platform.experimental.state.base import (
-            _conversation_history_replace_reducer,
-        )
-
         current = {
             "component1": [
                 SystemMessage(content="Existing message"),
@@ -1242,10 +1237,6 @@ class TestConversationHistoryReplaceReducer:
 
     def test_empty_messages_skipped(self):
         """Test that components with empty message lists are skipped."""
-        from duo_workflow_service.agent_platform.experimental.state.base import (
-            _conversation_history_replace_reducer,
-        )
-
         current = {
             "component1": [
                 SystemMessage(content="Existing message"),
