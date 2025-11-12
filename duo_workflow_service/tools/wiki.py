@@ -207,9 +207,12 @@ class GetWikiPage(WikiBaseTool):
             logger.warning("Exception while fetching wiki notes: %s", str(notes_error))
             return None, f"Failed to fetch notes: {str(notes_error)}"
 
-    async def _execute(self, slug: str, **kwargs: Any) -> str:
-        project_id = kwargs.get("project_id")
-        group_id = kwargs.get("group_id")
+    async def _execute(
+        self,
+        slug: str,
+        project_id: Optional[str] = None,
+        group_id: Optional[str] = None,
+    ) -> str:
 
         # Get and validate resource info
         resource_type, resource_id = self._get_resource_info(project_id, group_id)
