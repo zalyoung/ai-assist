@@ -294,7 +294,6 @@ class ToolsExecutor:
             event_name=EventEnum.WORKFLOW_TOOL_FAILURE,
             tool_name=tool_name,
             extra={
-                "error": str(error),
                 "error_type": type(error).__name__,
             },
         )
@@ -324,7 +323,6 @@ class ToolsExecutor:
             event_name=EventEnum.WORKFLOW_TOOL_FAILURE,
             tool_name=tool_name,
             extra={
-                "error": str(error),
                 "error_type": type(error).__name__,
             },
         )
@@ -357,7 +355,6 @@ class ToolsExecutor:
             event_name=EventEnum.WORKFLOW_TOOL_FAILURE,
             tool_name=tool_name,
             extra={
-                "error": str(error),
                 "error_type": type(error).__name__,
             },
         )
