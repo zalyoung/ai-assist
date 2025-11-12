@@ -146,18 +146,19 @@ When analyzing SAST findings for false positive detection, follow these comprehe
 Analyze the following vulnerability for false positive detection:
 {{vulnerability_details}}
 Please perform a comprehensive analysis by:
-  1. Reading the source code file mentioned in the finding not from HEAD but from the commit sha mentioned in the vulnerability
-  2. **CRITICAL: Performing cross-function and cross-file data flow analysis**
+  1. Reading the source code file mentioned in the finding not from HEAD but from the commit sha mentioned in the vulnerability.
+  2. For the vulnerability assessment use only functional source code and ignore non-functional source code (like comments or documentation).
+  3. **CRITICAL: Performing cross-function and cross-file data flow analysis**
     - Trace data backward from the sink to identify all sources
     - Trace data forward from potential sources to verify it reaches the sink
     - Examine ALL intermediate functions and files in the data flow path
     - Document the complete call chain and data transformations
     - Look for validation/sanitization at ANY point in the flow
-  3. Examining the broader context around the reported vulnerability
-  4. Evaluating the data flow and input validation **across multiple files and functions**
-  5. Checking for existing security controls **in all files within the data flow**
-  6. Determining if this is a true positive or false positive
-  7. **If true positive**: Providing detailed recommendations for severity, CVSS, and remediation
+  4. Examining the broader context around the reported vulnerability
+  5. Evaluating the data flow and input validation **across multiple files and functions**
+  6. Checking for existing security controls **in all files within the data flow**
+  7. Determining if this is a true positive or false positive
+  8. **If true positive**: Providing detailed recommendations for severity, CVSS, and remediation
 Use the available tools to:
   - Read the relevant source code files
   - Find and examine related files in the repository
