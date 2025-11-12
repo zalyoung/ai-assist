@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import AsyncIterator, Callable, Optional, Sequence, Union
+from typing import AsyncIterator, Callable, Optional, Sequence, Union, cast
 
 from litellm import CustomStreamWrapper, ModelResponse, acompletion
 from litellm.exceptions import APIConnectionError, InternalServerError
@@ -342,11 +342,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
         self._metadata = _init_litellm_model_metadata(metadata, model_name, provider)
         self.disable_streaming = disable_streaming
         self.vertex_model_location = vertex_model_location
-
-        if isinstance(model_name, KindLiteLlmModel):
-            self.stop_tokens = MODEL_STOP_TOKENS.get(model_name, [])
-        else:
-            self.stop_tokens = []
+        self.stop_tokens = MODEL_STOP_TOKENS.get(cast(KindLiteLlmModel, model_name), [])
         self.async_fireworks_client = async_fireworks_client
         self.using_cache = using_cache
 
