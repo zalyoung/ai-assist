@@ -60,12 +60,21 @@ class GetWikiPage(WikiBaseTool):
 """
     args_schema: Type[BaseModel] = WikiResourceInput  # type: ignore
 
-    # pylint: disable=too-many-branches
-    async def _execute(self, slug: str, **kwargs: Any) -> str:
-        project_id = kwargs.get("project_id")
-        group_id = kwargs.get("group_id")
+    def _get_resource_info(
+        self, project_id: Optional[str], group_id: Optional[str]
+    ) -> tuple[str, str]:
+        """Validate and determine the resource type and ID.
 
-        # Validate that we have the required parameters
+        Args:
+            project_id: Optional project ID
+            group_id: Optional group ID
+
+        Returns:
+            Tuple of (resource_type, resource_id)
+
+        Raises:
+            ToolException: If validation fails
+        """
         if project_id and group_id:
             raise ToolException(
                 "Only one of 'project_id' or 'group_id' should be provided, not both"
@@ -74,13 +83,30 @@ class GetWikiPage(WikiBaseTool):
         if not project_id and not group_id:
             raise ToolException("Either 'project_id' or 'group_id' must be provided")
 
-        # Determine resource type based on which ID is provided
         resource_type = "project" if project_id else "group"
         resource_id = project_id if project_id else group_id
 
         # Type assertion for mypy - validation above ensures resource_id is not None
         assert resource_id is not None
 
+        return resource_type, resource_id
+
+    async def _fetch_wiki_page(
+        self, resource_type: str, resource_id: str, slug: str
+    ) -> tuple[Any, Optional[int]]:
+        """Fetch a wiki page from the GitLab API.
+
+        Args:
+            resource_type: Either "project" or "group"
+            resource_id: The ID of the project or group
+            slug: The wiki page slug
+
+        Returns:
+            Tuple of (wiki_page, wiki_page_meta_id)
+
+        Raises:
+            ToolException: If the API call fails or response cannot be parsed
+        """
         # URL-encode the slug and resource_id for API calls
         encoded_slug = quote(slug, safe="")
         encoded_resource_id = quote(resource_id, safe="")
@@ -91,7 +117,7 @@ class GetWikiPage(WikiBaseTool):
         else:  # group
             wiki_path = f"/api/v4/groups/{encoded_resource_id}/wikis/{encoded_slug}"
 
-        # First API call: Get the wiki page
+        # Get the wiki page
         wiki_response = await self.gitlab_client.aget(
             path=wiki_path,
             parse_json=False,
@@ -133,13 +159,25 @@ class GetWikiPage(WikiBaseTool):
                 "Could not extract wiki_page_meta_id from response, cannot fetch notes. Response type: %s",
                 type(wiki_page_dict).__name__,
             )
-            # Return wiki page without notes
-            return json.dumps(
-                {
-                    "wiki_page": wiki_page,
-                    "notes_error": "Could not extract wiki_page_meta_id from response",
-                }
-            )
+
+        return wiki_page, wiki_page_meta_id
+
+    async def _fetch_wiki_page_notes(
+        self, resource_type: str, resource_id: str, wiki_page_meta_id: int
+    ) -> tuple[Optional[Any], Optional[str]]:
+        """Fetch notes/comments for a wiki page from the GitLab API.
+
+        Args:
+            resource_type: Either "project" or "group"
+            resource_id: The ID of the project or group
+            wiki_page_meta_id: The meta ID of the wiki page
+
+        Returns:
+            Tuple of (notes, error_message). If successful, returns (notes, None).
+            If failed, returns (None, error_message).
+        """
+        # URL-encode the resource_id for notes API call
+        encoded_resource_id = quote(resource_id, safe="")
 
         # Determine notes API path based on resource type and wiki_page_meta_id
         if resource_type == "project":
@@ -147,7 +185,7 @@ class GetWikiPage(WikiBaseTool):
         else:  # group
             notes_path = f"/api/v4/groups/{encoded_resource_id}/wiki_pages/{wiki_page_meta_id}/notes"
 
-        # Second API call: Get the notes/comments for the wiki page
+        # Fetch the notes/comments for the wiki page
         try:
             notes_response = await self.gitlab_client.aget(
                 path=notes_path,
@@ -161,32 +199,50 @@ class GetWikiPage(WikiBaseTool):
                     notes_response.status_code,
                     notes_response.body,
                 )
-                # Return wiki page with notes error (graceful degradation)
-                return json.dumps(
-                    {
-                        "wiki_page": wiki_page,
-                        "notes_error": f"Failed to fetch notes: HTTP {notes_response.status_code}",
-                    }
-                )
+                return None, f"Failed to fetch notes: HTTP {notes_response.status_code}"
 
-            notes = notes_response.body
-
-            # Both calls succeeded
-            return json.dumps({"wiki_page": wiki_page, "notes": notes})
+            return notes_response.body, None
 
         except Exception as notes_error:
             logger.warning("Exception while fetching wiki notes: %s", str(notes_error))
-            # Return wiki page with notes error (graceful degradation)
+            return None, f"Failed to fetch notes: {str(notes_error)}"
+
+    async def _execute(self, slug: str, **kwargs: Any) -> str:
+        project_id = kwargs.get("project_id")
+        group_id = kwargs.get("group_id")
+
+        # Get and validate resource info
+        resource_type, resource_id = self._get_resource_info(project_id, group_id)
+
+        # Fetch the wiki page
+        wiki_page, wiki_page_meta_id = await self._fetch_wiki_page(
+            resource_type, resource_id, slug
+        )
+
+        # If we couldn't get the wiki_page_meta_id, return wiki page without notes
+        if not wiki_page_meta_id:
             return json.dumps(
                 {
                     "wiki_page": wiki_page,
-                    "notes_error": f"Failed to fetch notes: {str(notes_error)}",
+                    "notes_error": "Could not extract wiki_page_meta_id from response",
                 }
             )
+
+        # Fetch the notes for the wiki page
+        notes, notes_error = await self._fetch_wiki_page_notes(
+            resource_type, resource_id, wiki_page_meta_id
+        )
+
+        # Return the result with notes if successful, or with error if failed
+        if notes_error:
+            return json.dumps({"wiki_page": wiki_page, "notes_error": notes_error})
+
+        return json.dumps({"wiki_page": wiki_page, "notes": notes})
 
     def format_display_message(
         self, args: WikiResourceInput, _tool_response: Any = None
     ) -> str:
-        resource_type = "project" if args.project_id else "group"
-        resource_id = args.project_id if args.project_id else args.group_id
+        resource_type, resource_id = self._get_resource_info(
+            args.project_id, args.group_id
+        )
         return f"Read wiki page '{args.slug}' in {resource_type} {resource_id}"

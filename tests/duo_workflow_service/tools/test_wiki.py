@@ -202,7 +202,7 @@ class TestGetWikiPage:
         assert "wiki_page" in result
         assert "notes_error" in result
         assert result["wiki_page"] == wiki_page_data
-        assert "Failed to fetch notes" in result["notes_error"]
+        assert result["notes_error"] == "Failed to fetch notes: HTTP 404"
         assert "notes" not in result
 
     @pytest.mark.asyncio
@@ -223,8 +223,10 @@ class TestGetWikiPage:
                 slug="nonexistent",
             )
 
-        assert "Failed to fetch wiki page" in str(exc_info.value)
-        assert "404" in str(exc_info.value)
+        assert str(exc_info.value) == (
+            "Failed to fetch wiki page: HTTP 404. "
+            "Verify that the project_id 'namespace/project' and slug 'nonexistent' are correct."
+        )
 
         # Notes should not be fetched if wiki page fetch fails
         assert gitlab_client_mock.aget.call_count == 1
@@ -254,7 +256,7 @@ class TestGetWikiPage:
         assert "wiki_page" in result
         assert "notes_error" in result
         assert result["wiki_page"] == wiki_page_data
-        assert "Network error" in result["notes_error"]
+        assert result["notes_error"] == "Failed to fetch notes: Network error"
 
     @pytest.mark.asyncio
     async def test_get_wiki_page_exception(self, gitlab_client_mock, metadata):
@@ -281,7 +283,9 @@ class TestGetWikiPage:
         with pytest.raises(ToolException) as exc_info:
             await tool._arun(slug="home")
 
-        assert "project_id" in str(exc_info.value) or "group_id" in str(exc_info.value)
+        assert (
+            str(exc_info.value) == "Either 'project_id' or 'group_id' must be provided"
+        )
 
     @pytest.mark.asyncio
     async def test_validation_error_both_project_and_group_id(
@@ -297,7 +301,10 @@ class TestGetWikiPage:
                 slug="home",
             )
 
-        assert "Only one of" in str(exc_info.value)
+        assert (
+            str(exc_info.value)
+            == "Only one of 'project_id' or 'group_id' should be provided, not both"
+        )
 
     @pytest.mark.asyncio
     async def test_format_display_message_with_project_id(self, metadata):
@@ -306,9 +313,7 @@ class TestGetWikiPage:
         args = WikiResourceInput(project_id="namespace/project", slug="home")
 
         message = tool.format_display_message(args)
-        assert "home" in message
-        assert "project" in message.lower()
-        assert "namespace/project" in message
+        assert message == "Read wiki page 'home' in project namespace/project"
 
     @pytest.mark.asyncio
     async def test_format_display_message_with_group_id(self, metadata):
@@ -317,6 +322,4 @@ class TestGetWikiPage:
         args = WikiResourceInput(group_id="my-group", slug="documentation")
 
         message = tool.format_display_message(args)
-        assert "documentation" in message
-        assert "group" in message.lower()
-        assert "my-group" in message
+        assert message == "Read wiki page 'documentation' in group my-group"
