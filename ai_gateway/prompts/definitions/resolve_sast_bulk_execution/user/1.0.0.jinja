@@ -1,0 +1,51 @@
+Execute fixes for ALL vulnerability instances in the group. Apply the unified fix pattern consistently across all locations.
+
+<execution_requirements>
+1. Fix ALL instances identified in the bulk_context
+2. Apply the fix pattern identically at each location
+3. Include any necessary supporting changes (imports, etc.)
+4. Ensure all changes are coordinated and production-ready
+5. Verify that no instances are missed
+</execution_requirements>
+
+<expected_output>
+Your final_answer must be a JSON object with this EXACT structure:
+{
+  "bulk_fix_summary": {
+    "pattern_applied": "<fix_pattern_description>",
+    "total_instances_addressed": <count>,
+    "files_modified": <count>,
+    "approach": "<overall_strategy>"
+  },
+  "instance_fixes": [
+    {
+      "vulnerability_id": "<id>",
+      "file": "<file_path>",
+      "line_number": "<original_line>",
+      "status": "fixed|failed",
+      "old_code": "<vulnerable_code_with_context>",
+      "new_code": "<fixed_code_with_context>"
+    }
+  ],
+  "file_changes": [
+    {
+      "file": "<file_path>",
+      "instances_fixed": <count>,
+      "supporting_changes": ["<any_imports_or_setup>"]
+    }
+  ],
+  "execution_result": {
+    "status": "success|partial|failed",
+    "instances_successfully_fixed": <count>,
+    "instances_failed": <count>,
+    "verification": {
+      "all_instances_addressed": true|false,
+      "pattern_applied_consistently": true|false,
+      "syntax_valid": true|false,
+      "functionality_preserved": true|false
+    },
+    "confidence_level": "high|medium|low",
+    "notes": "<observations>"
+  }
+}
+</expected_output>

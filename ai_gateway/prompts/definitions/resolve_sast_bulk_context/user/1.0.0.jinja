@@ -1,0 +1,47 @@
+Gather comprehensive context for all vulnerabilities in the validated group.
+
+<vulnerability_ids>
+{{vulnerability_ids}}
+</vulnerability_ids>
+
+<expected_output>
+Return a JSON object with this structure:
+{
+  "vulnerability_group": {
+    "pattern_id": "<pattern_identifier>",
+    "total_instances": <count>,
+    "common_root_cause": "<description>",
+    "vulnerability_type": "<type>",
+    "severity": "<severity>"
+  },
+  "affected_locations": [
+    {
+      "vulnerability_id": "<id>",
+      "file": "<file_path>",
+      "line": <line_number>,
+      "function": "<function_name>",
+      "current_code": "<vulnerable_code>",
+      "context": "<surrounding_context>"
+    }
+  ],
+  "unified_fix_strategy": {
+    "fix_pattern": "<consistent_fix_to_apply>",
+    "explanation": "<why_this_fixes_all_instances>",
+    "example": "<example_of_fix>",
+    "requirements": ["<any_imports_or_setup_needed>"]
+  },
+  "scope_analysis": {
+    "files_to_modify": ["<list_of_files>"],
+    "total_changes": <count>,
+    "supporting_changes": ["<any_additional_changes_needed>"]
+  }
+}
+</expected_output>
+
+<validation_result>
+{{validation_result}}
+</validation_result>
+
+<repository_context>
+Repository: {{repository_url}}
+</repository_context>

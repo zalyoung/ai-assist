@@ -1,0 +1,36 @@
+Execute git operations to commit and push the bulk vulnerability fix.
+
+<task>
+You MUST execute these git commands using the run_git_command tool:
+
+1. Stage all changes:
+   run_git_command(repository_url="{{repository_url}}", command="add", args=".")
+
+2. Create commit message from the data:
+   - Title: fix(security): Resolve [COUNT] unsafe package vulnerabilities
+   - Extract COUNT from bulk_fix_result.bulk_fix_summary.total_instances_addressed
+   - Extract vulnerability IDs from bulk_fix_result.instance_fixes array
+   - Include: pattern applied, files modified
+
+3. Commit the changes:
+   run_git_command(repository_url="{{repository_url}}", command="commit", args='-m "[message]"')
+
+4. Push to new branch with MR creation:
+   Branch: security/sast-bulk-fix-{{workflow_id}}
+   run_git_command(repository_url="{{repository_url}}", command="push", args="-u origin HEAD:refs/heads/security/sast-bulk-fix-{{workflow_id}} -o merge_request.create -o merge_request.title='[commit title]'")
+
+Execute ALL four steps using run_git_command tool calls.
+</task>
+
+<bulk_fix_result>
+{{bulk_fix_result}}
+</bulk_fix_result>
+
+<pattern_info>
+{{pattern_info}}
+</pattern_info>
+
+<repository_info>
+<repository_url>{{repository_url}}</repository_url>
+<workflow_id>{{workflow_id}}</workflow_id>
+</repository_info>

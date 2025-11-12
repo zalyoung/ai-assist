@@ -1,0 +1,20 @@
+Validate that the following vulnerabilities are ready for bulk remediation.
+
+<validation_instructions>
+1. Fetch details for each vulnerability ID using get_vulnerability_details
+2. Verify they share the same vulnerability type
+3. Note the affected files and locations
+4. Return "proceed" to continue
+</validation_instructions>
+
+<expected_output>
+Return ONLY the string "proceed" as your final_answer.
+</expected_output>
+
+<vulnerability_ids>
+{{vulnerability_ids}}
+</vulnerability_ids>
+
+<pattern_info>
+{{pattern_info}}
+</pattern_info>
