@@ -101,21 +101,15 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $c
                         webUrl
                         }
                         children(first: $childrenPageSize, after: $childrenEndCursor) {
-                        pageInfo {
-                            hasNextPage
-                            hasPreviousPage
-                            startCursor
-                            endCursor
-                        }
-                        count
-                        nodes {
-                            id
-                            iid
-                            workItemType {
-                            name
+                            pageInfo {
+                                hasNextPage
+                                hasPreviousPage
+                                startCursor
+                                endCursor
                             }
                             count
                             nodes {
+                                
                                 id
                                 iid
                                 workItemType {
@@ -252,33 +246,26 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, 
                 }
                     ... on WorkItemWidgetHierarchy {
                         parent {
-                        id
-                        iid
-                        namespace {
-                            name
-                        }
-                        workItemType {
-                            name
-                        }
-                        title
-                        state
-                        createdAt
-                        closedAt
-                        webUrl
-                        }
-                        children(first: $childrenPageSize, after: $childrenEndCursor) {
-                        pageInfo {
-                            hasNextPage
-                            hasPreviousPage
-                            startCursor
-                            endCursor
-                        }
-                        count
-                        nodes {
                             id
                             iid
+                            namespace {
+                                name
+                            }
                             workItemType {
-                            name
+                                name
+                            }
+                            title
+                            state
+                            createdAt
+                            closedAt
+                            webUrl
+                        }
+                        children(first: $childrenPageSize, after: $childrenEndCursor) {
+                            pageInfo {
+                                hasNextPage
+                                hasPreviousPage
+                                startCursor
+                                endCursor
                             }
                             count
                             nodes {
@@ -295,7 +282,6 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, 
                                 createdAt
                                 closedAt
                                 webUrl
-                            }
                         }
                         ancestors(first: $pageSize, after: $endCursor) {
                             pageInfo {
