@@ -290,7 +290,7 @@ class LiteLlmChatModel(ChatModelBase):
         if provider_keys is not None and provider == KindModelProvider.FIREWORKS:
             api_key = provider_keys.get("fireworks_api_key")
 
-            if provider_endpoints:
+            if provider_endpoints is not None:
                 endpoint, identifier = _get_fireworks_config(provider_endpoints, name)
                 identifier = f"fireworks_ai/{identifier}"
 
@@ -421,7 +421,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
         error_callback: Callable,
     ) -> AsyncIterator[TextGenModelChunk]:
         try:
-            if isinstance(response, CustomStreamWrapper):
+            if hasattr(response, "__aiter__"):
                 async for chunk in response:
                     yield TextGenModelChunk(text=(chunk.choices[0].delta.content or ""))
         except Exception:
@@ -536,30 +536,29 @@ class LiteLlmTextGenModel(TextGenModelBase):
         async_fireworks_client: Optional[AsyncOpenAI] = None,
         using_cache: bool = True,
     ):
-        if not provider:
+        if provider is None:
             provider = KindModelProvider.LITELLM
+
         if not custom_models_enabled:
             if endpoint is not None or api_key is not None:
                 raise ValueError("specifying custom models endpoint is disabled")
-        # fallback if provider is none
-        resolved_provider = provider or KindModelProvider.LITELLM
 
-        if provider_keys and resolved_provider == KindModelProvider.MISTRALAI:
+        if provider == KindModelProvider.MISTRALAI and provider_keys is not None:
             api_key = provider_keys.get("mistral_api_key")
 
-        if provider_keys and resolved_provider == KindModelProvider.FIREWORKS:
+        if provider == KindModelProvider.FIREWORKS and provider_keys is not None:
             api_key = provider_keys.get("fireworks_api_key")
 
             if not api_key:
                 raise ValueError("Fireworks API key is missing from configuration.")
 
-            if provider_endpoints:
+            if provider_endpoints is not None:
                 endpoint, identifier = _get_fireworks_config(provider_endpoints, name)
                 identifier = f"text-completion-openai/{identifier}"
 
         try:
             kind_model: Union[KindVertexTextModel, KindLiteLlmModel]
-            if resolved_provider == KindModelProvider.VERTEX_AI:
+            if provider == KindModelProvider.VERTEX_AI:
                 kind_model = KindVertexTextModel(name)
             else:
                 kind_model = KindLiteLlmModel(name)
@@ -567,8 +566,8 @@ class LiteLlmTextGenModel(TextGenModelBase):
             raise ValueError(f"no model found by the name '{name}'")
 
         metadata = ModelMetadata(
-            name=kind_model.text_model(resolved_provider),
-            engine=resolved_provider.value,
+            name=kind_model.text_model(provider),
+            engine=provider.value,
             endpoint=endpoint,
             api_key=api_key,
             identifier=identifier,
@@ -576,7 +575,7 @@ class LiteLlmTextGenModel(TextGenModelBase):
 
         return cls(
             model_name=kind_model,
-            provider=resolved_provider,
+            provider=provider,
             metadata=metadata,
             disable_streaming=disable_streaming,
             async_fireworks_client=async_fireworks_client,
