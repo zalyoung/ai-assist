@@ -1,6 +1,7 @@
-from typing import Optional
+from typing import Optional, Type
 
 from langchain_core.messages import AIMessage, ToolMessage
+from pydantic import BaseModel
 
 from duo_workflow_service.agent_platform.v1.components.agent.nodes.agent_node import (
     AgentFinalOutput,
@@ -27,11 +28,13 @@ class FinalResponseNode:
         name: str,
         output: Optional[IOKey],
         ui_history: UIHistory[DefaultUILogWriter, UILogEventsAgent],
+        final_output_model: Type[BaseModel] = AgentFinalOutput,
     ):
         self._component_name = component_name
         self.name = name
         self._output = output
         self._ui_history = ui_history
+        self._final_output_model = final_output_model
 
     async def run(self, state: FlowState) -> dict:
         history = state[FlowStateKeys.CONVERSATION_HISTORY].get(
@@ -60,15 +63,30 @@ class FinalResponseNode:
 
         final_response_call = last_message.tool_calls[0]
 
+        # Get the tool title from the final output model
+        final_output_tool_title = (
+            self._final_output_model.model_config.get("title")
+            if hasattr(self._final_output_model, "model_config")
+            else self._final_output_model.__name__
+        )
+
         # Check if no final response tool call found
-        if final_response_call["name"] != AgentFinalOutput.tool_title:
+        if final_response_call["name"] != final_output_tool_title:
             raise ValueError(
                 f"Final response tool call not found in the conversation history of {self._component_name}"
             )
 
-        parsed_response = AgentFinalOutput(**final_response_call["args"])
+        parsed_response = self._final_output_model(**final_response_call["args"])
+        
+        # Extract the final response text - handle both AgentFinalOutput and custom schemas
+        if hasattr(parsed_response, "final_response"):
+            final_response_text = parsed_response.final_response
+        else:
+            # For custom schemas, convert to dict and use the first field or model_dump_json
+            final_response_text = str(parsed_response.model_dump())
+        
         self._ui_history.log.success(
-            parsed_response.final_response,
+            final_response_text,
             event=UILogEventsAgent.ON_AGENT_FINAL_ANSWER,
         )
 
@@ -82,11 +100,18 @@ class FinalResponseNode:
         }
 
         if self._output:
+            # Extract the output value - handle both AgentFinalOutput and custom schemas
+            if hasattr(parsed_response, "final_response"):
+                output_value = parsed_response.final_response
+            else:
+                # For custom schemas, use the model dump
+                output_value = parsed_response.model_dump()
+            
             if self._output.subkeys is not None:
                 updates[self._output.target] = create_nested_dict(
-                    self._output.subkeys, parsed_response.final_response
+                    self._output.subkeys, output_value
                 )
             else:
-                updates[self._output.target] = parsed_response.final_response
+                updates[self._output.target] = output_value
 
         return updates
