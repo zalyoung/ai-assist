@@ -67,8 +67,7 @@ RUN microdnf install --nodocs --best --assumeyes --setopt=install_weak_deps=0 \
 # This prevents: __Pyx_GetCurrentInterpreterId failed. Try setting the C define CYTHON_PEP489_MULTI_PHASE_INIT=0
 RUN POETRY_INSTALLER_NO_BINARY=dependency_injector poetry install --compile --no-interaction --no-ansi --no-cache --only main
 
-RUN find /home/aigateway/app/venv -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true && \
-    find /home/aigateway/app/venv -type d -name "tests" -exec rm -rf {} + 2>/dev/null || true && \
+RUN find /home/aigateway/app/venv -type d -name "tests" -exec rm -rf {} + 2>/dev/null || true && \
     rm -rf /home/aigateway/app/venv/*/lib*/python3.12/site-packages/{pip,setuptools,wheel}*
 
 ##
