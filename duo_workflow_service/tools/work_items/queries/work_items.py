@@ -88,17 +88,17 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $c
                         parent {
                             id
                             iid
-                        namespace {
-                            name
-                        }
-                        workItemType {
-                            name
-                        }
-                        title
-                        state
-                        createdAt
-                        closedAt
-                        webUrl
+                            namespace {
+                                name
+                            }
+                            workItemType {
+                                name
+                            }
+                            title
+                            state
+                            createdAt
+                            closedAt
+                            webUrl
                         }
                         children(first: $childrenPageSize, after: $childrenEndCursor) {
                             pageInfo {
@@ -109,7 +109,6 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $c
                             }
                             count
                             nodes {
-                                
                                 id
                                 iid
                                 workItemType {
@@ -137,10 +136,10 @@ query GetGroupWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, $c
                                 id
                                 iid
                                 workItemType {
-                                name
+                                    name
                                 }
                                 namespace {
-                                name
+                                    name
                                 }
                                 title
                                 state
@@ -272,10 +271,10 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, 
                                 id
                                 iid
                                 workItemType {
-                                name
+                                    name
                                 }
                                 namespace {
-                                name
+                                    name
                                 }
                                 title
                                 state
@@ -296,10 +295,10 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, 
                                 id
                                 iid
                                 workItemType {
-                                name
+                                    name
                                 }
                                 namespace {
-                                name
+                                    name
                                 }
                                 title
                                 state
