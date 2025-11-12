@@ -23,7 +23,11 @@ from duo_workflow_service.entities.state import (
     UiChatLog,
     WorkflowStatusEnum,
     _deduplicate_additional_context,
+)
+from duo_workflow_service.entities.state import (
     _pretrim_large_messages as _replace_oversized_messages_with_placeholders,
+)
+from duo_workflow_service.entities.state import (
     _restore_message_consistency,
     _ui_chat_log_reducer,
     get_messages_profile,
@@ -191,8 +195,8 @@ def _conversation_history_replace_reducer(
 
             # Fallback if trimming resulted in empty or invalid messages
             if not reduced[agent_name] or (
-                    len(reduced[agent_name]) == 1
-                    and isinstance(reduced[agent_name][0], SystemMessage)
+                len(reduced[agent_name]) == 1
+                and isinstance(reduced[agent_name][0], SystemMessage)
             ):
                 system_messages = [
                     msg for msg in new_messages if isinstance(msg, SystemMessage)
