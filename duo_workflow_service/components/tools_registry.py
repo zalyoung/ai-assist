@@ -103,6 +103,8 @@ _READ_ONLY_GITLAB_TOOLS: list[Type[BaseTool]] = [
     BuildReviewMergeRequestContext,
     GetSecurityFindingDetails,
     ListSecurityFindings,
+    tools.GitLabApiGet,
+    tools.GitLabApiGraphQL,
 ]
 
 _RUN_MCP_TOOLS_PRIVILEGE = "run_mcp_tools"

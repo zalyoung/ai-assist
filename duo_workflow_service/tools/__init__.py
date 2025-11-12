@@ -10,6 +10,8 @@ from .epic import *
 from .filesystem import *
 from .findings import *
 from .git import *
+from .gitlab_api_get import *
+from .gitlab_api_graphql import *
 from .handover import *
 from .issue import *
 from .job import *
