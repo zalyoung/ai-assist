@@ -120,8 +120,12 @@ components:
         as: "repository_url"
       - from: "context:planning_agent.final_answer"
         as: "planner_handover"
-      - from: "context:inputs.os_information"
-        as: "os_information"
+      # transiently remove os_information from this flow
+      # to unblock migration to node executor
+      # TODO: bring back os_information as soon as it will be propagated by
+      # node executor
+      # - from: "context:inputs.os_information"
+      #   as: "os_information"
     toolset:
       - "list_issues"
       - "get_issue"
