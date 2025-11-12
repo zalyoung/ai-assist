@@ -282,6 +282,7 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, 
                                 createdAt
                                 closedAt
                                 webUrl
+                            }
                         }
                         ancestors(first: $pageSize, after: $endCursor) {
                             pageInfo {
