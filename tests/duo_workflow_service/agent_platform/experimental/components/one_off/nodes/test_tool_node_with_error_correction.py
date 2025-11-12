@@ -257,8 +257,8 @@ class TestToolNodeWithErrorCorrectionRun:
             component_name
         ]
         assert (
-            len(conversation_messages) >= 2
-        ), "Expected AI message plus error response"
+            len(conversation_messages) == 3
+        ), "Expected AI message, tool error response, and error feedback"
         tool_message = conversation_messages[1]
         assert isinstance(tool_message, ToolMessage)
 
@@ -352,8 +352,8 @@ class TestToolNodeWithErrorCorrectionRun:
             component_name
         ]
         assert (
-            len(conversation_messages) >= 2
-        ), "Expected AI message plus error response"
+            len(conversation_messages) == 3
+        ), "Expected AI message, tool error response, and error feedback"
         tool_message = conversation_messages[1]
         assert isinstance(tool_message, ToolMessage)
 
@@ -396,8 +396,8 @@ class TestToolNodeWithErrorCorrectionRun:
             component_name
         ]
         assert (
-            len(conversation_messages) >= 2
-        ), "Expected AI message plus error response"
+            len(conversation_messages) == 3
+        ), "Expected AI message, tool error response, and error feedback"
         tool_message = conversation_messages[1]
         assert isinstance(tool_message, ToolMessage)
         # Verify ToolException format is preserved

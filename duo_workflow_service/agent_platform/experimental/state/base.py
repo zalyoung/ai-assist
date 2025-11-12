@@ -149,7 +149,9 @@ def _conversation_history_replace_reducer(
         )
 
         # Pre-trim large individual messages
-        processed_messages = _pretrim_large_messages(new_messages, token_counter)
+        processed_messages = _replace_oversized_messages_with_placeholders(
+            new_messages, token_counter
+        )
 
         if not processed_messages:
             continue
@@ -188,16 +190,16 @@ def _conversation_history_replace_reducer(
             reduced[agent_name] = _restore_message_consistency(trimmed_messages)
 
             # Fallback if trimming resulted in empty or invalid messages
-            if not reduced[agent_name] or len(reduced[agent_name]) == 1:
-                system_messages = []
-                non_system_messages = []
-
-                msg for msg in new_messages:
-                    if not isinstance(msg, SystemMessage):
-                        system_messages.append(msg)
-                    else:
-                        non_system_messages.append(msg)
-
+            if not reduced[agent_name] or (
+                    len(reduced[agent_name]) == 1
+                    and isinstance(reduced[agent_name][0], SystemMessage)
+            ):
+                system_messages = [
+                    msg for msg in new_messages if isinstance(msg, SystemMessage)
+                ]
+                non_system_messages = [
+                    msg for msg in new_messages if not isinstance(msg, SystemMessage)
+                ]
 
                 min_non_system = min(3, len(non_system_messages))
                 fallback_messages = (
