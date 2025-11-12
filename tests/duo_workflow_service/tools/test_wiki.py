@@ -274,6 +274,61 @@ class TestGetWikiPage:
         assert "Connection error" in str(exc_info.value)
 
     @pytest.mark.asyncio
+    async def test_get_wiki_page_string_response_parsed_successfully(
+        self, gitlab_client_mock, metadata, wiki_page_data, wiki_notes_data
+    ):
+        """Test that string responses are parsed correctly as JSON."""
+        # Return the wiki page as a JSON string instead of a dict
+        wiki_response = GitLabHttpResponse(
+            status_code=200,
+            body=json.dumps(wiki_page_data),
+        )
+        notes_response = GitLabHttpResponse(
+            status_code=200,
+            body=wiki_notes_data,
+        )
+
+        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_response, notes_response])
+
+        tool = GetWikiPage(description="Get wiki page", metadata=metadata)
+
+        response = await tool._arun(
+            project_id="namespace/project",
+            slug="home",
+        )
+
+        result = json.loads(response)
+        assert "wiki_page" in result
+        assert "notes" in result
+        # The wiki_page should still be the string (not parsed again)
+        assert result["wiki_page"] == json.dumps(wiki_page_data)
+        assert result["notes"] == wiki_notes_data
+
+    @pytest.mark.asyncio
+    async def test_get_wiki_page_invalid_json_response(
+        self, gitlab_client_mock, metadata
+    ):
+        """Test that invalid JSON responses raise a ToolException."""
+        # Return an invalid JSON string
+        wiki_response = GitLabHttpResponse(
+            status_code=200,
+            body="Not valid JSON {{{",
+        )
+
+        gitlab_client_mock.aget = AsyncMock(return_value=wiki_response)
+
+        tool = GetWikiPage(description="Get wiki page", metadata=metadata)
+
+        with pytest.raises(ToolException) as exc_info:
+            await tool._arun(
+                project_id="namespace/project",
+                slug="home",
+            )
+
+        error_message = str(exc_info.value)
+        assert error_message.startswith("Failed to parse wiki page response as JSON:")
+
+    @pytest.mark.asyncio
     async def test_validation_error_no_resource_id(
         self, gitlab_client_mock, metadata
     ):  # pylint: disable=unused-argument
