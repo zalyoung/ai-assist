@@ -29,9 +29,21 @@ def mock_version_18_6():
         yield mock
 
 
+@pytest.fixture
+def sample_glql_query():
+    """Sample GLQL query in markdown format."""
+    return """```glql
+display: table
+fields: title, state
+sort: created desc
+limit: 50
+query: type = Issue
+```"""
+
+
 @pytest.mark.asyncio
 async def test_successful_query_returns_data(
-    glql_tool, mock_gitlab_client, mock_version_18_6
+    glql_tool, mock_gitlab_client, mock_version_18_6, sample_glql_query
 ):
     """Test successful GLQL query returns expected data."""
     expected_data = {
@@ -47,7 +59,7 @@ async def test_successful_query_returns_data(
         status_code=200, body=expected_data
     )
 
-    response = await glql_tool.arun({"glql_yaml": "query: type = Issue"})
+    response = await glql_tool.arun({"glql_query": sample_glql_query})
     parsed = json.loads(response)
 
     assert parsed == expected_data
@@ -57,22 +69,22 @@ async def test_successful_query_returns_data(
 
 @pytest.mark.asyncio
 async def test_request_body_contains_glql_yaml(
-    glql_tool, mock_gitlab_client, mock_version_18_6
+    glql_tool, mock_gitlab_client, mock_version_18_6, sample_glql_query
 ):
     """Test that the request body correctly includes the GLQL YAML."""
     mock_gitlab_client.apost.return_value = GitLabHttpResponse(
         status_code=200, body={"data": {"count": 0, "nodes": []}}
     )
-    glql_yaml = """display: table
+
+    await glql_tool.arun({"glql_query": sample_glql_query})
+
+    body = json.loads(mock_gitlab_client.apost.call_args.kwargs["body"])
+    expected_yaml = """display: table
 fields: title, state
 sort: created desc
 limit: 50
 query: type = Issue"""
-
-    await glql_tool.arun({"glql_yaml": glql_yaml})
-
-    body = json.loads(mock_gitlab_client.apost.call_args.kwargs["body"])
-    assert body == {"glql_yaml": glql_yaml}
+    assert body == {"glql_yaml": expected_yaml}
 
 
 @pytest.mark.asyncio
@@ -84,7 +96,7 @@ async def test_api_error_returns_error_response(
         status_code=500, body={"message": "Internal server error"}
     )
 
-    response = await glql_tool.arun({"glql_yaml": "query: type = Issue"})
+    response = await glql_tool.arun({"glql_query": "```glql\nquery: type = Issue\n```"})
     parsed = json.loads(response)
 
     assert "error" in parsed
@@ -99,7 +111,7 @@ async def test_connection_exception_propagates(
     mock_gitlab_client.apost.side_effect = Exception("Connection timeout")
 
     with pytest.raises(Exception, match="Connection timeout"):
-        await glql_tool.arun({"glql_yaml": "query: type = Issue"})
+        await glql_tool.arun({"glql_query": "```glql\nquery: type = Issue\n```"})
 
 
 @pytest.mark.asyncio
@@ -125,7 +137,9 @@ async def test_version_check(version, should_succeed, glql_tool, mock_gitlab_cli
     ) as mock_version:
         mock_version.get.return_value = version
 
-        response = await glql_tool.arun({"glql_yaml": "query: type = Issue"})
+        response = await glql_tool.arun(
+            {"glql_query": "```glql\nquery: type = Issue\n```"}
+        )
         parsed = json.loads(response)
 
         if should_succeed:
@@ -142,10 +156,33 @@ async def test_version_check(version, should_succeed, glql_tool, mock_gitlab_cli
             mock_gitlab_client.apost.assert_not_called()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "invalid_query,expected_error",
+    [
+        ("no markdown wrapper", "No GLQL block found"),
+        ("```glql\n\n```", "Empty GLQL query"),
+        ("```glql\njust a string\n```", "GLQL query must be a YAML object"),
+        ("```glql\nfields: title\n```", "GLQL query must include a 'query' parameter"),
+        ("```glql\nquery: 123\n```", "Query parameter must be a string"),
+        ("```glql\ninvalid: yaml: :\n```", "Invalid YAML syntax"),
+    ],
+)
+async def test_invalid_query_format(
+    glql_tool, mock_version_18_6, invalid_query, expected_error
+):
+    """Test that invalid query formats return appropriate errors."""
+    response = await glql_tool.arun({"glql_query": invalid_query})
+    parsed = json.loads(response)
+
+    assert "error" in parsed
+    assert expected_error in parsed["error"]
+
+
 def test_format_display_message():
     """Test display message formatting."""
     tool = RunGLQLQuery(metadata={})
-    query = GLQLQueryInput(glql_yaml="query: type = Issue")
+    query = GLQLQueryInput(glql_query="```glql\nquery: type = Issue\n```")
 
     assert tool.format_display_message(query) == "Execute GLQL query"
 
