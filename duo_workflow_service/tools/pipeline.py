@@ -1,4 +1,5 @@
 import json
+import random
 from typing import Any, Optional, Type
 
 import structlog
@@ -14,8 +15,12 @@ from duo_workflow_service.tools.gitlab_resource_input import ProjectResourceInpu
 from duo_workflow_service.tools.merge_request import (
     MERGE_REQUEST_IDENTIFICATION_DESCRIPTION,
 )
+from duo_workflow_service.tools.tool_output_manager import TruncationConfig
 
 log = structlog.stdlib.get_logger("workflow")
+
+MAX_LOG_PAGES_FOR_PIPELINE = 20
+MAX_LOG_TRACES_RETURNED = 20
 
 
 class GetPipelineErrorsInput(ProjectResourceInput):
@@ -53,6 +58,12 @@ class GetPipelineErrors(DuoBaseTool):
     args_schema: Type[BaseModel] = GetPipelineErrorsInput  # type: ignore
 
     unit_primitive: GitLabUnitPrimitive = GitLabUnitPrimitive.ASK_MERGE_REQUEST
+    truncation_config: TruncationConfig = Field(
+        default_factory=lambda: TruncationConfig(
+            max_bytes=200 * 1024,  # 200 KiB (~50k tokens)
+            truncated_size=200 * 1024,  # 200 KiB (~50k tokens)
+        )
+    )
 
     async def _execute(  # pylint: disable=too-many-return-statements,too-many-branches
         self, **kwargs: Any
@@ -129,48 +140,29 @@ class GetPipelineErrors(DuoBaseTool):
                 last_pipeline = pipelines[0]
                 pipeline_id = last_pipeline["id"]
 
-            next_page = "1"
-            page_count = 0
-            max_pages = 20
+            failing_jobs = await self._get_failing_jobs(validation_result.project_id, pipeline_id)
+            if len(failing_jobs) > MAX_LOG_TRACES_RETURNED:
+                failing_jobs = random.sample(failing_jobs, MAX_LOG_TRACES_RETURNED)
+
+            # Truncate logs: split truncation limit across logs returned:
+            truncation_max_bytes_per_log = int((self.truncation_config.max_bytes / len(failing_jobs)) - 100)
+
             traces = "Failed Jobs:\n<jobs>\n"
-            while next_page and page_count < max_pages:
-                page_count += 1
-                jobs_response = await self.gitlab_client.aget(
-                    path=f"/api/v4/projects/{validation_result.project_id}/pipelines/{pipeline_id}"
-                    f"/jobs?per_page=100&page={next_page}",
+            for job in failing_jobs:
+                job_name = job["name"]
+                job_id = job["id"]
+                job_trace = await self._get_log_for_job_id(
+                    validation_result.project_id, job_id  # type: ignore[arg-type]
                 )
+                job_trace = self._truncate_log_trace(job_trace, truncation_max_bytes_per_log)
 
-                if not jobs_response.is_success():
-                    error_str = (
-                        f"Failed to fetch jobs: status_code={jobs_response.status_code}, "
-                        f"response={jobs_response.body}"
-                    )
-                    log.error(error_str)
-                    return json.dumps({"error": error_str})
-
-                jobs = jobs_response.body
-                if not isinstance(jobs, list):
-                    return json.dumps(
-                        {
-                            "error": f"Failed to fetch jobs for pipeline {pipeline_id}: {jobs}"
-                        }
-                    )
-
-                for job in jobs:
-                    if job["status"] == "failed":
-                        job_name = job["name"]
-                        job_id = job["id"]
-                        job_trace = await self._get_log_for_job_id(
-                            validation_result.project_id, job_id  # type: ignore[arg-type]
-                        )
-                        traces += (
-                            f"<job>\n"
-                            f"  <job_name>{job_name}</job_name>\n"
-                            f"  <job_id>{job_id}</job_id>\n"
-                            f"  <job_trace>{job_trace}</job_trace>\n"
-                            f"</job>\n"
-                        )
-                next_page = jobs_response.headers.get("X-Next-Page", "")
+                traces += (
+                    f"<job>\n"
+                    f"  <job_name>{job_name}</job_name>\n"
+                    f"  <job_id>{job_id}</job_id>\n"
+                    f"  <job_trace>{job_trace}</job_trace>\n"
+                    f"</job>\n"
+                )
             traces += "</jobs>\n"
 
             if merge_request:
@@ -179,6 +171,44 @@ class GetPipelineErrors(DuoBaseTool):
             return json.dumps({"pipeline_id": pipeline_id, "traces": traces})
         except Exception as e:
             return json.dumps({"error": str(e)})
+
+    def _truncate_log_trace(self, log_trace: str, truncate_to_bytes: int) -> dict:
+        encoded = log_trace.encode("utf-8")
+        if len(encoded) <= truncate_to_bytes:
+            return log_trace
+
+        truncated_text = encoded[-truncate_to_bytes:].decode("utf-8", errors="ignore")
+        return truncated_text
+
+    async def _get_failing_jobs(self, project_id: str, pipeline_id: str) -> list[dict]:
+        next_page = "1"
+        page_count = 0
+        failing_jobs: list[dict] = []
+        while next_page and page_count < MAX_LOG_PAGES_FOR_PIPELINE:
+            page_count += 1
+            jobs_response = await self.gitlab_client.aget(
+                path=f"/api/v4/projects/{project_id}/pipelines/{pipeline_id}"
+                     f"/jobs?per_page=100&page={next_page}",
+            )
+
+            if not jobs_response.is_success():
+                error_str = (
+                    f"Failed to fetch jobs: status_code={jobs_response.status_code}, "
+                    f"response={jobs_response.body}"
+                )
+                raise Exception(error_str)
+
+            jobs = jobs_response.body
+            if not isinstance(jobs, list):
+                raise Exception(f"Failed to fetch jobs for pipeline {pipeline_id}: {jobs}")
+            for job in jobs:
+                if job["status"] == "failed":
+                    failing_jobs.append(job)
+
+            next_page = jobs_response.headers.get("X-Next-Page", "")
+
+        return failing_jobs
+
 
     async def _get_log_for_job_id(self, project_id: str, job_id: str) -> str:
         try:
