@@ -242,7 +242,6 @@ query GetProjectWorkItem($fullPath: ID!, $iid: String!, $childrenPageSize: Int, 
                             dueDate
                         }
                     }
-                }
                     ... on WorkItemWidgetHierarchy {
                         parent {
                             id
