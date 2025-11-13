@@ -295,6 +295,3 @@ class Config(BaseSettings):
 
 def setup_litellm(config: Config):
     litellm.vertex_project = config.google_cloud_platform.project
-    # GPT-5 doesn't support the [:stop] observation parameter
-    # See: https://docs.litellm.ai/docs/completion/drop_params
-    litellm.drop_params = True
