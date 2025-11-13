@@ -2,6 +2,8 @@ The user attempted to use the slash command "/{{slash_command.name}}", but this 
 
 Please inform the user that the command "/{{slash_command.name}}" is not recognized.
 
+Also tell the user "If you are on an IDE typing `/` will show you available commands"
+
 {%- if slash_command.input %}
 The user also provided additional context: {{slash_command.input}}
 {%- endif %}
