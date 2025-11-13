@@ -9,6 +9,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from gitlab_cloud_connector import CloudConnectorUser, GitLabUnitPrimitive, UserClaims
+from langchain.tools import BaseTool
 from langchain_community.chat_models.fake import FakeListChatModel
 from langchain_core.messages import BaseMessage
 from langchain_core.messages.ai import AIMessage, UsageMetadata
@@ -54,6 +55,7 @@ from duo_workflow_service.server import CONTAINER_APPLICATION_PACKAGES
 from duo_workflow_service.workflows.type_definitions import AdditionalContext
 from lib.feature_flags.context import current_feature_flag_context
 from lib.internal_events.client import InternalEventsClient
+from lib.prompts.caching import current_prompt_cache_context
 
 pytest_plugins = ("pytest_asyncio",)
 
@@ -626,14 +628,26 @@ def prompt_template_factory_fixture():
     return None
 
 
+@pytest.fixture(name="internal_event_extra")
+def internal_event_extra_fixture():
+    return {}
+
+
 @pytest.fixture(name="prompt")
 def prompt_fixture(
     model_factory: TypeModelFactory,
     prompt_config: PromptConfig,
     model_metadata: TypeModelMetadata | None,
     prompt_template_factory: TypePromptTemplateFactory | None,
+    internal_event_extra: dict[str, Any],
 ):
-    return Prompt(model_factory, prompt_config, model_metadata, prompt_template_factory)
+    return Prompt(
+        model_factory,
+        prompt_config,
+        model_metadata,
+        prompt_template_factory,
+        internal_event_extra=internal_event_extra,
+    )
 
 
 @pytest.fixture(name="internal_event_client")
@@ -743,6 +757,7 @@ def reset_context_vars():
     current_model_metadata_context.set(None)
     token_usage.set(None)
     llm_operations.set(None)
+    current_prompt_cache_context.set(None)
     ModelSelectionConfig._instance = None
 
 
@@ -759,3 +774,8 @@ def reset_context():
 @pytest.fixture(name="vertex_project")
 def vertex_project_fixture():
     return "vertex-project"
+
+
+@pytest.fixture(name="tools")
+def tools_fixture() -> list[BaseTool]:
+    return [Mock(spec=BaseTool)]

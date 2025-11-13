@@ -70,6 +70,9 @@ from duo_workflow_service.interceptors.model_metadata_interceptor import (
 from duo_workflow_service.interceptors.monitoring_interceptor import (
     MonitoringInterceptor,
 )
+from duo_workflow_service.interceptors.prompt_caching_interceptor import (
+    PromptCachingInterceptor,
+)
 from duo_workflow_service.llm_factory import validate_llm_access
 from duo_workflow_service.monitoring import duo_workflow_metrics, setup_monitoring
 from duo_workflow_service.profiling import setup_profiling
@@ -435,10 +438,19 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
                 context.set_code(grpc.StatusCode.OK)
                 context.set_details("workflow execution success")
             elif AIO_CANCEL_STOP_WORKFLOW_REQUEST in str(workflow.last_error):
-                context.set_code(grpc.StatusCode.OK)
-                context.set_details(
-                    f"workflow execution stopped: {workflow.last_gitlab_status}"
-                )
+                if (
+                    monitoring_context.workflow_stop_reason
+                    == "WORKHORSE_SERVER_SHUTDOWN"
+                ):
+                    context.set_code(grpc.StatusCode.UNAVAILABLE)
+                    context.set_details(
+                        f"workflow execution interrupted: {workflow.last_gitlab_status}"
+                    )
+                else:
+                    context.set_code(grpc.StatusCode.OK)
+                    context.set_details(
+                        f"workflow execution stopped: {workflow.last_gitlab_status}"
+                    )
             elif str(workflow.last_error) == OUTGOING_MESSAGE_TOO_LARGE:
                 context.set_code(grpc.StatusCode.RESOURCE_EXHAUSTED)
                 context.set_details("Outgoing message too large.")
@@ -677,6 +689,7 @@ async def serve(port: int) -> None:
                 ClientTypeInterceptor(),
                 InternalEventsInterceptor(),
                 ModelMetadataInterceptor(),
+                PromptCachingInterceptor(),
                 MonitoringInterceptor(),
             ],
             options=server_options,

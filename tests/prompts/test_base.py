@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Generator, Iterator, List, Optional, Type
 from unittest import mock
-from unittest.mock import Mock, PropertyMock, call
+from unittest.mock import Mock, call
 
 import pytest
 from anthropic import APITimeoutError, AsyncAnthropic
@@ -433,7 +433,6 @@ configurable_unit_primitives:
         internal_event_client: mock.Mock,
         prompt: Prompt,
         usage_metadata: UsageMetadata,
-        internal_event_extra: dict[str, Any],
         expected_additional_properties: InternalEventAdditionalProperties,
     ):
         mock_watcher = mock_watch.return_value.__enter__.return_value
@@ -442,12 +441,6 @@ configurable_unit_primitives:
 
         with (
             self._mock_usage_metadata(prompt.model_name, usage_metadata),
-            mock.patch.object(
-                Prompt,
-                "internal_event_extra",
-                new_callable=PropertyMock,
-                return_value=internal_event_extra,
-            ),
             capture_logs() as cap_logs,
         ):
             await prompt.ainvoke({"name": "Duo", "content": "What's up?"})
@@ -820,6 +813,8 @@ class TestPromptTimeout:
 
 class TestPromptCaching:
     @pytest.mark.asyncio
+    @mock.patch("ai_gateway.prompts.base.filter_cache_control_injection_points")
+    @mock.patch("ai_gateway.prompts.base.CacheControlInjectionPointsConverter")
     @pytest.mark.parametrize(
         ("prompt_params", "model_params", "expected_to_use_converter"),
         [
@@ -848,23 +843,22 @@ class TestPromptCaching:
     )
     async def test_prompt_caching(
         self,
+        mock_cache_control_injection_points_converter,
+        mock_filter_cache_control_injection_points,
         model_factory: TypeModelFactory,
         prompt_config: PromptConfig,
         model_metadata: TypeModelMetadata | None,
         prompt_template_factory: TypePromptTemplateFactory | None,
         expected_to_use_converter: bool,
     ):
-        with mock.patch(
-            "ai_gateway.prompts.base.CacheControlInjectionPointsConverter"
-        ) as mock_class:
-            Prompt(
-                model_factory, prompt_config, model_metadata, prompt_template_factory
-            )
+        Prompt(model_factory, prompt_config, model_metadata, prompt_template_factory)
 
-            if expected_to_use_converter:
-                mock_class.assert_called_once()
-            else:
-                mock_class.assert_not_called()
+        mock_filter_cache_control_injection_points.assert_called_once()
+
+        if expected_to_use_converter:
+            mock_cache_control_injection_points_converter.assert_called_once()
+        else:
+            mock_cache_control_injection_points_converter.assert_not_called()
 
 
 @pytest.fixture(name="registry")
