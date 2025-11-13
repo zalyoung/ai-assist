@@ -213,6 +213,7 @@ def test_truncate_tool_response(
             truncated_token_size=1,
             max_bytes=30,
             truncated_size=10,
+            direction="from_start",
         )
         result = result.content if isinstance(result, ToolMessage) else result
         assert expected_json_str[:10] in result

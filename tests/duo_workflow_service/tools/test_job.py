@@ -263,6 +263,7 @@ def test_get_job_logs_has_from_end_truncation_config():
     assert tool.truncation_config.direction == TruncationDirection.FROM_END
 
 
+@pytest.mark.asyncio
 async def test_get_job_logs_truncates_large_logs_from_end(gitlab_client_mock, metadata):
     """Test that large job logs are truncated from the beginning, keeping the end."""
     # Create a large log with identifiable start and end
