@@ -247,6 +247,23 @@ class TestChatAgentPromptTemplate:
         # Should have 2 system messages and 1 user message
         assert len(messages) == 3
 
+    @pytest.mark.parametrize(
+        "message_content,expected_result",
+        [
+            ("/a_command", True), # Fake command
+            ("/refactor", True), # Real command
+            ("/refactor also look at /home/test", True), # Command followed by directory
+            ("/home/test", False), # Directory path
+            ("a normal message", False), # Normal message
+        ],
+    )
+    def test_slash_command_detection(self, prompt_config, message_content, expected_result):
+        template = ChatAgentPromptTemplate(prompt_config)
+        message = HumanMessage(content=message_content)
+
+        result = template.is_slash_command(message)
+
+        assert result == expected_result
 
 class TestDefaultPromptAdapter:
     @pytest.fixture(name="mock_prompt")
