@@ -9,8 +9,9 @@ from ai_gateway.models.v2.chat_litellm import ChatLiteLLM, _create_usage_metadat
 
 
 @pytest.mark.asyncio
-async def test_astream_with_stream_options():
-    """Test that stream_options is added correctly and finish_reason is extracted."""
+async def test_astream_with_stream_options_and_stop_reason():
+    """Test that stream_options is added correctly and finish_reason is extracted from stop_reason."""
+
     message = HumanMessage(content="Hello")
 
     # Mock the raw LiteLLM response chunks

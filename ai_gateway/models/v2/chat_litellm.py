@@ -18,8 +18,12 @@ log = structlog.getLogger(__name__)
 
 
 class ChatLiteLLM(_LChatLiteLLM):
-    """A wrapper around `langchain_community.chat_models.litellm.ChatLiteLLM` that adds custom stream_options and
-    finish_reason support."""
+    """Patch https://github.com/langchain-ai/langchain-community/blob/libs/community/v0.3.27/libs/community/
+    langchain_community/chat_models/litellm.py#L490
+    This patch adds custom stream_options and correctly handles finish_reason support.
+    NOTE: langchain_community's litellm adapter is deprecated
+    (https://github.com/langchain-ai/langchain-community/pull/11) and no longer maintained.
+    """
 
     async def _astream(
         self,
@@ -61,9 +65,6 @@ class ChatLiteLLM(_LChatLiteLLM):
                         "model_name": self.model_name or self.model
                     }
                     added_model_name = True
-                else:
-                    if not chunk.response_metadata:
-                        chunk.response_metadata = {}
 
                 # Add finish_reason to response_metadata
                 # LiteLLM normalizes all provider responses to OpenAI format
