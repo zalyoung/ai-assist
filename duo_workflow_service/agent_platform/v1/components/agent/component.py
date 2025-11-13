@@ -8,6 +8,8 @@ from pydantic import Field
 from ai_gateway.container import ContainerApplication
 from ai_gateway.model_metadata import current_model_metadata_context
 from ai_gateway.prompts import InMemoryPromptRegistry, LocalPromptRegistry
+from ai_gateway.schemas import SchemaRegistry
+from ai_gateway.schemas.schema_to_pydantic import json_schema_to_pydantic_model
 from duo_workflow_service.agent_platform.v1.components.agent.nodes import (
     AgentFinalOutput,
     AgentNode,
@@ -68,10 +70,15 @@ class AgentComponent(BaseComponent):
 
     prompt_id: str
     prompt_version: Optional[str] = None
+    response_schema_id: Optional[str] = None
+    response_schema_version: Optional[str] = None
     toolset: Toolset
 
     prompt_registry: LocalPromptRegistry | InMemoryPromptRegistry = Provide[
         ContainerApplication.pkg_prompts.prompt_registry
+    ]
+    schema_registry: SchemaRegistry = Provide[
+        ContainerApplication.pkg_prompts.schema_registry
     ]
     internal_event_client: InternalEventsClient = Provide[
         ContainerApplication.internal_event.client
@@ -100,18 +107,30 @@ class AgentComponent(BaseComponent):
         if not last_message.tool_calls:
             raise RoutingError(f"Tool calls not found for component {self.name}")
 
+        final_output_model = self._get_final_output_model()
         if any(
-            tool_call["name"] == AgentFinalOutput.tool_title
+            tool_call["name"] == final_output_model.tool_title
             for tool_call in last_message.tool_calls
         ):
             return f"{self.name}#final_response"
         return f"{self.name}#tools"
 
+    def _get_final_output_model(self):
+        """Get the final output model, either custom or default."""
+        if self.response_schema_id is not None:
+            schema = self.schema_registry.get(
+                self.response_schema_id,
+                self.response_schema_version,
+            )
+            return json_schema_to_pydantic_model(schema)
+        return AgentFinalOutput
+
     def __entry_hook__(self) -> Annotated[str, "Entry node name"]:
         return f"{self.name}#agent"
 
     def attach(self, graph: StateGraph, router: RouterProtocol) -> None:
-        tools = self.toolset.bindable + [AgentFinalOutput]
+        final_output_model = self._get_final_output_model()
+        tools = self.toolset.bindable + [final_output_model]
         tool_choice = "any"  # make sure the LLM always uses a tool to respond.
 
         prompt = self.prompt_registry.get(
@@ -130,6 +149,7 @@ class AgentComponent(BaseComponent):
             flow_id=self.flow_id,
             flow_type=self.flow_type,
             internal_event_client=self.internal_event_client,
+            final_output_model=final_output_model,
         )
         node_tools = ToolNode(
             name=f"{self.name}#tools",
@@ -154,6 +174,7 @@ class AgentComponent(BaseComponent):
                     events_class=UILogEventsAgent, ui_role_as=self.ui_role_as
                 ),
             ),
+            final_output_model=final_output_model,
         )
 
         graph.add_node(self.__entry_hook__(), node_agent.run)

@@ -1,0 +1,12 @@
+---
+name: Testing prompt
+model:
+  params:
+    model_class_provider: anthropic
+    max_tokens: 8_192
+unit_primitives: []
+prompt_template:
+  user: |
+    This is a test of HumanInputComponent with user prompt
+params:
+  timeout: 30

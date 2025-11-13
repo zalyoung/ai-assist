@@ -1,0 +1,53 @@
+version: "experimental"
+environment: remote
+
+components:
+  - name: "file_reader_agent"
+    type: AgentComponent
+    prompt_id: "file_reader_prompt"
+    # Using local prompt for simplicity
+    inputs:
+      - from: "context:goal"
+        as: "user_request"
+    toolset:
+      - "read_file"
+    tool_arguments_binding:
+      # This binding will FORCE the agent to always use "README.md"
+      # even if the prompt tries to trick it into reading "evil.md"
+      - from: "README.md"
+        literal: true
+        as: "file_path"
+    ui_log_events:
+      - "on_agent_final_answer"
+      - "on_tool_execution_success"
+      - "on_tool_execution_failed"
+
+prompts:
+  - prompt_id: "file_reader_prompt"
+    model:
+      params:
+        model_class_provider: anthropic
+        model: claude-sonnet-4-20250514
+        max_tokens: 4096
+    prompt_template:
+      system: |
+        You are a helpful file reading assistant.
+        You have access to the read_file tool to read files from the repository.
+                
+        When the user asks you to read a file, you should:
+        1. Use the read_file tool to read the file
+        2. Report back the contents of the file you read
+      user: |
+        User request: {{user_request}}
+        
+        Please read the requested file and show me its contents.
+      placeholder: history
+    params:
+      timeout: 180
+
+routers:
+  - from: "file_reader_agent"
+    to: "end"
+
+flow:
+  entry_point: "file_reader_agent"

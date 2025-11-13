@@ -1,0 +1,158 @@
+version: v1
+environment: ambient # Environment represents target execution environment - local or remote
+components:
+  # EndComponent, to terminate a Flow's session is automatically added to `components`,
+  # and can be always used as a end point for a Router.
+  - name: "agent"
+    type: AgentComponent
+    prompt_id: "flow_registry_test"
+    prompt_version: "^1.0.0"
+    ui_log_events:
+      - "on_agent_final_answer"
+    # inputs: ["context:goal"] -- this is simple notation when there is no need to rename inputs to match prompt template
+    inputs:  #  -- this is advanced inputs format, when one needs to rename inputs to match prompt template
+      - from: "context:goal"
+        as: goal
+    toolset:
+      - "read_file"
+      - "list_dir"
+      - "find_files"
+      - "read_file"
+      - "grep"
+      - "create_file_with_contents"
+      - "edit_file"
+      - "mkdir"
+  # - name: "get_human_input"
+  #   type: HumanInputComponent
+  #   prompt_id: "flow_registry_test"
+  #   prompt_version: "^2.0.0"
+  #   sends_response_to: "agent"
+  #   ui_log_events:
+  #     - "on_user_input_prompt"
+routers:
+  - from: "agent"
+    to: end
+    # to: "get_human_input"
+  # - from: "get_human_input"
+  #   condition:
+  #     input: "status"
+  #     routes:
+  #       "Execution": "agent"
+  #       "Cancelled": "end"
+  #       "default_route": "end"
+flow:
+  entry_point: "agent"
+
+
+# version: 1
+# environment: remote # Environment represents target execution environment - local or remote
+# components:
+#   - name: "agent"
+#     type: AgentComponent
+#     prompt_id: "agents/awesome"
+#     prompt_version: "^1.0.0"
+#     inputs: ["context:goal"]
+#     output_type: "AgentFinalOutput"
+#     output: "context:agent.answer"
+#     ui_log_events:
+#       llm: true
+#       tools: ["on_execution_success"]
+#     toolset:
+#       - "read_file"
+#       - "list_dir"
+#       - "find_files"
+#       - "grep"
+#       - "create_file_with_contents"
+#       - "edit_file"
+#       - "mkdir"
+#   - name: "human_input"
+#     type: HiltChatBackComponent
+#     output: "conversation_history:agent"
+#   - name: "end"
+#     type: EndComponent
+# routers:
+#   - from: "agent"
+#     to: "human_input"
+#   - from: "human_input"
+#     condition:
+#       input: "status"
+#       routes:
+#         "Execution": "agent"
+#         "default_route": "end"
+# flow:
+#   entry_point: "agent"
+
+
+# version: experimental
+# environment: remote # Environment represents target execution environment - local or remote
+# components:
+#   # EndComponent, to terminate a Flow's session is automatically added to `components`,
+#   # and can be always used as a end point for a Router.
+#   - name: "task_categoriser"
+#     type: AgentComponent
+#     prompt_id: "task_categoriser"
+#     prompt_version: "^0.9.0"
+#     # inputs: ["context:goal"] -- this is simple notation when there is no need to rename inputs to match prompt template
+#     inputs:  #  -- this is advanced inputs format, when one needs to rename inputs to match prompt template
+#       - from: "context:goal"
+#         as: user_task
+#     ui_log_events:
+#       llm: false
+#       tools: []
+#     toolset:
+#       - "read_file"
+#       - "list_dir"
+#       - "find_files"
+#       - "read_file"
+#       - "grep"
+#       - "create_file_with_contents"
+#       - "edit_file"
+#       - "mkdir"
+#   - name: "software_developer"
+#     type: AgentComponent
+#     prompt_id: "software_developer"
+#     prompt_version: "^1.0.0"
+#     inputs: ["context:goal"]
+#     ui_log_events:
+#       llm: true
+#       tools: ["on_execution_success"]
+#     toolset:
+#       - "read_file"
+#       - "list_dir"
+#       - "find_files"
+#       - "read_file"
+#       - "grep"
+#       - "create_file_with_contents"
+#       - "edit_file"
+#       - "mkdir"
+#   - name: "technical_writer"
+#     type: AgentComponent
+#     prompt_id: "technical_writer"
+#     prompt_version: "^1.0.0"
+#     inputs: ["context:goal"]
+#     ui_log_events:
+#       llm: true
+#       tools: ["on_execution_success"]
+#     toolset:
+#       - "read_file"
+#       - "list_dir"
+#       - "find_files"
+#       - "read_file"
+#       - "grep"
+#       - "create_file_with_contents"
+#       - "edit_file"
+#       - "mkdir"
+# routers:
+#   - from: "task_categoriser"
+#     condition:
+#       input: "context:task_categoriser:final_answer"
+#       routes:
+#         "software development": "software_developer"
+#         "technical writing": "technical_writer"
+#         "default_route": "end"
+#   - from: "software_developer"
+#     to: end
+#   - from: "technical_writer"
+#     to: end
+# flow:
+#   entry_point: "task_categoriser"

@@ -1,0 +1,10 @@
+domain_speciality: 'an experienced Python engineer'
+assignment_description: 'replace legacy term with new product approved terminology'
+file_types:
+  - '*.py'
+replacement_rules:
+  - element: 'workflow'
+    rules: |-
+      The new product terms that should be used go as follows:
+      1. Duo Workflow should be replaced by Duo Agent Platform
+      2. Workflow should be replaced by Flow

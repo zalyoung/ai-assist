@@ -1,0 +1,26 @@
+{
+  "version": "experimental",
+  "environment": "remote",
+  "components": [
+    {
+      "name": "read_config",
+      "type": "DeterministicStepComponent",
+      "inputs": [
+        {
+          "from": "context:goal",
+          "as": "file_path"
+        }
+      ],
+      "tool_name": "read_file"
+    }
+  ],
+  "routers": [
+    {
+      "from": "read_config",
+      "to": "end"
+    }
+  ],
+  "flow": {
+    "entry_point": "read_config"
+  }
+}

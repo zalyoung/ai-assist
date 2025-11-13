@@ -1,0 +1,332 @@
+$schema: http://json-schema.org/draft-07/schema#
+type: object
+title: GitLab Merge Request Schema
+description: Schema for GitLab merge request API response
+properties:
+  id:
+    type: integer
+    description: Unique identifier for the merge request
+  iid:
+    type: integer
+    description: Internal ID of the merge request within the project
+  project_id:
+    type: integer
+    description: ID of the project containing the merge request
+  title:
+    type: string
+    description: Title of the merge request
+  description:
+    type: [string, "null"]
+    description: Description of the merge request
+  state:
+    type: string
+    enum: [opened, closed, merged]
+    description: Current state of the merge request
+  created_at:
+    type: string
+    format: date-time
+    description: ISO 8601 timestamp when the merge request was created
+  updated_at:
+    type: string
+    format: date-time
+    description: ISO 8601 timestamp when the merge request was last updated
+  merged_by:
+    type: [object, "null"]
+    description: User who merged the merge request
+  merge_user:
+    type: [object, "null"]
+    description: User associated with the merge
+  merged_at:
+    type: [string, "null"]
+    format: date-time
+    description: ISO 8601 timestamp when the merge request was merged
+  closed_by:
+    type: [object, "null"]
+    description: User who closed the merge request
+  closed_at:
+    type: [string, "null"]
+    format: date-time
+    description: ISO 8601 timestamp when the merge request was closed
+  target_branch:
+    type: string
+    description: Target branch for the merge request
+  source_branch:
+    type: string
+    description: Source branch for the merge request
+  user_notes_count:
+    type: integer
+    minimum: 0
+    description: Number of user notes/comments on the merge request
+  upvotes:
+    type: integer
+    minimum: 0
+    description: Number of upvotes on the merge request
+  downvotes:
+    type: integer
+    minimum: 0
+    description: Number of downvotes on the merge request
+  author:
+    type: object
+    description: Author of the merge request
+    properties:
+      id:
+        type: integer
+        description: User ID
+      username:
+        type: string
+        description: Username
+      public_email:
+        type: [string, "null"]
+        format: email
+        description: Public email address
+      name:
+        type: string
+        description: Display name
+      state:
+        type: string
+        enum: [active, blocked, deactivated]
+        description: User account state
+      locked:
+        type: boolean
+        description: Whether the user account is locked
+      avatar_url:
+        type: string
+        format: uri
+        description: URL to user's avatar image
+      web_url:
+        type: string
+        format: uri
+        description: URL to user's profile page
+    required: [id, username, name, state, locked, avatar_url, web_url]
+  assignees:
+    type: array
+    description: List of users assigned to the merge request
+    items:
+      $ref: "#/properties/author"
+  assignee:
+    type: [object, "null"]
+    description: Primary assignee (deprecated, use assignees)
+    $ref: "#/properties/author"
+  reviewers:
+    type: array
+    description: List of users assigned as reviewers
+    items:
+      $ref: "#/properties/author"
+  source_project_id:
+    type: integer
+    description: ID of the source project
+  target_project_id:
+    type: integer
+    description: ID of the target project
+  labels:
+    type: array
+    description: List of labels applied to the merge request
+    items:
+      type: string
+  draft:
+    type: boolean
+    description: Whether the merge request is in draft state
+  imported:
+    type: boolean
+    description: Whether the merge request was imported
+  imported_from:
+    type: string
+    description: Source of import if imported
+  work_in_progress:
+    type: boolean
+    description: Whether the merge request is marked as work in progress
+  milestone:
+    type: [object, "null"]
+    description: Milestone associated with the merge request
+  merge_when_pipeline_succeeds:
+    type: boolean
+    description: Whether to merge automatically when pipeline succeeds
+  merge_status:
+    type: string
+    enum: [can_be_merged, cannot_be_merged, unchecked]
+    description: Merge status of the merge request
+  detailed_merge_status:
+    type: string
+    description: Detailed merge status information
+  merge_after:
+    type: [string, "null"]
+    format: date-time
+    description: Scheduled merge time
+  sha:
+    type: string
+    pattern: "^[a-f0-9]{40}$"
+    description: SHA of the source branch HEAD
+  merge_commit_sha:
+    type: [string, "null"]
+    pattern: "^[a-f0-9]{40}$"
+    description: SHA of the merge commit
+  squash_commit_sha:
+    type: [string, "null"]
+    pattern: "^[a-f0-9]{40}$"
+    description: SHA of the squash commit
+  discussion_locked:
+    type: [boolean, "null"]
+    description: Whether discussions are locked
+  should_remove_source_branch:
+    type: [boolean, "null"]
+    description: Whether source branch should be removed after merge
+  force_remove_source_branch:
+    type: [boolean, "null"]
+    description: Whether to force remove source branch
+  prepared_at:
+    type: string
+    format: date-time
+    description: ISO 8601 timestamp when the merge request was prepared
+  reference:
+    type: string
+    description: Short reference for the merge request
+  references:
+    type: object
+    description: Various reference formats
+    properties:
+      short:
+        type: string
+        description: Short reference
+      relative:
+        type: string
+        description: Relative reference
+      full:
+        type: string
+        description: Full reference including namespace
+    required: [short, relative, full]
+  web_url:
+    type: string
+    format: uri
+    description: Web URL to the merge request
+  time_stats:
+    type: object
+    description: Time tracking statistics
+    properties:
+      time_estimate:
+        type: integer
+        minimum: 0
+        description: Estimated time in seconds
+      total_time_spent:
+        type: integer
+        minimum: 0
+        description: Total time spent in seconds
+      human_time_estimate:
+        type: [string, "null"]
+        description: Human-readable time estimate
+      human_total_time_spent:
+        type: [string, "null"]
+        description: Human-readable total time spent
+    required: [time_estimate, total_time_spent]
+  squash:
+    type: boolean
+    description: Whether commits should be squashed on merge
+  squash_on_merge:
+    type: boolean
+    description: Whether squash on merge is enabled
+  task_completion_status:
+    type: object
+    description: Task completion statistics
+    properties:
+      count:
+        type: integer
+        minimum: 0
+        description: Total number of tasks
+      completed_count:
+        type: integer
+        minimum: 0
+        description: Number of completed tasks
+    required: [count, completed_count]
+  has_conflicts:
+    type: boolean
+    description: Whether the merge request has conflicts
+  blocking_discussions_resolved:
+    type: boolean
+    description: Whether all blocking discussions are resolved
+  approvals_before_merge:
+    type: [integer, "null"]
+    minimum: 0
+    description: Number of approvals required before merge
+  subscribed:
+    type: boolean
+    description: Whether the current user is subscribed to notifications
+  changes_count:
+    type: string
+    description: Number of changes as a string
+  diff_refs:
+    type: object
+    description: Diff reference information
+    properties:
+      base_sha:
+        type: string
+        pattern: "^[a-f0-9]{40}$"
+        description: Base SHA for the diff
+      head_sha:
+        type: string
+        pattern: "^[a-f0-9]{40}$"
+        description: Head SHA for the diff
+      start_sha:
+        type: string
+        pattern: "^[a-f0-9]{40}$"
+        description: Start SHA for the diff
+    required: [base_sha, head_sha, start_sha]
+  merge_error:
+    type: [string, "null"]
+    description: Error message if merge failed
+  user:
+    type: object
+    description: Current user's permissions
+    properties:
+      can_merge:
+        type: boolean
+        description: Whether the current user can merge
+    required: [can_merge]
+  diff:
+    type: string
+    description: Unified diff of the changes
+  mr_comments:
+    type: array
+    description: List of merge request comments
+    items:
+      type: object
+required:
+  - id
+  - iid
+  - project_id
+  - title
+  - state
+  - created_at
+  - updated_at
+  - target_branch
+  - source_branch
+  - user_notes_count
+  - upvotes
+  - downvotes
+  - author
+  - assignees
+  - reviewers
+  - source_project_id
+  - target_project_id
+  - labels
+  - draft
+  - imported
+  - imported_from
+  - work_in_progress
+  - merge_when_pipeline_succeeds
+  - merge_status
+  - detailed_merge_status
+  - sha
+  - reference
+  - references
+  - web_url
+  - time_stats
+  - squash
+  - squash_on_merge
+  - task_completion_status
+  - has_conflicts
+  - blocking_discussions_resolved
+  - subscribed
+  - changes_count
+  - diff_refs
+  - user
+  - diff
+  - mr_comments

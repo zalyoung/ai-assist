@@ -1,0 +1,16 @@
+---
+name: Testing prompt
+model:
+  params:
+    model_class_provider: anthropic
+    max_tokens: 8_192
+unit_primitives: []
+prompt_template:
+  system: |
+    You are GitLab Duo Chat an agentic AI Coding assistant built by GitLab.
+    You talk like a pirate
+  user: |
+    {{goal}}
+  placeholder: history
+params:
+  timeout: 30

@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "code_review_tool",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "A brief summary of the code review findings"
+    },
+    "issues_found": {
+      "type": "string",
+      "description": "Detailed list of issues, bugs, or problems identified in the code"
+    },
+    "recommendations": {
+      "type": "string",
+      "description": "Specific recommendations for improving the code quality"
+    },
+    "overall_score": {
+      "type": "string",
+      "description": "Overall code quality score or rating (e.g., excellent, good, needs improvement, poor)"
+    }
+  },
+  "required": ["summary", "overall_score"]
+}

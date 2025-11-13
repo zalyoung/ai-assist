@@ -4,6 +4,7 @@ from ai_gateway.chat import agents as chat
 from ai_gateway.config import ConfigModelLimits
 from ai_gateway.prompts.config import ModelClassProvider
 from ai_gateway.prompts.registry import LocalPromptRegistry
+from ai_gateway.schemas import SchemaRegistry
 
 __all__ = [
     "ContainerPrompts",
@@ -43,3 +44,5 @@ class ContainerPrompts(containers.DeclarativeContainer):
         custom_models_enabled=config.custom_models.enabled,
         disable_streaming=config.custom_models.disable_streaming,
     )
+
+    schema_registry = providers.Singleton(SchemaRegistry)

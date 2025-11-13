@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "structured_response_tool",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "A brief summary of the response"
+    },
+    "details": {
+      "type": "string",
+      "description": "Detailed information about the response"
+    }
+  },
+  "required": ["summary"]
+}

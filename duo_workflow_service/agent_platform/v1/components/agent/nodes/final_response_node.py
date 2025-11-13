@@ -1,6 +1,7 @@
-from typing import Optional
+from typing import Optional, Type
 
 from langchain_core.messages import AIMessage, ToolMessage
+from pydantic import BaseModel
 
 from duo_workflow_service.agent_platform.v1.components.agent.nodes.agent_node import (
     AgentFinalOutput,
@@ -27,11 +28,13 @@ class FinalResponseNode:
         name: str,
         output: Optional[IOKey],
         ui_history: UIHistory[DefaultUILogWriter, UILogEventsAgent],
+        final_output_model: Type[BaseModel] = AgentFinalOutput,
     ):
         self._component_name = component_name
         self.name = name
         self._output = output
         self._ui_history = ui_history
+        self._final_output_model = final_output_model
 
     async def run(self, state: FlowState) -> dict:
         history = state[FlowStateKeys.CONVERSATION_HISTORY].get(
@@ -61,14 +64,16 @@ class FinalResponseNode:
         final_response_call = last_message.tool_calls[0]
 
         # Check if no final response tool call found
-        if final_response_call["name"] != AgentFinalOutput.tool_title:
+        if final_response_call["name"] != self._final_output_model.tool_title:
             raise ValueError(
                 f"Final response tool call not found in the conversation history of {self._component_name}"
             )
 
-        parsed_response = AgentFinalOutput(**final_response_call["args"])
+        parsed_response = self._final_output_model(**final_response_call["args"])
+        # Get the final response text - either from final_response field or convert to string
+        final_response_text = getattr(parsed_response, "final_response", str(parsed_response.model_dump()))
         self._ui_history.log.success(
-            parsed_response.final_response,
+            final_response_text,
             event=UILogEventsAgent.ON_AGENT_FINAL_ANSWER,
         )
 
@@ -82,11 +87,13 @@ class FinalResponseNode:
         }
 
         if self._output:
+            # For custom schemas, store the entire parsed response; for default, use final_response field
+            output_value = getattr(parsed_response, "final_response", parsed_response.model_dump())
             if self._output.subkeys is not None:
                 updates[self._output.target] = create_nested_dict(
-                    self._output.subkeys, parsed_response.final_response
+                    self._output.subkeys, output_value
                 )
             else:
-                updates[self._output.target] = parsed_response.final_response
+                updates[self._output.target] = output_value
 
         return updates
