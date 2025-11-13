@@ -10,6 +10,8 @@
 {%- include 'chat/agent/partials/slash_commands/write_tests/1.0.0.jinja' %}
 {%- elif slash_command.name == 'fix' %}
 {%- include 'chat/agent/partials/slash_commands/fix_code/1.0.0.jinja' %}
+{%- elif slash_command.name %}
+{%- include 'chat/agent/partials/slash_commands/invalid_command/1.0.0.jinja' %}
 {%- else %}
 {{message.content}}
 {%- endif %}
