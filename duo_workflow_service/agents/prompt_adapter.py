@@ -19,6 +19,20 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
     def __init__(self, config: PromptConfig):
         self.prompt_template = config.prompt_template
 
+    def is_slash_command(self, message):
+        if not isinstance(message.content, str):
+            return False
+
+        content = message.content.strip()
+        if not content.startswith("/"):
+            return False
+
+        # Exclude file paths like '/home/dir'
+        if content.count("/") > 1:
+            return False
+
+        return True
+
     def invoke(
         self,
         input: ChatWorkflowState,
@@ -80,7 +94,7 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
             if isinstance(m, HumanMessage):
                 slash_command = None
 
-                if isinstance(m.content, str) and m.content.strip().startswith("/"):
+                if self.is_slash_command(m):
                     command_name, remaining_text = slash_command_parse(m.content)
                     slash_command = {
                         "name": command_name,
