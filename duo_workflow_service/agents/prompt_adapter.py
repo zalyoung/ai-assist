@@ -28,7 +28,7 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
             return False
 
         # Exclude file paths like '/home/dir'
-        if content.split(' ')[0].count("/") > 1:
+        if content.split(" ")[0].count("/") > 1:
             return False
 
         return True
