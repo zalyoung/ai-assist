@@ -175,7 +175,7 @@ models:
       max_tokens: 4_096
 
   - name: "Claude Sonnet 3.5 20241022"
-    provider: "Anthropic"
+    provider: "Vertex"
     gitlab_identifier: "vertex" # For backwards compatibility with requests asking for [prompt_id]/vertex
     family:
       - vertex
