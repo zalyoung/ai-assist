@@ -20,9 +20,6 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
         self.prompt_template = config.prompt_template
 
     def is_slash_command(self, message):
-        if not isinstance(message.content, str):
-            return False
-
         content = message.content.strip()
         if not content.startswith("/"):
             return False
@@ -94,7 +91,7 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
             if isinstance(m, HumanMessage):
                 slash_command = None
 
-                if self.is_slash_command(m):
+                if isinstance(m.content, str) and self.is_slash_command(m):
                     command_name, remaining_text = slash_command_parse(m.content)
                     slash_command = {
                         "name": command_name,
