@@ -1,0 +1,39 @@
+{
+  "commands": [
+    {
+      "name": "new",
+      "description": "New chat conversation.",
+      "ide_only": false
+    },
+    {
+      "name": "tests",
+      "description": "Generate tests for the selected snippets.",
+      "ide_only": true
+    },
+    {
+      "name": "refactor",
+      "description": "Refactor the selected snippet.",
+      "ide_only": true
+    },
+    {
+      "name": "fix",
+      "description": "Fix the selected code snippet.",
+      "ide_only": true
+    },
+    {
+      "name": "explain",
+      "description": "Explain the selected code snippet.",
+      "ide_only": true
+    },
+    {
+      "name": "include",
+      "description": "Include additional context in the conversation.",
+      "ide_only": false
+    },
+    {
+      "name": "help",
+      "description": "Learn what Duo Chat can do.",
+      "ide_only": false
+    }
+  ]
+}
