@@ -453,7 +453,9 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
                     workflow_id=workflow_id,
                     workflow_definition=workflow_definition,
                     last_gitlab_status=str(workflow.last_gitlab_status),
-                    last_error=str(workflow.last_error) if workflow.last_error else None,
+                    last_error=(
+                        str(workflow.last_error) if workflow.last_error else None
+                    ),
                     is_done=workflow.is_done,
                 )
                 context.set_code(grpc.StatusCode.UNKNOWN)
