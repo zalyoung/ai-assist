@@ -17,8 +17,11 @@ class TodoBaseTool(DuoBaseTool):
 class ListTodosInput(BaseModel):
     action: Optional[str] = Field(
         default=None,
-        description="The action to be filtered. Can be assigned, mentioned, build_failed, marked, "
-        "approval_required, unmergeable, directly_addressed, merge_train_removed, or review_requested.",
+        description=(
+            "The action to be filtered. Can be assigned, mentioned, build_failed, "
+            "marked, approval_required, unmergeable, directly_addressed, "
+            "merge_train_removed, or review_requested."
+        ),
     )
     author_id: Optional[int] = Field(
         default=None,
@@ -38,8 +41,10 @@ class ListTodosInput(BaseModel):
     )
     type: Optional[str] = Field(
         default=None,
-        description="The type of to-do item. Can be either Issue, MergeRequest, DesignManagement::Design, "
-        "or AlertManagement::Alert",
+        description=(
+            "The type of to-do item. Can be either Issue, MergeRequest, "
+            "DesignManagement::Design, or AlertManagement::Alert"
+        ),
     )
     page: Optional[int] = Field(
         default=1,
@@ -142,9 +147,7 @@ class MarkTodoAsDone(TodoBaseTool):
                     response.body,
                 )
                 return json.dumps(
-                    {
-                        "error": f"Failed to mark to-do as done: {response.status_code}"
-                    }
+                    {"error": f"Failed to mark to-do as done: {response.status_code}"}
                 )
 
             return json.dumps({"status": "success", "todo": response.body})
@@ -192,7 +195,9 @@ class MarkAllTodosAsDone(TodoBaseTool):
                 )
 
             # The response is a 204 No Content, so we just return success
-            return json.dumps({"status": "success", "message": "All to-do items marked as done"})
+            return json.dumps(
+                {"status": "success", "message": "All to-do items marked as done"}
+            )
         except Exception as e:
             return json.dumps({"error": str(e)})
 
