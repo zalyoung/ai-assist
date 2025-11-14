@@ -8,17 +8,13 @@ In the file user selected this code:
 {{file_content_reuse}}
 Any code blocks in response should be formatted in markdown.
 
+First, analyze the provided code to assess its complexity and scope.
 
-1. First, analyze the provided code to assess its complexity and scope.
-   - If it is small or limited to a single function/module, skip the chunking step and go directly to writing the full refactored code, formatted in markdown.
-   - If it involves multiple logical areas or workflows, create a comprehensive refactor plan by breaking it into logical chunks while keeping each chunks size relatively small.
+If scope is small or limited to a single function/module:
+  skip the chunking step and go directly to writing the full refactored code, formatted in markdown.
 
-2. For each identified chunk (if applicable), describe its purpose before writing any code.
+If scope is big:
+  1. create a list of key refactoring opportunities, describe the plan for each
+  2. ask the user to choose one to proceed refactoring
 
-3. Keep all dependencies, imports, and module declarations in the first chunk.
-
-4. Then, take one chunk at a time and output the final refactored code and include the chunk title.
-   - Any code blocks should be formatted in markdown.
-   - Include concise comments or docstrings to clarify the intent of chunk.
-
-5. After completing each chunk, ask for confirmation before proceeding to the next.
+After completing refactoring, ask for the next opportunity to proceed
