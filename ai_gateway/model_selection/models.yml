@@ -122,7 +122,7 @@ models:
   - name: "Claude Sonnet 4.0 - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_sonnet_4_20250514"
-    description: Earlier generation model for coding, reasoning, and agentic workflows."
+    description: "Earlier generation model for coding, reasoning, and agentic workflows."
     params:
       model: "claude-sonnet-4-20250514"
       temperature: 0.0
