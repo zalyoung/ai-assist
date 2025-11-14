@@ -15,10 +15,7 @@ __all__ = [
 
 
 def _litellm_factory(*args, **kwargs) -> Model:
-
     if kwargs.get("custom_llm_provider", "") == "vertex_ai":
-        kwargs["client"] = AsyncHTTPHandler(event_hooks={"request": [log_request]})
-
         if kwargs.get("model", "").lower().startswith("claude"):
             kwargs["model_kwargs"] = kwargs.get("model_kwargs", {}) or {}
             kwargs["model_kwargs"]["extra_headers"] = {
@@ -26,7 +23,14 @@ def _litellm_factory(*args, **kwargs) -> Model:
                 "anthropic-beta": "fine-grained-tool-streaming-2025-05-14,context-1m-2025-08-07",
             }
 
-    return ChatLiteLLM(*args, **kwargs)
+    chat_litellm = ChatLiteLLM(*args, **kwargs)
+    # Using custom httpx handler for event hooks.
+    # This handler needs to be set after `ChatLiteLLM` initialization,
+    # because `client` member (`litellm` module pointer) is set at pre-initialization hook of ChatLiteLLM.
+    chat_litellm.client.module_level_aclient = AsyncHTTPHandler(
+        event_hooks={"request": [log_request]}
+    )
+    return chat_litellm
 
 
 def _mock_selector(mock_model_responses: bool, use_agentic_mock: bool) -> str:
