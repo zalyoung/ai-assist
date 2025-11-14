@@ -79,11 +79,14 @@ async def test_request_body_contains_glql_yaml(
     await glql_tool.arun({"glql_query": sample_glql_query})
 
     body = json.loads(mock_gitlab_client.apost.call_args.kwargs["body"])
-    expected_yaml = """display: table
+    expected_yaml = """```glql
+display: table
 fields: title, state
 sort: created desc
 limit: 50
-query: type = Issue"""
+query: type = Issue
+```"""
+
     assert body == {"glql_yaml": expected_yaml}
 
 

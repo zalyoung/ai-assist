@@ -1,8 +1,6 @@
 import json
-import re
 from typing import Any, Type
 
-import yaml
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field
 
