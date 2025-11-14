@@ -11,6 +11,18 @@ necessary commands to complete tasks - all while maintaining a secure
 boundary between untrusted code execution and the core GitLab
 infrastructure.
 
+## Monitoring and Dashboards
+
+The Duo Workflow Service provides comprehensive monitoring through multiple dashboards hosted on GitLab's Grafana instance. These dashboards offer visibility into service health, error patterns, and detailed log analysis.
+
+For detailed information about available dashboards, key metrics, and troubleshooting guidance, see the [Duo Workflow Service Dashboards documentation](duo_workflow_service_dashboards.md).
+
+Quick links to dashboards:
+
+- [Service Overview Dashboard](https://dashboards.gitlab.net/d/runway-service/runway3a-runway-service-metrics?var-PROMETHEUS_DS=mimir-runway&var-environment=gprd&var-type=duo-workflow-svc)
+- [Error Breakdown Dashboard](https://dashboards.gitlab.net/d/duo-workflow-errors/duo-workflow-error-breakdown)
+- [Log-based Dashboard](https://dashboards.gitlab.net/d/duo-workflow-logs/duo-workflow-log-analysis)
+
 ## Local development with GDK
 
 You should [set up GitLab Duo Workflow with the GitLab Development Kit (GDK)](https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/doc/howto/duo_agent_platform.md).
