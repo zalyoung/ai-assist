@@ -52,36 +52,6 @@ class RunGLQLQuery(DuoBaseTool):
     args_schema: Type[BaseModel] = GLQLQueryInput
     handle_tool_error: bool = True
 
-    def _extract_and_validate_glql(self, glql_query: str) -> str:
-        """Extract YAML from markdown wrapper and validate it.
-
-        Returns the raw YAML string (without markdown wrapper). Raises ValueError if invalid.
-        """
-        # Extract content between ```glql and ``` markers
-        glql_pattern = r"```glql\s*\n(.*?)\n\s*```"
-        match = re.search(glql_pattern, glql_query, re.DOTALL | re.MULTILINE)
-
-        if match:
-            yaml_content = match.group(1).strip()
-        else:
-            raise ValueError("No GLQL block found")
-
-        # Validate that it's valid YAML and contains 'query' parameter
-        try:
-            parsed = yaml.safe_load(yaml_content)
-            if not parsed:
-                raise ValueError("Empty GLQL query")
-            if not isinstance(parsed, dict):
-                raise ValueError("GLQL query must be a YAML object")
-            if "query" not in parsed:
-                raise ValueError("GLQL query must include a 'query' parameter")
-            if not isinstance(parsed["query"], str):
-                raise ValueError("Query parameter must be a string")
-        except yaml.YAMLError as e:
-            raise ValueError(f"Invalid YAML syntax: {e}")
-
-        return yaml_content
-
     async def _execute(self, glql_query: str) -> str:
         """Execute a GLQL query and return the results."""
         # GLQL API is only available from 18.6+
@@ -103,12 +73,9 @@ class RunGLQLQuery(DuoBaseTool):
             )
 
         try:
-            # Extract and validate YAML, then send raw YAML string to API
-            yaml_content = self._extract_and_validate_glql(glql_query)
-
             response = await self.gitlab_client.apost(
                 path="/api/v4/glql",
-                body=json.dumps({"glql_yaml": yaml_content}),
+                body=json.dumps({"glql_yaml": glql_query}),
             )
 
             if not response.is_success():
