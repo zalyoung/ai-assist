@@ -14,11 +14,9 @@ Use `run_git_command` tool to push the unstaged changes in current branch.
     **Follow this exact sequence for pushing changes to remote:**
         - Use `add` command with `-A` args to stage the local changes
         - Use `commit` command with args `-m {commit_message}` to commit. For commit message:
-          * Create a concise and meaningful commit message under 50 characters based on the code changes.
-          * Use conventional commit types: feat, fix, docs, style, refactor, test, chore
-          * example commit message- "feat: Add user authentication", "fix: Resolve login timeout"
+        {% include 'common/commit_message_guidelines/1.0.0.jinja' %}
         - Use `git fetch --unshallow` to speed up the next step
-        - Use `git push` to finally push changes to the remote repository
+        - Use `git push` with no args to finally push changes to the remote repository
 
 <merge_request_details>
   {{ merge_request_details }}
