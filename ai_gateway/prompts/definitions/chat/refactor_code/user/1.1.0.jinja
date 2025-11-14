@@ -11,10 +11,13 @@ Any code blocks in response should be formatted in markdown.
 First, analyze the provided code to assess its complexity and scope.
 
 If scope is small or limited to a single function/module:
-  skip the chunking step and go directly to writing the full refactored code, formatted in markdown.
+  go directly to writing the full refactored code, formatted in markdown.
 
 If scope is big:
-  1. create a list of key refactoring opportunities, describe the plan for each
-  2. ask the user to choose one to proceed refactoring
-
-After completing refactoring, ask for the next opportunity to proceed
+  1. Identify and list 3-5 small~medium scale refactoring opportunities
+  2. For each opportunity, provide:
+     - clear title
+     - plan
+     - benefits
+  3. Present these opportunities as numbered choices
+  4. Ask the user: "Which refactoring opportunity would you like me to proceed first?"
