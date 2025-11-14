@@ -17,6 +17,7 @@
   - `AI_DUO_WORKFLOW_PROJECT_ID`: The id of a project in the above namespace
 
   Optionally, set `SCENARIO_TYPE=real_llm` for actual LLM responses, otherwise it uses mocked responses by default.
+  Optionally, set `MOCKED_GOAL_FILE` to specify a custom goal file (default: goals/summarize_issue_check_implementation.txt)
 
   This ends up using workhorse to proxy requests to Rails. No other executor: https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/duo_workflow/#from-the-gitlab-web-ui-without-a-separate-executor
 
@@ -24,11 +25,28 @@
 */
 
 import createDuoWorkflowChatTest from "./lib/duo_workflow_chat_base.js";
+// import { open } from 'k6/experimental/fs';
+import { SharedArray } from 'k6/data';
 
 // Test configuration - use env var to determine which test to run
 const scenarioType = __ENV.SCENARIO_TYPE || 'mocked_llm';
-
 const projectId = __ENV.AI_DUO_WORKFLOW_PROJECT_ID;
+const gitlabURL = __ENV.ENVIRONMENT_URL || 'http://gdk.test:3000';
+const goalFile = __ENV.MOCKED_GOAL_FILE || 'goals/summarize_issue_check_implementation.txt';
+const loadScenario = __ENV.LOAD_SCENARIO || 'default';
+
+let mockedGoalContent;
+if (scenarioType === 'mocked_llm') {
+  const data = new SharedArray('goals', function () {
+    const rawContent = open(goalFile);
+    const renderedContent = rawContent
+        .replace(/\$\{projectId\}/g, projectId)
+        .replace(/\$\{gitlabURL\}/g, gitlabURL);
+    return [renderedContent];
+  });
+
+  mockedGoalContent = data[0];
+}
 
 const testConfigs = {
   real_llm: {
@@ -37,56 +55,7 @@ const testConfigs = {
     scenarioType: 'real_llm'
   },
   mocked_llm: {
-    goal: `
-Summarize http://gdk.test:3000/gitlab-duo/test/-/issues/1 and confirm that it has not been implemented by checking the existing files
-<responses>
-<response latency_ms='5000'>
-I'll read the issue and then check the codebase to see if it has been implemented.
-<tool_calls>[
-  {"name": "get_work_item", "args": {"project_id": "gitlab-duo/test", "work_item_iid": "1"}},
-  {"name": "list_repository_tree", "args": {"project_id": ${projectId}, "recursive": true}}
-]</tool_calls>
-</response>
-<response latency_ms='5500'>
-Now let me check the existing files to see what's already implemented:
-<tool_calls>[
-  {"name": "get_repository_file", "args": {"project_id": ${projectId}, "file_path": "README.md", "ref": "HEAD"}},
-  {"name": "get_repository_file", "args": {"project_id": ${projectId}, "file_path": "python/server.py", "ref": "HEAD"}},
-  {"name": "get_repository_file", "args": {"project_id": ${projectId}, "file_path": "ruby/server.rb", "ref": "HEAD"}}
-]</tool_calls>
-</response>
-<response latency_ms='6000'>
-## Issue Summary
-
-**Issue #1: "Add an example of GoLang HTTP server"**
-
-- **Status**: Open
-- **Assignee**: Administrator (root)
-- **Description**: The issue requests adding an example of an HTTP server written in GoLang
-- **Part of Epic**: "HTTP server examples for all programming languages" (Epic #1)
-
-## Implementation Status
-
-**NOT IMPLEMENTED** - The issue has not been implemented yet. Here's what currently exists in the repository:
-
-### Current Structure:
-\`\`\`
-├── README.md (standard GitLab template)
-├── python/
-│   └── server.py (Python HTTP server implementation)
-└── ruby/
-    └── server.rb (Ruby HTTP server implementation)
-\`\`\`
-
-### What's Missing:
-- No \`golang/\` or \`go/\` directory
-- No Go HTTP server implementation
-- No Go-related files (go.mod, main.go, etc.)
-
-The repository currently contains HTTP server examples in Python and Ruby, but the requested GoLang implementation is completely missing. The issue remains open and unaddressed.
-</response>
-</responses>
-`,
+    goal: mockedGoalContent,
     testName: "API - Duo Agent - Chat (Mocked Responses)",
     scenarioType: 'mocked_llm'
   }
@@ -98,16 +67,160 @@ if (!config) {
   throw new Error(`Unknown scenario type: ${scenarioType}. Valid options: real_llm, mocked_llm`);
 }
 
-// Adjust as necessary to increase load
-export const options = {
-  scenarios: {
-    sustain_50_requests: {
+const scenarios = {
+  // Default: Moderate sustained load
+  default: {
+    sustain_40: {
+      executor: 'constant-vus',
+      vus: 40,
+      duration: '5m',
+      gracefulStop: '2m',
+    },
+  },
+
+  single: {
+    single: {
+      executor: 'constant-vus',
+      vus: 1,
+      duration: '20s',
+      gracefulStop: '5m',
+    },
+  },
+
+
+  // Production reproduction: Ramp from 12% to 86% over 8-9 minutes
+  // Requires extreme_memory_stress_test.txt goal
+  // Expected: 50 VUs × 138MB = 6.9GB (86% of 8GB)
+  production_ramp: {
+    production_pattern: {
+      executor: 'ramping-vus',
+      startVUs: 5,
+      stages: [
+        { duration: '1m', target: 5 },   // Baseline: ~12% (5 × 138MB = 690MB)
+        { duration: '1m', target: 10 },  // 24% (1.4GB)
+        { duration: '1m', target: 15 },  // 36% (2.1GB)
+        { duration: '1m', target: 20 },  // 48% (2.8GB)
+        { duration: '1m', target: 30 },  // 60% (4.1GB)
+        { duration: '1m', target: 40 },  // 72% (5.5GB)
+        { duration: '2m', target: 50 },  // 86% (6.9GB) - ramp to peak
+        { duration: '5m', target: 50 },  // Hold at peak
+        { duration: '2m', target: 0 },   // Ramp down
+      ],
+      gracefulStop: '2m',
+    },
+  },
+
+  // Sustained 50 concurrent workflows
+  sustained_50: {
+    sustained_load: {
       executor: 'constant-vus',
       vus: 50,
-      duration: '5m',
-      gracefulStop: '1m',
+      duration: '10m',
+      gracefulStop: '2m',
+    },
+  },
+
+  // Spike test: Sudden jump to 120% capacity
+  spike: {
+    spike_test: {
+      executor: 'ramping-vus',
+      startVUs: 5,
+      stages: [
+        { duration: '1m', target: 5 },
+        { duration: '30s', target: 70 },  // Spike to 120% (9.7GB - will OOM)
+        { duration: '2m', target: 70 },
+        { duration: '1m', target: 5 },
+      ],
+      gracefulStop: '2m',
     },
   },
 };
+
+// Select scenario based on env var or use default
+export const options = {
+  scenarios: scenarios[loadScenario] || scenarios.default,
+};
+
+// Commented out scenarios for reference
+/*
+export const options = {
+  scenarios: {
+    sustain_45_requests: {
+      executor: 'constant-vus',
+      vus: 40,
+      duration: '5m',
+      gracefulStop: '1m',
+    },
+    sustain: {
+      executor: 'constant-arrival-rate',
+      rate: 4,
+      timeUnit: '1s',
+      duration: '20s',
+      preAllocatedVUs: 101,
+      gracefulStop: '5m',
+    },
+    ramp_up: {
+      executor: 'ramping-arrival-rate',
+      startRate: 1,
+      timeUnit: '1s',
+      preAllocatedVUs: 1000,
+      stages: [
+        { target: 10, duration: '10m' },
+        { target: 1, duration: '10m' },
+      ],
+      gracefulStop: '5m',
+    },
+    single: {
+      executor: 'constant-vus',
+      vus: 1,
+      duration: '20s',
+      gracefulStop: '5m',
+    },
+    s40: {
+      executor: 'constant-vus',
+      vus: 40,
+      duration: '40s',
+      gracefulStop: '1m',
+    },
+    s45: {
+      executor: 'constant-vus',
+      vus: 45,
+      startTime: '1m',
+      duration: '40s',
+      gracefulStop: '1m',
+    },
+    s200: {
+      executor: 'constant-vus',
+      vus: 200,
+      duration: '10m',
+      gracefulStop: '1m',
+    },
+    ramp_30_to_60_5m: {
+      executor: 'ramping-vus',
+      startVUs: 30,
+      stages: [
+        { duration: '5m', target: 60 },
+      ],
+      gracefulStop: '5m',
+    },
+    ramp_60_to_100_5m: {
+      executor: 'ramping-vus',
+      startVUs: 60,
+      stages: [
+        { duration: '5m', target: 100 },
+      ],
+      gracefulStop: '5m',
+    },
+    ramp_190_to_300_5m: {
+      executor: 'ramping-vus',
+      startVUs: 190,
+      stages: [
+        { duration: '5m', target: 300 },
+      ],
+      gracefulStop: '5m',
+    },
+  },
+};
+*/
 
 export default createDuoWorkflowChatTest(config);
