@@ -73,6 +73,9 @@ from duo_workflow_service.interceptors.monitoring_interceptor import (
 from duo_workflow_service.interceptors.prompt_caching_interceptor import (
     PromptCachingInterceptor,
 )
+from duo_workflow_service.interceptors.usage_quota_interceptor import (
+    UsageQuotaInterceptor,
+)
 from duo_workflow_service.llm_factory import validate_llm_access
 from duo_workflow_service.monitoring import duo_workflow_metrics, setup_monitoring
 from duo_workflow_service.profiling import setup_profiling
@@ -460,6 +463,16 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
                     f"workflow execution failure: {type(workflow.last_error).__name__}: {workflow.last_error}"
                 )
             else:
+                log.warning(
+                    "gRPC status set to UNKNOWN - workflow completed without proper terminal status",
+                    workflow_id=workflow_id,
+                    workflow_definition=workflow_definition,
+                    last_gitlab_status=str(workflow.last_gitlab_status),
+                    last_error=(
+                        str(workflow.last_error) if workflow.last_error else None
+                    ),
+                    is_done=workflow.is_done,
+                )
                 context.set_code(grpc.StatusCode.UNKNOWN)
                 context.set_details(
                     f"RPC ended with unknown workflow state: {workflow.last_gitlab_status}"
@@ -688,6 +701,7 @@ async def serve(port: int) -> None:
                 GitLabRealmInterceptor(),
                 ClientTypeInterceptor(),
                 InternalEventsInterceptor(),
+                UsageQuotaInterceptor(),
                 ModelMetadataInterceptor(),
                 PromptCachingInterceptor(),
                 MonitoringInterceptor(),
