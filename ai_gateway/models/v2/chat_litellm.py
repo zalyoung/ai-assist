@@ -45,6 +45,8 @@ class ChatLiteLLM(_LChatLiteLLM):
 
         default_chunk_class: Type[BaseMessageChunk] = AIMessageChunk
         added_model_name = False
+        captured_finish_reason: Optional[str] = None
+
         async for raw_chunk in await acompletion_with_retry(
             self, messages=message_dicts, run_manager=run_manager, **params
         ):
@@ -54,7 +56,11 @@ class ChatLiteLLM(_LChatLiteLLM):
                 continue
 
             # Extract finish_reason from the raw chunk BEFORE processing
+            # Once we capture it, keep it for subsequent chunks to ensure it persists
             finish_reason = raw_chunk["choices"][0].get("finish_reason")
+            if finish_reason:
+                captured_finish_reason = finish_reason
+                log.info(f"Captured finish_reason: {finish_reason}")
 
             delta = raw_chunk["choices"][0]["delta"]
             usage = raw_chunk.get("usage", {})
@@ -68,8 +74,9 @@ class ChatLiteLLM(_LChatLiteLLM):
 
                 # Add finish_reason to response_metadata
                 # LiteLLM normalizes all provider responses to OpenAI format
-                if finish_reason:
-                    chunk.response_metadata["finish_reason"] = finish_reason
+                # Set it on all chunks once captured to ensure it persists through aggregation
+                if captured_finish_reason:
+                    chunk.response_metadata["finish_reason"] = captured_finish_reason
 
                 chunk.usage_metadata = _create_usage_metadata(usage)
             default_chunk_class = chunk.__class__
