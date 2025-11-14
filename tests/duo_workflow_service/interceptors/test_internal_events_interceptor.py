@@ -1,8 +1,10 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from gitlab_cloud_connector import CloudConnectorUser, UserClaims
 
 from ai_gateway.code_suggestions.language_server import LanguageServerVersion
+from duo_workflow_service.interceptors.authentication_interceptor import current_user
 from duo_workflow_service.interceptors.gitlab_version_interceptor import gitlab_version
 from duo_workflow_service.interceptors.internal_events_interceptor import (
     InternalEventsInterceptor,
@@ -21,6 +23,19 @@ def mock_continuation_fixture():
 @pytest.fixture(name="interceptor")
 def interceptor_fixture():
     return InternalEventsInterceptor()
+
+
+@pytest.fixture(name="mock_user")
+def mock_user():
+    return CloudConnectorUser(
+        authenticated=True,
+        claims=UserClaims(
+            scopes=[],
+            subject="1234",
+            gitlab_realm="self-managed",
+            gitlab_instance_uid="00000000-1111-2222-3333-000000000000",
+        ),
+    )
 
 
 def create_handler_call_details(metadata_dict):
@@ -50,6 +65,7 @@ def create_handler_call_details(metadata_dict):
             {
                 "realm": "test-realm",
                 "instance_id": "test-instance-id",
+                "unique_instance_id": "00000000-1111-2222-3333-000000000000",
                 "global_user_id": "test-global-user-id",
                 "host_name": "test-gitlab-host",
                 "feature_enabled_by_namespace_ids": [1, 2, 3],
@@ -77,6 +93,7 @@ def create_handler_call_details(metadata_dict):
             {
                 "realm": "test-realm",
                 "instance_id": "test-instance-id",
+                "unique_instance_id": "00000000-1111-2222-3333-000000000000",
                 "global_user_id": "test-global-user-id",
                 "host_name": "test-gitlab-host",
                 "feature_enabled_by_namespace_ids": [1, 2, 3],
@@ -104,6 +121,7 @@ def create_handler_call_details(metadata_dict):
             {
                 "realm": "test-realm",
                 "instance_id": "test-instance-id",
+                "unique_instance_id": "00000000-1111-2222-3333-000000000000",
                 "global_user_id": "test-global-user-id",
                 "host_name": "test-gitlab-host",
                 "feature_enabled_by_namespace_ids": [1, 2, 3],
@@ -131,6 +149,7 @@ def create_handler_call_details(metadata_dict):
             {
                 "realm": "test-realm",
                 "instance_id": "test-instance-id",
+                "unique_instance_id": "00000000-1111-2222-3333-000000000000",
                 "global_user_id": "test-global-user-id",
                 "host_name": "test-gitlab-host",
                 "feature_enabled_by_namespace_ids": [1, 2, 3],
@@ -158,6 +177,7 @@ def create_handler_call_details(metadata_dict):
             {
                 "realm": "test-realm",
                 "instance_id": "test-instance-id",
+                "unique_instance_id": "00000000-1111-2222-3333-000000000000",
                 "global_user_id": "test-global-user-id",
                 "host_name": "test-gitlab-host",
                 "feature_enabled_by_namespace_ids": None,
@@ -185,6 +205,7 @@ def create_handler_call_details(metadata_dict):
             {
                 "realm": "test-realm",
                 "instance_id": "test-instance-id",
+                "unique_instance_id": "00000000-1111-2222-3333-000000000000",
                 "global_user_id": "test-global-user-id",
                 "host_name": "test-gitlab-host",
                 "feature_enabled_by_namespace_ids": [1, 2, 3, 4, 5],
@@ -210,6 +231,7 @@ def create_handler_call_details(metadata_dict):
             {
                 "realm": "test-realm",
                 "instance_id": "test-instance-id",
+                "unique_instance_id": "00000000-1111-2222-3333-000000000000",
                 "global_user_id": "test-global-user-id",
                 "host_name": "test-gitlab-host",
                 "feature_enabled_by_namespace_ids": None,
@@ -224,10 +246,12 @@ def create_handler_call_details(metadata_dict):
     ],
 )
 async def test_interceptor_metadata_handling(
-    interceptor, mock_continuation, metadata, expected
+    interceptor, mock_continuation, mock_user, metadata, expected
 ):
     """Test that the interceptor correctly processes various metadata configurations."""
     handler_call_details = create_handler_call_details(metadata)
+
+    current_user.set(mock_user)
 
     await interceptor.intercept_service(mock_continuation, handler_call_details)
 
@@ -249,6 +273,7 @@ async def test_interceptor_metadata_handling(
         == expected["ultimate_parent_namespace_id"]
     )
     assert event_context.is_gitlab_team_member == expected["is_gitlab_team_member"]
+    assert event_context.unique_instance_id == expected["unique_instance_id"]
     # By default, no lsp_version should be in extra
     assert event_context.extra == {}
     # By default, instance_version should be None
