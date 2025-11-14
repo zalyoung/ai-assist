@@ -37,6 +37,11 @@ def mock_model_config_fixture():
                 provider="Vertex",
                 params={},
             ),
+            "model3": LLMDefinition(
+                name="Model 3",
+                gitlab_identifier="model3",
+                params={},
+            ),
         }
         mock_configs.get_unit_primitive_config.return_value = [
             UnitPrimitiveConfig(
@@ -78,6 +83,11 @@ def test_get_models_returns_correct_data(mock_model_config, client):
         "name": "Model 2",
         "identifier": "model2",
         "provider": "Vertex",
+    }
+    assert data["models"][2] == {
+        "name": "Model 3",
+        "identifier": "model3",
+        "provider": None,
     }
     assert data["unit_primitives"][0] == {
         "feature_setting": "config1",
