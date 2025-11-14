@@ -141,8 +141,12 @@ class LLMFinishReason(str, Enum):
     """LLM finish reasons in OpenAI format (used by LiteLLM for normalization)."""
 
     STOP = "stop"
+    END_TURN = "end_turn"
     LENGTH = "length"  # Hit max_tokens limit
+    MAX_TOKENS = "max_tokens"
+    STOP_SEQUENCE = "stop_sequence"
     TOOL_CALLS = "tool_calls"
+    TOOL_USE = "tool_use"
     CONTENT_FILTER = "content_filter"
 
     @classmethod
