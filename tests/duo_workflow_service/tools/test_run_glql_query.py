@@ -161,25 +161,40 @@ async def test_version_check(version, should_succeed, glql_tool, mock_gitlab_cli
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "invalid_query,expected_error",
+    "invalid_query,api_error_message",
     [
-        ("no markdown wrapper", "No GLQL block found"),
-        ("```glql\n\n```", "Empty GLQL query"),
-        ("```glql\njust a string\n```", "GLQL query must be a YAML object"),
-        ("```glql\nfields: title\n```", "GLQL query must include a 'query' parameter"),
-        ("```glql\nquery: 123\n```", "Query parameter must be a string"),
-        ("```glql\ninvalid: yaml: :\n```", "Invalid YAML syntax"),
+        (
+            "no markdown wrapper",
+            "400 Bad request - Error: Unexpected `markdown wrapper`, expected operator (one of IN, =, !=, >, or <)",
+        ),
+        (
+            "```glql\n\n```",
+            "400 Bad request - Error: Unexpected token near ````glql\n\n````",
+        ),
+        (
+            "```glql\ninvalid: yaml: :\n```",
+            "400 Bad request - Error: Unexpected token near ````glql\n\ninvalid: yaml: :\n````",
+        ),
     ],
 )
-async def test_invalid_query_format(
-    glql_tool, mock_version_18_6, invalid_query, expected_error
+async def test_invalid_query_format_handled_by_api(
+    glql_tool, mock_gitlab_client, mock_version_18_6, invalid_query, api_error_message
 ):
-    """Test that invalid query formats return appropriate errors."""
+    """Test that invalid query formats are sent to API and API errors are returned."""
+    # Mock API returning validation error
+    mock_gitlab_client.apost.return_value = GitLabHttpResponse(
+        status_code=400, body={"error": api_error_message}
+    )
+
     response = await glql_tool.arun({"glql_query": invalid_query})
     parsed = json.loads(response)
 
+    # Verify the query was sent to the API
+    mock_gitlab_client.apost.assert_called_once()
+
+    # Verify error response is returned
     assert "error" in parsed
-    assert expected_error in parsed["error"]
+    assert "400" in parsed["error"]
 
 
 def test_format_display_message():
