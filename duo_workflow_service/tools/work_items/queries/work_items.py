@@ -369,7 +369,7 @@ mutation createWorkItem($input: WorkItemCreateInput!) {
                 }
             }
         errors
-    
+    }
 }
 """
 
