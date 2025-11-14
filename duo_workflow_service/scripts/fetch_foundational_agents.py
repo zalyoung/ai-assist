@@ -134,7 +134,7 @@ def fetch_agents() -> None:
     """Main function to parse arguments and sync foundational agents."""
     args: argparse.Namespace = parse_arguments()
 
-    agent_ids: List[int] = args.foundational_agent_ids.split(",")
+    agent_ids: List[str] = args.foundational_agent_ids.split(",")
 
     # Validate output path if provided
     if args.output_path:
