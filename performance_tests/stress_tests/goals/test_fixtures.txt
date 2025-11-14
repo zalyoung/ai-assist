@@ -1,0 +1,11 @@
+{% set projectId = 1000001 %}
+
+This is a test
+
+<responses>
+<response latency_ms='1000' stream='true' chunk_delay_ms='50' file='performance_tests/stress_tests/fixtures/list_repo_tree_tool_call.txt' />
+<response latency_ms='1000' stream='true' chunk_delay_ms='50' file='performance_tests/stress_tests/fixtures/final_response.txt' />
+<response>
+This response won't appear because the previous response did not include tool calls
+</response>
+</responses>

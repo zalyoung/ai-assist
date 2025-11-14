@@ -1,0 +1,6 @@
+Let me examine the current project structure to understand the codebase.
+<tool_calls>
+[
+  {"name": "list_repository_tree", "args": {"project_id": {{ projectId }}, "ref": "HEAD", "recursive": true}}
+]
+</tool_calls>
