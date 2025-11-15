@@ -118,36 +118,34 @@ class GetWikiPage(WikiBaseTool):
             wiki_path = f"/api/v4/groups/{encoded_resource_id}/wikis/{encoded_slug}"
 
         # Get the wiki page
-        wiki_response = await self.gitlab_client.aget(
-            path=wiki_path,
-            parse_json=False,
-            use_http_response=True,  # type: ignore[call-arg]
-        )
-
-        if not wiki_response.is_success():
+        try:
+            wiki_response = await self.gitlab_client.aget(
+                path=wiki_path,
+                parse_json=True,
+            )
+        except Exception as e:
             logger.error(
-                "Wiki page API error - Status: %s, Body: %s",
-                wiki_response.status_code,
-                wiki_response.body,
+                "Wiki page API error: %s",
+                str(e),
             )
             raise ToolException(
-                f"Failed to fetch wiki page: HTTP {wiki_response.status_code}. "
+                f"Failed to fetch wiki page from {resource_type} '{resource_id}' with slug '{slug}': {str(e)}"
+            )
+
+        # Handle error responses (dict with error/message keys)
+        if isinstance(wiki_response, dict) and ("error" in wiki_response or "message" in wiki_response):
+            error_msg = wiki_response.get("message") or wiki_response.get("error")
+            logger.error(
+                "Wiki page API error - Response: %s",
+                wiki_response,
+            )
+            raise ToolException(
+                f"Failed to fetch wiki page: {error_msg}. "
                 f"Verify that the {resource_type}_id '{resource_id}' and slug '{slug}' are correct."
             )
 
-        wiki_page = wiki_response.body
-
-        # Parse wiki_page if it's a string (when parse_json=False)
-        if isinstance(wiki_page, str):
-            try:
-                wiki_page_dict = json.loads(wiki_page)
-            except json.JSONDecodeError as e:
-                logger.error("Failed to parse wiki page JSON: %s", str(e))
-                raise ToolException(
-                    f"Failed to parse wiki page response as JSON: {str(e)}"
-                )
-        else:
-            wiki_page_dict = wiki_page
+        wiki_page = wiki_response
+        wiki_page_dict = wiki_response if isinstance(wiki_response, dict) else {}
 
         # Extract wiki_page_meta_id from the response for fetching notes
         wiki_page_meta_id = None
@@ -189,19 +187,19 @@ class GetWikiPage(WikiBaseTool):
         try:
             notes_response = await self.gitlab_client.aget(
                 path=notes_path,
-                parse_json=False,
-                use_http_response=True,  # type: ignore[call-arg]
+                parse_json=True,
             )
 
-            if not notes_response.is_success():
+            # Handle error responses (dict with error/message keys)
+            if isinstance(notes_response, dict) and ("error" in notes_response or "message" in notes_response):
+                error_msg = notes_response.get("message") or notes_response.get("error")
                 logger.warning(
-                    "Wiki notes API error - Status: %s, Body: %s",
-                    notes_response.status_code,
-                    notes_response.body,
+                    "Wiki notes API error - Response: %s",
+                    notes_response,
                 )
-                return None, f"Failed to fetch notes: HTTP {notes_response.status_code}"
+                return None, f"Failed to fetch notes: {error_msg}"
 
-            return notes_response.body, None
+            return notes_response, None
 
         except Exception as notes_error:
             logger.warning("Exception while fetching wiki notes: %s", str(notes_error))

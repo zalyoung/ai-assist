@@ -5,7 +5,6 @@ from urllib.parse import quote
 import pytest
 from langchain_core.tools import ToolException
 
-from duo_workflow_service.gitlab.http_client import GitLabHttpResponse
 from duo_workflow_service.tools.wiki import GetWikiPage, WikiResourceInput
 
 
@@ -63,17 +62,8 @@ class TestGetWikiPage:
         self, gitlab_client_mock, metadata, wiki_page_data, wiki_notes_data
     ):
         """Test successfully fetching a project wiki page with notes."""
-        # Mock both API calls
-        wiki_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_page_data,
-        )
-        notes_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_notes_data,
-        )
-
-        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_response, notes_response])
+        # Mock both API calls - return plain responses (not GitLabHttpResponse)
+        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_page_data, wiki_notes_data])
 
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
@@ -107,16 +97,8 @@ class TestGetWikiPage:
         self, gitlab_client_mock, metadata, wiki_page_data, wiki_notes_data
     ):
         """Test successfully fetching a group wiki page with notes."""
-        wiki_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_page_data,
-        )
-        notes_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_notes_data,
-        )
-
-        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_response, notes_response])
+        # Return plain responses (not GitLabHttpResponse)
+        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_page_data, wiki_notes_data])
 
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
@@ -146,16 +128,8 @@ class TestGetWikiPage:
         """Test fetching a wiki page with URL-encoded slug (nested page)."""
         wiki_page_data_nested = {**wiki_page_data, "slug": "dir/page_name"}
 
-        wiki_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_page_data_nested,
-        )
-        notes_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_notes_data,
-        )
-
-        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_response, notes_response])
+        # Return plain responses (not GitLabHttpResponse)
+        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_page_data_nested, wiki_notes_data])
 
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
@@ -180,16 +154,10 @@ class TestGetWikiPage:
         self, gitlab_client_mock, metadata, wiki_page_data
     ):
         """Test that if notes fetch fails, wiki page is still returned."""
-        wiki_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_page_data,
-        )
-        notes_response = GitLabHttpResponse(
-            status_code=404,
-            body={"error": "Not found"},
-        )
+        # Return error response as plain dict with error key
+        notes_error_response = {"error": "Not found"}
 
-        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_response, notes_response])
+        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_page_data, notes_error_response])
 
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
@@ -202,18 +170,16 @@ class TestGetWikiPage:
         assert "wiki_page" in result
         assert "notes_error" in result
         assert result["wiki_page"] == wiki_page_data
-        assert result["notes_error"] == "Failed to fetch notes: HTTP 404"
+        assert result["notes_error"] == "Failed to fetch notes: Not found"
         assert "notes" not in result
 
     @pytest.mark.asyncio
     async def test_get_wiki_page_not_found(self, gitlab_client_mock, metadata):
         """Test handling of wiki page not found (404)."""
-        wiki_response = GitLabHttpResponse(
-            status_code=404,
-            body={"error": "Not found"},
-        )
+        # Return error response as plain dict with error key
+        wiki_error_response = {"error": "Not found"}
 
-        gitlab_client_mock.aget = AsyncMock(return_value=wiki_response)
+        gitlab_client_mock.aget = AsyncMock(return_value=wiki_error_response)
 
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
@@ -224,7 +190,7 @@ class TestGetWikiPage:
             )
 
         assert str(exc_info.value) == (
-            "Failed to fetch wiki page: HTTP 404. "
+            "Failed to fetch wiki page: Not found. "
             "Verify that the project_id 'namespace/project' and slug 'nonexistent' are correct."
         )
 
@@ -236,13 +202,8 @@ class TestGetWikiPage:
         self, gitlab_client_mock, metadata, wiki_page_data
     ):
         """Test that if notes fetch raises exception, wiki page is still returned."""
-        wiki_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_page_data,
-        )
-
         gitlab_client_mock.aget = AsyncMock(
-            side_effect=[wiki_response, Exception("Network error")]
+            side_effect=[wiki_page_data, Exception("Network error")]
         )
 
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
@@ -274,21 +235,12 @@ class TestGetWikiPage:
         assert "Connection error" in str(exc_info.value)
 
     @pytest.mark.asyncio
-    async def test_get_wiki_page_string_response_parsed_successfully(
+    async def test_get_wiki_page_dict_response_handled_correctly(
         self, gitlab_client_mock, metadata, wiki_page_data, wiki_notes_data
     ):
-        """Test that string responses are parsed correctly as JSON."""
-        # Return the wiki page as a JSON string instead of a dict
-        wiki_response = GitLabHttpResponse(
-            status_code=200,
-            body=json.dumps(wiki_page_data),
-        )
-        notes_response = GitLabHttpResponse(
-            status_code=200,
-            body=wiki_notes_data,
-        )
-
-        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_response, notes_response])
+        """Test that dict responses are handled correctly."""
+        # With parse_json=True, responses will be dicts
+        gitlab_client_mock.aget = AsyncMock(side_effect=[wiki_page_data, wiki_notes_data])
 
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
@@ -300,33 +252,42 @@ class TestGetWikiPage:
         result = json.loads(response)
         assert "wiki_page" in result
         assert "notes" in result
-        # The wiki_page should still be the string (not parsed again)
-        assert result["wiki_page"] == json.dumps(wiki_page_data)
+        # The wiki_page should be the dict
+        assert result["wiki_page"] == wiki_page_data
         assert result["notes"] == wiki_notes_data
 
     @pytest.mark.asyncio
-    async def test_get_wiki_page_invalid_json_response(
-        self, gitlab_client_mock, metadata
+    async def test_get_wiki_page_no_meta_id_returns_partial_result(
+        self, gitlab_client_mock, metadata, wiki_notes_data
     ):
-        """Test that invalid JSON responses raise a ToolException."""
-        # Return an invalid JSON string
-        wiki_response = GitLabHttpResponse(
-            status_code=200,
-            body="Not valid JSON {{{",
-        )
+        """Test that wiki pages without wiki_page_meta_id return without notes."""
+        # Return wiki page data without wiki_page_meta_id
+        wiki_page_data_no_meta_id = {
+            "content": "# Page\n\nContent",
+            "format": "markdown",
+            "slug": "page",
+            "title": "Page",
+            "encoding": "UTF-8",
+            # No wiki_page_meta_id field
+        }
 
-        gitlab_client_mock.aget = AsyncMock(return_value=wiki_response)
+        gitlab_client_mock.aget = AsyncMock(return_value=wiki_page_data_no_meta_id)
 
         tool = GetWikiPage(description="Get wiki page", metadata=metadata)
 
-        with pytest.raises(ToolException) as exc_info:
-            await tool._arun(
-                project_id="namespace/project",
-                slug="home",
-            )
+        response = await tool._arun(
+            project_id="namespace/project",
+            slug="page",
+        )
 
-        error_message = str(exc_info.value)
-        assert error_message.startswith("Failed to parse wiki page response as JSON:")
+        result = json.loads(response)
+        assert "wiki_page" in result
+        assert "notes_error" in result
+        assert result["wiki_page"] == wiki_page_data_no_meta_id
+        assert result["notes_error"] == "Could not extract wiki_page_meta_id from response"
+        
+        # Only one call should be made (wiki page, not notes)
+        assert gitlab_client_mock.aget.call_count == 1
 
     @pytest.mark.asyncio
     async def test_validation_error_no_resource_id(
