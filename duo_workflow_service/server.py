@@ -179,7 +179,7 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
             aiter(request_iterator)
         )
 
-        # tgao -2 workflow_definition 
+        # tgao -2 workflow_definition
         workflow_definition = start_workflow_request.startRequest.workflowDefinition
         unit_primitive = choose_unit_primitive(workflow_definition)
         legacy_unit_primitive = choose_legacy_unit_primitive(workflow_definition)
@@ -337,7 +337,7 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
 
         print("tgao0 workflow_class: \n")
         print(workflow_class)
-        log.info("tgao0 workflow_class=%s", workflow_class) 
+        log.info("tgao0 workflow_class=%s", workflow_class)
         invocation_metadata = dict(context.invocation_metadata())
 
         workflow: AbstractWorkflow = workflow_class(

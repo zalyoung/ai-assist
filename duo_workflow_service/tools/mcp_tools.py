@@ -9,6 +9,72 @@ from contract import contract_pb2
 from duo_workflow_service.executor.action import _execute_action
 from lib.internal_events.context import current_event_context
 
+# • Call Path
+#   - DuoWorkflowService.ExecuteWorkflow copies
+#     any MCP tools that GitLab Rails attached
+#     to the gRPC StartWorkflowRequest and passes
+#     them into the workflow when it instantiates
+#     it (duo_workflow_service/server.py:301-359).
+#   - AbstractWorkflow.__init__ turns
+#     those protobuf tool descriptions into
+#     runnable LangChain tool classes via
+#     convert_mcp_tools_to_langchain_tool_classes
+#     so they can be registered just like built-
+#     in tools (duo_workflow_service/workflows/
+#     abstract_workflow.py:100-144).
+#   - During tool registration the MCP classes
+#     are slotted into the synthetic run_mcp_tools
+#     privilege so agents can pick them up, but
+#     they still receive the standard ToolMetadata
+#     (outbox, GitLab HTTP client, etc.) like
+#     every other tool (duo_workflow_service/
+#     components/tools_registry.py:109-233).
+#
+#   How Semantic Code Search Executes
+#
+#   - The implementation of an MCP tool is
+#     the McpTool class: when the agent calls
+#     semantic_code_search it simply builds a
+#     contract_pb2.Action with the runMCPTool
+#     payload and hands it to _execute_action
+#     (duo_workflow_service/tools/mcp_tools.py:13-
+#     88).
+#   - _execute_action never performs HTTP itself;
+#     it enqueues the action on the workflow
+#     outbox, waits for the external executor to
+#     respond, and only unmarshals the plaintext
+#     body before returning (duo_workflow_service/
+#     executor/action.py:16-80).
+#   - The gRPC server’s send_events loop streams
+#     those queued actions (including runMCPTool)
+#     to the connected Duo Workflow Executor
+#     client (duo_workflow_service/server.py:364-
+#     415). That executor is the component that
+#     actually makes the HTTP call to the GitLab
+#     Rails MCP Tools API (e.g., to trigger
+#     semantic_code_search) and then pushes the
+#     response back over the stream.
+#
+#   Answer to Your Question
+#
+#   - There is no place in this repository where
+#     semantic_code_search (or any MCP tool)
+#     directly issues a Rails REST call; the
+#     workflow service only packages the request
+#     and relays it over gRPC. The Rails API
+#     invocation happens inside the Duo Workflow
+#     Executor (Go service) that consumes the
+#     runMCPTool action, not inside Duo Workflow
+#     Service itself.
+#   - Direct GitLab Rails calls only exist
+#     for “classic” tools that inherit from
+#     DuoBaseTool and use GitlabHttpClient;
+#     MCP tools intentionally bypass that and
+#     rely on the executor so Rails stays in
+#     charge of defining and serving the tool
+#     implementations.
+
+
 
 class McpTool(BaseTool):
     """A tool that executes MCP (Model Control Protocol) operations asynchronously."""
