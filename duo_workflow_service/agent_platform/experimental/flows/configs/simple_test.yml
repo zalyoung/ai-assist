@@ -1,0 +1,47 @@
+---
+version: "experimental"
+environment: ambient
+
+components:
+  - name: "context_reader"
+    type: DeterministicStepComponent
+    tool_name: "get_project"
+    inputs:
+      - from: "context:goal"
+        as: "url"
+    ui_log_events:
+      - "on_tool_execution_success"
+      - "on_tool_execution_failed"
+
+  - name: "simple_agent"
+    type: AgentComponent
+    prompt_id: "workflow/context_builder"
+    prompt_version: "^1.0.0"
+    inputs:
+      - from: "context:goal"
+        as: "goal"
+      - from: "context:context_reader.tool_responses"
+        as: "project_info"
+    toolset:
+      - "get_project"
+      - "read_file"
+      - "list_dir"
+    ui_log_events:
+      - "on_agent_final_answer"
+      - "on_tool_execution_success"
+      - "on_tool_execution_failed"
+
+routers:
+  - from: "context_reader"
+    to: "simple_agent"
+  - from: "simple_agent"
+    to: "end"
+
+flow:
+  entry_point: "context_reader"
+  inputs:
+    - category: goal
+      input_schema:
+        goal:
+          type: string
+          description: The goal or task to accomplish
