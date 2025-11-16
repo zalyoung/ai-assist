@@ -1,0 +1,70 @@
+version: "experimental"
+environment: remote
+
+components:
+  - name: "fetch_merge_requests"
+    type: DeterministicStepComponent
+    inputs:
+      - from: "19"
+        as: "project_id"
+        literal: true
+      - from: "merged"
+        as: "state"
+        literal: true
+      - from: "2025-11-12T08:00:00Z"
+        as: "updated_after"
+        literal: true
+    tool_name: "gitlab_merge_request_search"
+    ui_log_events: [ ]
+  - name: "read_merge_requests"
+    type: AgentComponent
+    prompt_id: "read_merge_requests"
+    toolset: ["list_merge_request_diffs"]
+    inputs:
+      - from: "19"
+        as: "project_id"
+        literal: true
+      - from: "context:fetch_merge_requests.tool_responses"
+        as: "merge_requests"
+
+
+routers:
+  - from: "fetch_merge_requests"
+    to: "read_merge_requests"
+  - from: "read_merge_requests"
+    to: "end"
+
+flow:
+  entry_point: "fetch_merge_requests"
+#  inputs:
+#    - category: agent_platform_standard_context
+#      input_schema:
+#        workload_branch:
+#          type: string
+#          description: The workload branch for the GitLab Merge Request
+#        primary_branch:
+#          type: string
+#          description: Merge Request target branch
+#        session_owner_id:
+#          type: string
+#          description: Human user's ID that initiated the flow
+
+
+prompts:
+  - prompt_id: "read_merge_requests"
+    model:
+      params:
+        model_class_provider: litellm
+        max_tokens: 32_768
+    unit_primitives:
+      - duo_workflow_execute_workflow
+    prompt_template:
+      system: "You're a professional GitLab merge request summarizer. For All the merge requests (MRs) provided, use the `list_merge_request_diffs` to get the diffs, and summarize the code changes with the title and the description."
+      user: "project_id: {{ project_id }}. <MRs>{{ merge_requests }}</MRs>"
+      placeholder: history
+    params:
+      # Overriding the `AIGW_GOOGLE_CLOUD_PLATFORM__PROJECT` config, since Claude models
+      # is only available in a handful of regions. See
+      # https://cloud.google.com/vertex-ai/generative-ai/docs/learn/locations#genai-partner-models
+      vertex_location: global
+      timeout: 60

@@ -514,6 +514,10 @@ class ListMergeRequestInput(ProjectResourceInput):
         default=None,
         description="Filter by scope: 'created_by_me', 'assigned_to_me', or 'all'.",
     )
+    updated_after: Optional[str] = Field(
+        default=None,
+        description="TODO",
+    )
 
 
 class ListMergeRequest(DuoBaseTool):
@@ -566,6 +570,7 @@ class ListMergeRequest(DuoBaseTool):
             "labels",
             "search",
             "scope",
+            "updated_after",
         ]
 
         for param in optional_params:

@@ -257,15 +257,15 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
         duo_workflow_metrics.count_agent_platform_receive_start_counter(
             flow_type=workflow_type
         )
-        internal_event_client.track_event(
-            event_name=EventEnum.RECEIVE_START_REQUEST.value,
-            additional_properties=InternalEventAdditionalProperties(
-                label=EventLabelEnum.WORKFLOW_RECEIVE_START_REQUEST_LABEL.value,
-                property=EventPropertyEnum.WORKFLOW_ID.value,
-                value=workflow_id,
-            ),
-            category=workflow_type.value,
-        )
+        # internal_event_client.track_event(
+        #     event_name=EventEnum.RECEIVE_START_REQUEST.value,
+        #     additional_properties=InternalEventAdditionalProperties(
+        #         label=EventLabelEnum.WORKFLOW_RECEIVE_START_REQUEST_LABEL.value,
+        #         property=EventPropertyEnum.WORKFLOW_ID.value,
+        #         value=workflow_id,
+        #     ),
+        #     category=workflow_type.value,
+        # )
 
         goal = start_workflow_request.startRequest.goal
 
@@ -300,7 +300,7 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
         )
 
         workflow_class: FlowFactory = resolve_workflow_class(
-            workflow_definition, flow_config, flow_config_schema_version
+            "project_activity/experimental", flow_config, flow_config_schema_version
         )
 
         invocation_metadata = dict(context.invocation_metadata())
