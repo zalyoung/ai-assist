@@ -1,11 +1,10 @@
-from typing import Any, Optional
-
 from fastapi import APIRouter, status
 from gitlab_cloud_connector import GitLabUnitPrimitive
 from pydantic import BaseModel
 from starlette.responses import JSONResponse
 
 from ai_gateway.model_selection import ModelSelectionConfig
+from ai_gateway.model_selection.types import DeprecationInfo
 
 router = APIRouter()
 
@@ -14,7 +13,7 @@ class _GetModelResponseModel(BaseModel):
     name: str
     identifier: str
     provider: str | None = None
-    deprecation: Optional[dict[str, Any]] = None
+    deprecation: DeprecationInfo | None = None
 
 
 class _GetModelResponseUnitPrimitive(BaseModel):
@@ -54,4 +53,4 @@ async def get_models():
         ],
     )
 
-    return JSONResponse(content=response.model_dump())
+    return JSONResponse(content=response.model_dump(mode="json"))

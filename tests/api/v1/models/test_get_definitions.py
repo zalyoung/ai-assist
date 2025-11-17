@@ -46,7 +46,10 @@ def mock_model_config_fixture():
                 name="Model 3",
                 gitlab_identifier="model3",
                 params={},
-                deprecation={"date": "2025-10-28", "removal_version": "18.8"},
+                deprecation={
+                    "deprecation_date": "2025-10-28",
+                    "removal_version": "18.8",
+                },
             ),
         }
         mock_configs.get_unit_primitive_config.return_value = [
@@ -105,7 +108,7 @@ def test_get_models_returns_correct_data(mock_model_config, client):
         "name": "Model 3",
         "identifier": "model3",
         "provider": None,
-        "deprecation": {"date": "2025-10-28", "removal_version": "18.8"},
+        "deprecation": {"deprecation_date": "2025-10-28", "removal_version": "18.8"},
     }
     assert data["unit_primitives"][0] == {
         "feature_setting": "config1",
