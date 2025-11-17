@@ -1,5 +1,5 @@
 ---
-name: Claude 3 Refactor Code agent
+name: Vertex AI Refactor Code agent
 model:
   params:
     model_class_provider: litellm
