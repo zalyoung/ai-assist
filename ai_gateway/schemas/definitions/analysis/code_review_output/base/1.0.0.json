@@ -1,0 +1,49 @@
+{
+  "title": "code_review_response_tool",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "Overall summary of the code review"
+    },
+    "issues_found": {
+      "type": "array",
+      "description": "List of issues found during the review",
+      "items": {
+        "type": "object",
+        "properties": {
+          "severity": {
+            "type": "string",
+            "description": "Severity level of the issue",
+            "enum": ["critical", "major", "minor", "info"]
+          },
+          "description": {
+            "type": "string",
+            "description": "Description of the issue"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "Path to the file containing the issue"
+          },
+          "line_number": {
+            "type": "integer",
+            "description": "Line number where the issue occurs"
+          }
+        },
+        "required": ["severity", "description", "file_path"]
+      }
+    },
+    "recommendations": {
+      "type": "array",
+      "description": "List of recommendations for improvement",
+      "items": {
+        "type": "string"
+      }
+    },
+    "overall_score": {
+      "type": "integer",
+      "description": "Overall code quality score from 1 to 10"
+    }
+  },
+  "required": ["summary", "issues_found", "overall_score"]
+}

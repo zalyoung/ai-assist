@@ -68,11 +68,17 @@ class AgentComponent(BaseComponent):
 
     prompt_id: str
     prompt_version: Optional[str] = None
+    response_schema_id: Optional[str] = None
+    response_schema_version: Optional[str] = None
     toolset: Toolset
 
     prompt_registry: LocalPromptRegistry | InMemoryPromptRegistry = Provide[
         ContainerApplication.pkg_prompts.prompt_registry
     ]
+    schema_registry: Annotated[
+        "LocalSchemaRegistry | InMemorySchemaRegistry",
+        Provide[ContainerApplication.pkg_schemas.schema_registry],
+    ] = None  # type: ignore[assignment]
     internal_event_client: InternalEventsClient = Provide[
         ContainerApplication.internal_event.client
     ]
@@ -100,8 +106,16 @@ class AgentComponent(BaseComponent):
         if not last_message.tool_calls:
             raise RoutingError(f"Tool calls not found for component {self.name}")
 
+        # Determine the final response tool title
+        final_response_tool_title = AgentFinalOutput.tool_title
+        if self.response_schema_id and hasattr(self, "_final_output_model"):
+            final_response_tool_title = (
+                self._final_output_model.model_config.get("title")
+                or self._final_output_model.__name__
+            )
+
         if any(
-            tool_call["name"] == AgentFinalOutput.tool_title
+            tool_call["name"] == final_response_tool_title
             for tool_call in last_message.tool_calls
         ):
             return f"{self.name}#final_response"
@@ -111,7 +125,22 @@ class AgentComponent(BaseComponent):
         return f"{self.name}#agent"
 
     def attach(self, graph: StateGraph, router: RouterProtocol) -> None:
-        tools = self.toolset.bindable + [AgentFinalOutput]
+        # Load custom schema if response_schema_id is provided
+        if self.response_schema_id:
+            from ai_gateway.schemas import LocalSchemaRegistry, InMemorySchemaRegistry
+
+            if not isinstance(
+                self.schema_registry, (LocalSchemaRegistry, InMemorySchemaRegistry)
+            ):
+                raise ValueError("schema_registry must be provided when using response_schema_id")
+            final_output_model = self.schema_registry.get(
+                self.response_schema_id, self.response_schema_version
+            )
+            self._final_output_model = final_output_model
+        else:
+            final_output_model = AgentFinalOutput
+
+        tools = self.toolset.bindable + [final_output_model]
         tool_choice = "any"  # make sure the LLM always uses a tool to respond.
 
         prompt = self.prompt_registry.get(
@@ -130,6 +159,7 @@ class AgentComponent(BaseComponent):
             flow_id=self.flow_id,
             flow_type=self.flow_type,
             internal_event_client=self.internal_event_client,
+            final_output_model=final_output_model,
         )
         node_tools = ToolNode(
             name=f"{self.name}#tools",
@@ -154,6 +184,7 @@ class AgentComponent(BaseComponent):
                     events_class=UILogEventsAgent, ui_role_as=self.ui_role_as
                 ),
             ),
+            final_output_model=final_output_model,
         )
 
         graph.add_node(self.__entry_hook__(), node_agent.run)
