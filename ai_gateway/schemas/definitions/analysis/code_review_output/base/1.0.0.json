@@ -1,0 +1,48 @@
+{
+  "title": "code_review_output_tool",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "A brief summary of the code review findings"
+    },
+    "issues_found": {
+      "type": "array",
+      "description": "List of issues identified in the code",
+      "items": {
+        "type": "object",
+        "properties": {
+          "severity": {
+            "type": "string",
+            "description": "Severity level: critical, high, medium, low"
+          },
+          "description": {
+            "type": "string",
+            "description": "Description of the issue"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "Path to the file containing the issue"
+          },
+          "line_number": {
+            "type": "integer",
+            "description": "Line number where the issue occurs"
+          }
+        },
+        "required": ["severity", "description", "file_path", "line_number"]
+      }
+    },
+    "recommendations": {
+      "type": "array",
+      "description": "List of recommendations for improvement",
+      "items": {
+        "type": "string"
+      }
+    },
+    "overall_score": {
+      "type": "integer",
+      "description": "Overall code quality score from 1 to 10"
+    }
+  },
+  "required": ["summary", "issues_found", "recommendations", "overall_score"]
+}

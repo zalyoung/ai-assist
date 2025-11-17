@@ -61,6 +61,8 @@ needed to complete its task.
 
 - **prompt_version**: Semantic version constraint (e.g., `"^1.0.0"`). If omitted or `null`, uses locally defined prompt
   from flow YAML.
+- **response_schema_id**: ID of the JSON schema from the schema registry that defines the structure of the agent's final response (e.g., `"general/structured_response"`, `"analysis/code_review_output"`). If omitted, uses the default `AgentFinalOutput` model with a single `final_response` string field.
+- **response_schema_version**: Semantic version constraint for the response schema (e.g., `"^1.0.0"`). If omitted or `null`, uses the default version from the schema registry.
 - **inputs**: List of input data sources (default: `["context:goal"]`)
 - **toolset**: List of tools available to the agent
 - **ui_log_events**: UI logging configuration
@@ -165,6 +167,113 @@ found [here](../aigw_prompt_registry.md#ai-gateway-prompt-configuration-referenc
 
 For detailed information about prompt templates and placeholder configuration, see
 the [AI Gateway Prompt Registry Documentation](../aigw_prompt_registry.md#message-placeholders).
+
+#### Custom Response Schemas
+
+By default, AgentComponent uses a simple response model with a single `final_response` string field. However, you can customize the structure of the agent's final output by specifying a `response_schema_id` that references a JSON schema from the schema registry.
+
+Custom response schemas enable:
+
+- **Structured Outputs**: Define complex response structures with multiple fields, nested objects, and arrays
+- **Type Validation**: Ensure the agent's response conforms to your expected schema
+- **Semantic Clarity**: Make the agent's output more meaningful and easier to process by downstream components
+- **Reusability**: Share common response schemas across multiple flows
+
+##### Schema Registry Structure
+
+Response schemas are stored in the schema registry at `ai_gateway/schemas/definitions/` following this structure:
+
+```
+ai_gateway/schemas/definitions/
+├── general/
+│   └── structured_response/
+│       └── base/
+│           └── 1.0.0.json
+└── analysis/
+    └── code_review_output/
+        └── base/
+            └── 1.0.0.json
+```
+
+Each schema is a JSON Schema document that defines the structure, types, and validation rules for the response.
+
+##### Example: Code Review Output Schema
+
+Here's an example of a custom response schema for code review results (`analysis/code_review_output/base/1.0.0.json`):
+
+```json
+{
+  "title": "code_review_output_tool",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "A brief summary of the code review findings"
+    },
+    "issues_found": {
+      "type": "array",
+      "description": "List of issues identified in the code",
+      "items": {
+        "type": "object",
+        "properties": {
+          "severity": {"type": "string", "description": "Severity level: critical, high, medium, low"},
+          "description": {"type": "string", "description": "Description of the issue"},
+          "file_path": {"type": "string", "description": "Path to the file containing the issue"},
+          "line_number": {"type": "integer", "description": "Line number where the issue occurs"}
+        },
+        "required": ["severity", "description", "file_path", "line_number"]
+      }
+    },
+    "recommendations": {
+      "type": "array",
+      "description": "List of recommendations for improvement",
+      "items": {"type": "string"}
+    },
+    "overall_score": {
+      "type": "integer",
+      "description": "Overall code quality score from 1 to 10"
+    }
+  },
+  "required": ["summary", "issues_found", "recommendations", "overall_score"]
+}
+```
+
+##### Using Custom Response Schemas
+
+To use a custom response schema in your AgentComponent:
+
+```yaml
+components:
+    - name: "code_reviewer"
+      type: AgentComponent
+      prompt_id: "code_review_assistant"
+      prompt_version: "^1.0.0"
+      response_schema_id: "analysis/code_review_output"
+      response_schema_version: "^1.0.0"
+      inputs: ["context:goal"]
+      toolset: ["read_file", "list_dir", "get_merge_request"]
+```
+
+The agent will now be required to provide its final response in the structured format defined by the schema, with all the specified fields properly typed and validated.
+
+##### Schema Versioning
+
+Like prompts, response schemas support semantic versioning:
+
+- **Exact version**: `"1.0.0"` - Use a specific version
+- **Version constraint**: `"^1.0.0"` - Use the latest compatible version (e.g., 1.x.x)
+- **Default version**: `null` or omitted - Use the default version from the registry
+
+##### Backward Compatibility
+
+If you don't specify `response_schema_id`, the AgentComponent uses the default `AgentFinalOutput` model:
+
+```python
+class AgentFinalOutput(BaseModel):
+    final_response: str  # The final response to the user
+```
+
+This ensures existing flows continue to work without modification.
 
 #### Inputs
 
