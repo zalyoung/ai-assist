@@ -430,6 +430,20 @@ class TestToolNode:
         assert len(tool_messages) == 1
         assert isinstance(tool_messages[0], ToolMessage)
 
+    @pytest.mark.asyncio
+    async def test_run_disables_implicit_tool_error_handling(
+        self,
+        tool_node,
+        flow_state_with_tool_calls,
+        mock_tool,
+    ):
+        """Test that implicit error handling is disabled for tools."""
+        # Execute the tool node
+        await tool_node.run(flow_state_with_tool_calls)
+
+        # Verify that handle_tool_error was set to False
+        assert mock_tool.handle_tool_error is False
+
 
 class TestToolNodeSecurity:
     """Test suite for ToolNode security functionality."""
