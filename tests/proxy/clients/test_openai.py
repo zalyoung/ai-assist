@@ -5,17 +5,18 @@ import pytest
 from fastapi import status
 
 from ai_gateway.proxy.clients.openai import OpenAIProxyClient
+from ai_gateway.proxy.clients.token_usage import TokenUsage
 
 
-@pytest.fixture
-def openai_client(async_client_factory, limits, monkeypatch):
+@pytest.fixture(name="openai_client")
+def openai_client_fixture(async_client_factory, limits, monkeypatch):
     """Fixture to create an OpenAIProxyClient instance."""
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     return OpenAIProxyClient(async_client_factory(), limits)
 
 
-@pytest.fixture
-def request_params():
+@pytest.fixture(name="request_params")
+def request_params_fixture():
     """Fixture for common request parameters."""
     return {
         "model": "gpt-5",
@@ -25,8 +26,8 @@ def request_params():
     }
 
 
-@pytest.fixture
-def completion_request_params():
+@pytest.fixture(name="completion_request_params")
+def completion_request_params_fixture():
     """Fixture for completion API request parameters."""
     return {
         "model": "gpt-5",
@@ -37,8 +38,8 @@ def completion_request_params():
     }
 
 
-@pytest.fixture
-def request_headers():
+@pytest.fixture(name="request_headers")
+def request_headers_fixture():
     """Fixture for common request headers."""
     return {
         "accept": "application/json",
@@ -153,7 +154,7 @@ async def test_missing_model_in_request(
     with pytest.raises(fastapi.HTTPException) as excinfo:
         await openai_client.proxy(
             request_factory(
-                request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
+                request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
                 request_body=json.dumps(request_params_no_model).encode("utf-8"),
                 request_headers=request_headers,
             )
@@ -179,7 +180,7 @@ async def test_unsupported_model(
     with pytest.raises(fastapi.HTTPException) as excinfo:
         await openai_client.proxy(
             request_factory(
-                request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
+                request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
                 request_body=json.dumps(request_params_unsupported).encode("utf-8"),
                 request_headers=request_headers,
             )
@@ -202,12 +203,12 @@ async def test_missing_api_key(
     # Remove the API key from environment
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    openai_client = OpenAIProxyClient(async_client_factory(), limits)
+    openai_client_local = OpenAIProxyClient(async_client_factory(), limits)
 
     with pytest.raises(fastapi.HTTPException) as excinfo:
-        await openai_client.proxy(
+        await openai_client_local.proxy(
             request_factory(
-                request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
+                request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
                 request_body=json.dumps(request_params).encode("utf-8"),
                 request_headers=request_headers,
             )
@@ -233,7 +234,7 @@ async def test_stream_flag_extraction(
 
     response = await openai_client.proxy(
         request_factory(
-            request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
+            request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
             request_body=json.dumps(stream_params).encode("utf-8"),
             request_headers=request_headers,
         )
@@ -250,7 +251,7 @@ async def test_stream_flag_extraction(
 
     response = await openai_client.proxy(
         request_factory(
-            request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
+            request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
             request_body=json.dumps(no_stream_params).encode("utf-8"),
             request_headers=request_headers,
         )
@@ -270,7 +271,7 @@ async def test_invalid_json_body(
     with pytest.raises(fastapi.HTTPException) as excinfo:
         await openai_client.proxy(
             request_factory(
-                request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
+                request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
                 request_body=b"invalid json",
                 request_headers=request_headers,
             )
@@ -278,3 +279,221 @@ async def test_invalid_json_body(
 
     assert excinfo.value.status_code == status.HTTP_400_BAD_REQUEST
     assert excinfo.value.detail == "Invalid JSON"
+
+
+class TestOpenAITokenUsageExtraction:
+
+    @pytest.fixture(name="openai_client_for_usage")
+    def openai_usage_client(self, async_client_factory, limits, monkeypatch):
+        """Fixture to create an OpenAIProxyClient instance for usage tests."""
+        monkeypatch.setenv("OPENAI_API_KEY", "test")
+        return OpenAIProxyClient(async_client_factory(), limits)
+
+    @pytest.mark.parametrize(
+        (
+            "endpoint,response_body,expected_input,expected_output,"
+            "expected_total,expected_cache_read,expected_cache_creation"
+        ),
+        [
+            # Complete response with all fields
+            (
+                "/v1/chat/completions",
+                {
+                    "id": "chatcmpl-123",
+                    "object": "chat.completion",
+                    "usage": {
+                        "prompt_tokens": 10,
+                        "completion_tokens": 20,
+                        "total_tokens": 30,
+                    },
+                },
+                10,
+                20,
+                30,
+                0,
+                0,
+            ),
+            # Missing total_tokens (auto-computed)
+            (
+                "/v1/chat/completions",
+                {"usage": {"prompt_tokens": 15, "completion_tokens": 25}},
+                15,
+                25,
+                40,
+                0,
+                0,
+            ),
+            # Missing usage field entirely
+            (
+                "/v1/chat/completions",
+                {"id": "chatcmpl-123", "object": "chat.completion"},
+                0,
+                0,
+                0,
+                0,
+                0,
+            ),
+            # Zero tokens
+            (
+                "/v1/chat/completions",
+                {
+                    "usage": {
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "total_tokens": 0,
+                    }
+                },
+                0,
+                0,
+                0,
+                0,
+                0,
+            ),
+            # Partial fields (only prompt_tokens)
+            (
+                "/v1/chat/completions",
+                {"usage": {"prompt_tokens": 100}},
+                100,
+                0,
+                100,
+                0,
+                0,
+            ),
+            # Completions endpoint
+            (
+                "/v1/completions",
+                {
+                    "id": "cmpl-123",
+                    "object": "text_completion",
+                    "usage": {
+                        "prompt_tokens": 5,
+                        "completion_tokens": 10,
+                        "total_tokens": 15,
+                    },
+                },
+                5,
+                10,
+                15,
+                0,
+                0,
+            ),
+            # Embeddings endpoint (no completion tokens)
+            (
+                "/v1/embeddings",
+                {
+                    "object": "list",
+                    "data": [],
+                    "usage": {"prompt_tokens": 8, "total_tokens": 8},
+                },
+                8,
+                0,
+                8,
+                0,
+                0,
+            ),
+            # With cached tokens
+            (
+                "/v1/chat/completions",
+                {
+                    "usage": {
+                        "prompt_tokens": 100,
+                        "completion_tokens": 50,
+                        "total_tokens": 150,
+                        "prompt_tokens_details": {"cached_tokens": 30},
+                    }
+                },
+                100,
+                50,
+                150,
+                30,
+                0,
+            ),
+            # Without cached tokens
+            (
+                "/v1/chat/completions",
+                {
+                    "usage": {
+                        "prompt_tokens": 100,
+                        "completion_tokens": 50,
+                        "total_tokens": 150,
+                    }
+                },
+                100,
+                50,
+                150,
+                0,
+                0,
+            ),
+            # Empty prompt_tokens_details
+            (
+                "/v1/chat/completions",
+                {
+                    "usage": {
+                        "prompt_tokens": 100,
+                        "completion_tokens": 50,
+                        "prompt_tokens_details": {},
+                    }
+                },
+                100,
+                50,
+                150,
+                0,
+                0,
+            ),
+            # Invalid prompt_tokens_details (ignored gracefully)
+            (
+                "/v1/chat/completions",
+                {
+                    "usage": {
+                        "prompt_tokens": 100,
+                        "completion_tokens": 50,
+                        "prompt_tokens_details": "invalid",
+                    }
+                },
+                100,
+                50,
+                150,
+                0,
+                0,
+            ),
+        ],
+    )
+    def test_extract_token_usage(
+        self,
+        openai_client_for_usage,
+        endpoint,
+        response_body,
+        expected_input,
+        expected_output,
+        expected_total,
+        expected_cache_read,
+        expected_cache_creation,
+    ):
+        usage = openai_client_for_usage._extract_token_usage(endpoint, response_body)
+
+        assert isinstance(usage, TokenUsage)
+        assert usage.input_tokens == expected_input
+        assert usage.output_tokens == expected_output
+        assert usage.total_tokens == expected_total
+        assert usage.cache_read_input_tokens == expected_cache_read
+        assert usage.cache_creation_input_tokens == expected_cache_creation
+
+    @pytest.mark.parametrize(
+        "response_body",
+        [
+            None,
+            {"usage": None},
+            {"usage": "invalid"},
+        ],
+    )
+    def test_extract_token_usage_invalid_response(
+        self, openai_client_for_usage, response_body
+    ):
+        """Test extracting token usage from invalid response raises exception."""
+        with pytest.raises(fastapi.HTTPException) as excinfo:
+            openai_client_for_usage._extract_token_usage(
+                "/v1/chat/completions", response_body
+            )
+
+        assert excinfo.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+        assert "Failed to extract token usage" in excinfo.value.detail

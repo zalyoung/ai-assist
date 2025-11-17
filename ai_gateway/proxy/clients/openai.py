@@ -5,6 +5,7 @@ import fastapi
 from fastapi import status
 
 from ai_gateway.proxy.clients.base import BaseProxyClient
+from ai_gateway.proxy.clients.token_usage import TokenUsage
 
 
 class OpenAIProxyClient(BaseProxyClient):
@@ -55,20 +56,54 @@ class OpenAIProxyClient(BaseProxyClient):
     def _extract_stream_flag(self, upstream_path: str, json_body: typing.Any) -> bool:
         return json_body.get("stream", False)
 
-    def _update_headers_to_upstream(self, headers_to_upstream: typing.Any) -> None:
-        try:
-            api_key = os.environ["OPENAI_API_KEY"]
-            if not api_key:
-                raise fastapi.HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="Server configuration error: API key not set",
-                )
+    def _extract_token_usage(
+        self, upstream_path: str, json_body: typing.Any
+    ) -> TokenUsage:
+        """Extract token usage from OpenAI response.
 
-            headers_to_upstream["Authorization"] = (
-                f"Bearer {os.environ['OPENAI_API_KEY']}"
+        OpenAI response format:
+        {
+            "usage": {
+                "prompt_tokens": 10,
+                "completion_tokens": 20,
+                "total_tokens": 30,
+                "prompt_tokens_details": {
+                    "cached_tokens": 5
+                }
+            }
+        }
+        """
+        try:
+            if not isinstance(json_body, dict):
+                raise ValueError("Response body must be a dictionary")
+
+            usage = json_body.get("usage", {})
+            if not isinstance(usage, dict):
+                raise ValueError("Usage field must be a dictionary")
+
+            prompt_tokens_details = usage.get("prompt_tokens_details", {})
+            cached_tokens = 0
+            if isinstance(prompt_tokens_details, dict):
+                cached_tokens = prompt_tokens_details.get("cached_tokens", 0)
+
+            return TokenUsage(
+                input_tokens=usage.get("prompt_tokens", 0),
+                output_tokens=usage.get("completion_tokens", 0),
+                total_tokens=usage.get("total_tokens"),
+                cache_read_input_tokens=cached_tokens,
             )
-        except KeyError:
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise fastapi.HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to extract token usage from response",
+            )
+
+    def _update_headers_to_upstream(self, headers_to_upstream: typing.Any) -> None:
+        api_key = os.getenv("OPENAI_API_KEY")
+        if not api_key:
             raise fastapi.HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="API key not found",
             )
+
+        headers_to_upstream["Authorization"] = f"Bearer {api_key}"
