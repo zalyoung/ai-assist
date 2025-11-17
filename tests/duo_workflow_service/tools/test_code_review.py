@@ -272,8 +272,10 @@ async def test_build_review_context_basic_success(
         side_effect=[
             GitLabHttpResponse(status_code=200, body=json.dumps(mr_data)),
             GitLabHttpResponse(status_code=200, body=json.dumps(diffs_data)),
+            GitLabHttpResponse(
+                status_code=404, body=json.dumps({"message": "404 Not Found"})
+            ),
             GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
-            Exception("Custom instructions not found"),
         ]
     )
     tool = BuildReviewMergeRequestContext(metadata=metadata)
@@ -321,6 +323,9 @@ async def test_build_review_context_only_diffs(
         side_effect=[
             GitLabHttpResponse(status_code=200, body=json.dumps(mr_data)),
             GitLabHttpResponse(status_code=200, body=json.dumps(diffs_data)),
+            GitLabHttpResponse(
+                status_code=404, body=json.dumps({"message": "404 Not Found"})
+            ),
         ]
     )
     tool = BuildReviewMergeRequestContext(metadata=metadata)
@@ -340,7 +345,7 @@ async def test_build_review_context_only_diffs(
 
     assert "<original_files>" not in response
     assert "<custom_instructions>" not in response
-    assert gitlab_client_mock.aget.call_count == 2
+    assert gitlab_client_mock.aget.call_count == 3
 
 
 @pytest.mark.asyncio
@@ -366,8 +371,8 @@ async def test_build_review_context_skips_large_files(
         side_effect=[
             GitLabHttpResponse(status_code=200, body=json.dumps(mr_data)),
             GitLabHttpResponse(status_code=200, body=json.dumps(diffs_data)),
-            GitLabHttpResponse(status_code=200, body=json.dumps(large_file_encoded)),
             Exception("Custom instructions not found"),
+            GitLabHttpResponse(status_code=200, body=json.dumps(large_file_encoded)),
         ]
     )
     tool = BuildReviewMergeRequestContext(metadata=metadata)
@@ -409,10 +414,10 @@ async def test_build_review_context_with_custom_instructions(
         side_effect=[
             GitLabHttpResponse(status_code=200, body=json.dumps(mr_data)),
             GitLabHttpResponse(status_code=200, body=json.dumps(diffs_data)),
-            GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
             GitLabHttpResponse(
                 status_code=200, body=json.dumps(custom_instructions_yaml)
             ),
+            GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
         ]
     )
     tool = BuildReviewMergeRequestContext(metadata=metadata)
@@ -444,8 +449,8 @@ async def test_build_review_context_with_url(
         side_effect=[
             GitLabHttpResponse(status_code=200, body=json.dumps(mr_data)),
             GitLabHttpResponse(status_code=200, body=json.dumps(diffs_data)),
-            GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
             Exception("Custom instructions not found"),
+            GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
         ]
     )
     tool = BuildReviewMergeRequestContext(metadata=metadata)
@@ -490,10 +495,10 @@ async def test_build_review_context_no_matching_custom_instructions(
         side_effect=[
             GitLabHttpResponse(status_code=200, body=json.dumps(mr_data)),
             GitLabHttpResponse(status_code=200, body=json.dumps(diffs_data)),
-            GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
             GitLabHttpResponse(
                 status_code=200, body=json.dumps(custom_instructions_yaml)
             ),
+            GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
         ]
     )
     tool = BuildReviewMergeRequestContext(metadata=metadata)
@@ -554,11 +559,11 @@ async def test_build_review_context_nested_vs_root_patterns(
         side_effect=[
             GitLabHttpResponse(status_code=200, body=json.dumps(mr_data)),
             GitLabHttpResponse(status_code=200, body=json.dumps(nested_diffs_data)),
-            GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
-            GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
             GitLabHttpResponse(
                 status_code=200, body=json.dumps(custom_instructions_yaml)
             ),
+            GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
+            GitLabHttpResponse(status_code=200, body=json.dumps(original_file_content)),
         ]
     )
     tool = BuildReviewMergeRequestContext(metadata=metadata)
