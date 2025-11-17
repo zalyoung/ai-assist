@@ -220,6 +220,7 @@ disable = [
 enable = [
   "unsafe-dependency-resolution",
   "direct-environment-variable-reference",
+  "useless-suppression",
 ]
 
 [tool.pylint.reports]
