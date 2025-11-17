@@ -14,6 +14,7 @@ class AnthropicProxyClient(BaseProxyClient):
     ALLOWED_UPSTREAM_PATHS = [
         "/v1/messages",
         "/v1/messages?beta=true",
+        "/v1/messages/count_tokens?beta=true",
     ]
 
     ALLOWED_HEADERS_TO_UPSTREAM = [
@@ -89,10 +90,11 @@ class AnthropicProxyClient(BaseProxyClient):
             )
 
     def _update_headers_to_upstream(self, headers_to_upstream: typing.Any) -> None:
-        api_key = os.getenv("ANTHROPIC_API_KEY")
-        if not api_key:
+        try:
+            headers_to_upstream["x-api-key"] = os.environ[
+                "ANTHROPIC_API_KEY"
+            ]  # pylint: disable=direct-environment-variable-reference
+        except KeyError:
             raise fastapi.HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="API key not found",
+                status_code=status.HTTP_400_BAD_REQUEST, detail="API key not found"
             )
-        headers_to_upstream["x-api-key"] = api_key

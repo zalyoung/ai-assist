@@ -42,6 +42,10 @@ def request_headers_fixture():
     [
         ("http://0.0.0.0:5052/v1/proxy/anthropic/v1/messages", 200),
         ("http://0.0.0.0:5052/v1/proxy/anthropic/v1/messages?beta=true", 200),
+        (
+            "http://0.0.0.0:5052/v1/proxy/anthropic/v1/messages/count_tokens?beta=true",
+            200,
+        ),
     ],
 )
 async def test_valid_proxy_requests(
@@ -97,6 +101,29 @@ async def test_invalid_proxy_requests(
 
     assert excinfo.value.status_code == expected_status
     assert excinfo.value.detail == expected_detail
+
+
+@pytest.mark.asyncio
+async def test_count_tokens_endpoint(
+    anthropic_client,
+    request_factory,
+    request_headers,
+):
+    count_tokens_request_body = {
+        "model": "claude-3-5-haiku-20241022",
+        "messages": [{"role": "user", "content": "Hi, how are you?"}],
+    }
+
+    response = await anthropic_client.proxy(
+        request_factory(
+            request_url="http://0.0.0.0:5052/v1/proxy/anthropic/v1/messages/count_tokens?beta=true",
+            request_body=json.dumps(count_tokens_request_body).encode("utf-8"),
+            request_headers=request_headers,
+        )
+    )
+
+    assert isinstance(response, fastapi.Response)
+    assert response.status_code == 200
 
 
 class TestAnthropicTokenUsageExtraction:
@@ -217,6 +244,32 @@ class TestAnthropicTokenUsageExtraction:
                 150,
                 0,
                 0,
+            ),
+            # Count tokens endpoint response
+            (
+                "/v1/messages/count_tokens?beta=true",
+                {"usage": {"input_tokens": 150}},
+                150,
+                0,
+                150,
+                0,
+                0,
+            ),
+            # Count tokens endpoint with cache metrics
+            (
+                "/v1/messages/count_tokens?beta=true",
+                {
+                    "usage": {
+                        "input_tokens": 200,
+                        "cache_creation_input_tokens": 50,
+                        "cache_read_input_tokens": 30,
+                    }
+                },
+                200,
+                0,
+                200,
+                50,
+                30,
             ),
         ],
     )

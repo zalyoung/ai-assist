@@ -99,11 +99,21 @@ class OpenAIProxyClient(BaseProxyClient):
             )
 
     def _update_headers_to_upstream(self, headers_to_upstream: typing.Any) -> None:
-        api_key = os.getenv("OPENAI_API_KEY")
-        if not api_key:
+        try:
+            api_key = os.environ[
+                "OPENAI_API_KEY"
+            ]  # pylint: disable=direct-environment-variable-reference
+            if not api_key:
+                raise fastapi.HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Server configuration error: API key not set",
+                )
+
+            headers_to_upstream["Authorization"] = (
+                f"Bearer {os.environ['OPENAI_API_KEY']}"  # pylint: disable=direct-environment-variable-reference
+            )
+        except KeyError:
             raise fastapi.HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="API key not found",
             )
-
-        headers_to_upstream["Authorization"] = f"Bearer {api_key}"
