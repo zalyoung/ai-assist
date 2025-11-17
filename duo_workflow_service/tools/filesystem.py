@@ -376,7 +376,6 @@ class EditFileInput(BaseModel):
 
 class EditFile(DuoBaseTool):
     name: str = "edit_file"
-    # pylint: disable=line-too-long
     description: str = """Use this tool to edit an existing file.
 
 IMPORTANT:
