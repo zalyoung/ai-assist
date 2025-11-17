@@ -9,7 +9,7 @@ from duo_workflow_service.agent_platform.v1.ui_log.base import (
 )
 from duo_workflow_service.entities import MessageTypeEnum, ToolStatus, UiChatLog
 
-__all__ = ["DefaultUILogWriter", "default_ui_log_writer_class"]
+__all__ = ["DefaultUILogWriter", "default_ui_log_writer_class", "final_answer_ui_log_writer_class"]
 
 
 class DefaultUILogWriter[E: BaseUILogEvents](BaseUILogWriter[E]):
@@ -54,4 +54,19 @@ def default_ui_log_writer_class[E: BaseUILogEvents](
         DefaultUILogWriter,
         events_class=events_class,
         ui_role_as=MessageTypeEnum(ui_role_as),
+    )
+
+
+def final_answer_ui_log_writer_class[E: BaseUILogEvents](
+    events_class: type[E]
+) -> Callable[[UILogCallback], DefaultUILogWriter[E]]:
+    """Create a UI log writer class specifically for final answer events.
+    
+    This writer uses MessageTypeEnum.AGENT_FINAL_ANSWER instead of MessageTypeEnum.AGENT
+    to distinguish final answer messages from regular agent reasoning messages.
+    """
+    return partial(
+        DefaultUILogWriter,
+        events_class=events_class,
+        ui_role_as=MessageTypeEnum.AGENT_FINAL_ANSWER,
     )

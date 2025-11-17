@@ -937,3 +937,60 @@ def test_get_messages_profile():
     roles, tokens = get_messages_profile(messages, token_counter=token_counter)
     assert roles == ["human", "ai-['tz3hKqej']", "tool-tz3hKqej"]
     assert tokens == pytest.approx(4742, abs=50)
+
+
+def test_message_type_enum_agent_final_answer():
+    """Test that the new AGENT_FINAL_ANSWER message type is properly defined."""
+    # Test that the enum value exists and has the correct string value
+    assert MessageTypeEnum.AGENT_FINAL_ANSWER == "agent_final_answer"
+    
+    # Test that it can be used in UiChatLog
+    ui_log: UiChatLog = {
+        "message_type": MessageTypeEnum.AGENT_FINAL_ANSWER,
+        "message_sub_type": None,
+        "content": "This is a final answer message",
+        "timestamp": "2024-01-01T10:00:00Z",
+        "status": None,
+        "correlation_id": None,
+        "tool_info": None,
+        "additional_context": None,
+    }
+    
+    assert ui_log["message_type"] == "agent_final_answer"
+
+
+def test_ui_chat_log_reducer_with_agent_final_answer():
+    """Test that the UI chat log reducer works with AGENT_FINAL_ANSWER message type."""
+    current: List[UiChatLog] = [
+        {
+            "message_type": MessageTypeEnum.AGENT,
+            "message_sub_type": None,
+            "content": "regular agent message",
+            "timestamp": "2024-01-01T10:00:00Z",
+            "status": None,
+            "correlation_id": None,
+            "tool_info": None,
+            "additional_context": None,
+        }
+    ]
+
+    new: Optional[List[UiChatLog]] = [
+        {
+            "message_type": MessageTypeEnum.AGENT_FINAL_ANSWER,
+            "message_sub_type": None,
+            "content": "final answer message",
+            "timestamp": "2024-01-01T10:01:00Z",
+            "status": None,
+            "correlation_id": None,
+            "tool_info": None,
+            "additional_context": None,
+        }
+    ]
+
+    result = _ui_chat_log_reducer(current, new)
+
+    assert len(result) == 2
+    assert result[0]["message_type"] == MessageTypeEnum.AGENT
+    assert result[0]["content"] == "regular agent message"
+    assert result[1]["message_type"] == MessageTypeEnum.AGENT_FINAL_ANSWER
+    assert result[1]["content"] == "final answer message"

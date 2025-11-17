@@ -207,7 +207,9 @@ For example, you might route to different components based on whether the agent'
 The AgentComponent supports the following UI log events that can be specified in the `ui_log_events` configuration:
 
 - **on_agent_final_answer**: Logged when the agent produces its final response. This event captures the agent's
-  conclusion or final output and displays it in the UI.
+  conclusion or final output and displays it in the UI. Messages logged with this event use the `agent_final_answer` 
+  message type to distinguish them from regular agent reasoning messages, enabling the frontend to implement 
+  different display modes (e.g., a "concise" view showing only final answers).
 - **on_tool_execution_success**: Logged when a tool is successfully executed by the agent. This shows users what actions
   the agent took and their successful results.
 - **on_tool_execution_failed**: Logged when a tool execution fails. This provides error information and helps with
