@@ -84,7 +84,8 @@ class HandoverAgent:
 
         # make sure that there are no pending tool calls
         if len(handover_calls) > 0 and handover_calls[-1]["args"].get("summary"):
-            summary = handover_calls[-1]["args"]["summary"]
+            handover_call = handover_calls[-1]
+            summary = handover_call["args"]["summary"]
 
             if summary:
                 ui_chat_logs.append(
@@ -99,7 +100,9 @@ class HandoverAgent:
                         additional_context=None,
                     )
                 )
-                return AIMessage(content=summary)
+                # Preserve the entire handover tool call including mock_execution_id
+                # This ensures AgenticMock can extract the ID and reuse the ResponseHandler
+                return AIMessage(content=summary, tool_calls=[handover_call])
 
         return None
 

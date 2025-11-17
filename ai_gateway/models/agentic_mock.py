@@ -52,8 +52,10 @@ Usage examples:
 
 import asyncio
 import json
+import re
 import structlog
 import time
+import uuid
 import xml.etree.ElementTree as ET
 
 from pathlib import Path
@@ -66,6 +68,10 @@ from langchain_core.messages.tool import ToolCall
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 
 log = structlog.stdlib.get_logger("agentic_mock")
+
+# Workflow-scoped response handlers to ensure agents in the same workflow share responses
+# while keeping different concurrent workflows isolated
+_workflow_response_handlers: dict[str, 'ResponseHandler'] = {}
 
 class Response(NamedTuple):
     content: str
@@ -82,16 +88,89 @@ class ResponseHandler:
     _file_cache: dict[str, str] = {}
 
     def __init__(self, messages: list[BaseMessage]):
+        # Extract mock execution ID from previous AI messages if it exists
+        # This allows all agents in the same workflow to share the same ResponseHandler
+        self.mock_execution_id = self._extract_mock_execution_id_from_messages(messages)
+
         self.content = self._get_user_input(messages)
+        log.info("Extracted goal content",
+                content_length=len(self.content) if self.content else 0,
+                has_goal_tags="<goal>" in (self.content or ""),
+                goal_preview=self.content[:200] if self.content else None,
+                goal_hash=hash(self.content) if self.content else None,
+                mock_execution_id=self.mock_execution_id)
         self.template_vars = self._extract_template_variables()
         self.jinja_env = self._create_jinja_environment()
         self.responses: list[Response] = (
             self._parse_all_responses() if self.content else []
         )
+        log.info("ResponseHandler initialized", total_responses=len(self.responses), mock_execution_id=self.mock_execution_id)
         self.current_index = 0
+
+    def _extract_mock_execution_id_from_messages(self, messages: list[BaseMessage]) -> str:
+        """Extract mock execution ID from previous messages, or generate a new one.
+
+        The mock execution ID is injected in two places:
+        1. As an HTML comment in AI/Human message content: <!-- mock_execution_id: <uuid> -->
+        2. In handover tool call arguments: {"mock_execution_id": "<uuid>", ...}
+
+        When subsequent agents receive the messages, they can extract this ID to ensure
+        all agents in the same workflow share the same ResponseHandler.
+
+        Returns:
+            The mock execution ID (either extracted from previous message or newly generated)
+        """
+        # Search through messages in reverse order to find the most recent message with an ID
+        pattern = r'<!-- mock_execution_id: ([a-f0-9\-]+) -->'
+
+        for message in reversed(messages):
+            if isinstance(message, AIMessage):
+                # First, check tool calls for handover_tool with mock_execution_id
+                if hasattr(message, 'tool_calls') and message.tool_calls:
+                    for tool_call in message.tool_calls:
+                        if tool_call.get("name") == "handover_tool":
+                            args = tool_call.get("args", {})
+                            if "mock_execution_id" in args:
+                                existing_id = args["mock_execution_id"]
+                                log.debug("Found existing mock_execution_id in handover tool call", mock_execution_id=existing_id)
+                                return existing_id
+
+            # Check content for HTML comment (works for both AIMessage and HumanMessage)
+            # HumanMessages may contain the HTML comment after handover summaries are converted
+            if isinstance(message, (AIMessage, HumanMessage)):
+                content = message.content
+                if isinstance(content, str):
+                    match = re.search(pattern, content)
+                    if match:
+                        existing_id = match.group(1)
+                        message_type = "AI" if isinstance(message, AIMessage) else "Human"
+                        log.debug(f"Found existing mock_execution_id in {message_type} message content", mock_execution_id=existing_id)
+                        return existing_id
+
+        # No ID found in any message, generate a new one
+        new_id = str(uuid.uuid4())
+        log.debug("No existing mock_execution_id found, generated new one", mock_execution_id=new_id)
+        return new_id
+
+    def _is_supervisor_prompt(self, messages: list[BaseMessage]) -> bool:
+        """Check if the last message is a supervisor prompt that should be ignored."""
+        if not messages:
+            return False
+
+        last_message = messages[-1]
+        if not isinstance(last_message, HumanMessage):
+            return False
+
+        content = last_message.content
+        if isinstance(content, str):
+            # Supervisor prompts contain "What is the next task"
+            return "What is the next task" in content
+
+        return False
 
     def _get_user_input(self, messages: list[BaseMessage]) -> Optional[str]:
         if not messages:
+            log.debug("No messages provided")
             return None
 
         user_message = next(
@@ -99,9 +178,25 @@ class ResponseHandler:
         )
 
         if not user_message or not user_message.content:
+            log.debug("No user message found or empty content")
             return None
 
-        return user_message.text()
+        content = user_message.text()
+        log.debug("Found user message", content_preview=content[:200] if len(content) > 200 else content)
+
+        # After handover, the message may contain a summary followed by the original goal.
+        # Extract only the portion starting from <goal> or the original content with <response> tags.
+        # This prevents parsing errors when the message contains AI responses or formatting.
+        if "<goal>" in content and "</goal>" in content:
+            # Extract content between <goal> tags
+            goal_start = content.find("<goal>") + len("<goal>")
+            goal_end = content.find("</goal>")
+            extracted = content[goal_start:goal_end].strip()
+            log.debug("Extracted content from <goal> tags", extracted_length=len(extracted))
+            return extracted
+
+        log.debug("No <goal> tags found, using full content")
+        return content
 
     def _parse_all_responses(self) -> list[Response]:
         """Parse all defined responses from the user input content return as a list."""
@@ -155,6 +250,7 @@ class ResponseHandler:
 
         except ET.ParseError as e:
             log.error("Failed to parse responses as XML", error=str(e))
+            log.debug("Content: ", content=self.content)
             return [Response("mock response (invalid xml)", [], 0, False, 0)]
 
         if not parsed_responses:
@@ -430,7 +526,8 @@ class ResponseHandler:
 
         if self.current_index >= len(self.responses):
             log.debug("All scripted responses exhausted", current_index=self.current_index, total_responses=len(self.responses))
-            return Response("mock response (all scripted responses exhausted)", [], 0, False, 0)
+            # Return a response without tool calls to signal the workflow should end
+            return Response("All scripted tasks completed.", [], 0, False, 0)
 
         response = self.responses[self.current_index]
         log.debug(
@@ -440,6 +537,7 @@ class ResponseHandler:
             content_length=len(response.content),
             tool_calls_count=len(response.tool_calls),
         )
+
         self.current_index += 1
         return response
 
@@ -458,7 +556,6 @@ class AgenticFakeModel(BaseChatModel):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._response_handler: Optional[ResponseHandler] = None
 
     @property
     def _is_agentic_mock_model(self) -> bool:
@@ -472,22 +569,105 @@ class AgenticFakeModel(BaseChatModel):
     def _identifying_params(self) -> dict[str, Any]:
         return {"model": "agentic-fake-model"}
 
-    async def _generate_with_latency(self, messages: list[BaseMessage]) -> ChatResult:
-        if self._response_handler is None:
-            self._response_handler = ResponseHandler(messages)
+    def _inject_mock_execution_id_into_tool_calls(
+        self, tool_calls: list[ToolCall], mock_execution_id: str
+    ) -> list[ToolCall]:
+        """Inject mock_execution_id into handover tool calls to ensure it persists across agents.
 
-        response = self._response_handler.get_next_response()
+        The mock_execution_id is injected in two ways:
+        1. As a separate argument in the tool call args (for direct access)
+        2. As an HTML comment in the summary text (so it survives HandoverAgent extraction)
+
+        Args:
+            tool_calls: List of tool calls from the response
+            mock_execution_id: The mock execution ID to inject
+
+        Returns:
+            List of tool calls with mock_execution_id injected into handover_tool calls
+        """
+        if not tool_calls:
+            return []
+
+        tool_calls_with_id = []
+        for tool_call in tool_calls:
+            if tool_call["name"] == "handover_tool":
+                # Inject mock_execution_id into handover tool arguments
+                modified_args = dict(tool_call["args"])
+                modified_args["mock_execution_id"] = mock_execution_id
+
+                # Also inject into the summary as HTML comment so it survives HandoverAgent extraction
+                # HandoverAgent only extracts the summary field, losing other args
+                if "summary" in modified_args:
+                    summary = modified_args["summary"]
+                    # Prepend the HTML comment to the summary
+                    modified_args["summary"] = f"<!-- mock_execution_id: {mock_execution_id} -->\n{summary}"
+                    log.debug("Injected mock_execution_id into handover summary", mock_execution_id=mock_execution_id)
+
+                modified_tool_call = dict(tool_call)
+                modified_tool_call["args"] = modified_args
+                tool_calls_with_id.append(modified_tool_call)
+                log.debug("Injected mock_execution_id into handover tool call", mock_execution_id=mock_execution_id)
+            else:
+                tool_calls_with_id.append(tool_call)
+
+        return tool_calls_with_id
+
+    async def _generate_with_latency(self, messages: list[BaseMessage], **kwargs: Any) -> ChatResult:
+        global _workflow_response_handlers
+
+        # Extract mock_execution_id from AI messages
+        # This ID is injected into handover tool calls to persist across agents
+        temp_handler = ResponseHandler(messages)
+        workflow_key = temp_handler.mock_execution_id
+        log.debug("Using mock_execution_id as workflow_key", workflow_key=workflow_key)
+
+        # Use workflow-scoped handler so all agent instances in the same workflow share responses
+        # while keeping different concurrent workflows isolated
+        if workflow_key not in _workflow_response_handlers:
+            log.info("Creating NEW ResponseHandler", workflow_key=workflow_key, total_handlers=len(_workflow_response_handlers))
+            _workflow_response_handlers[workflow_key] = temp_handler
+        else:
+            log.info("REUSING existing ResponseHandler", workflow_key=workflow_key,
+                    current_index=_workflow_response_handlers[workflow_key].current_index,
+                    total_responses=len(_workflow_response_handlers[workflow_key].responses))
+
+        handler = _workflow_response_handlers[workflow_key]
+
+        # Supervisor prompts should not consume responses - they're just asking the agent to continue
+        # We should never hit the supervisor if all responses have tool calls, but if we do,
+        # we need to provide a response that will make progress
+        is_supervisor = handler._is_supervisor_prompt(messages)
+
+        if is_supervisor:
+            log.warning("Supervisor prompt detected - this indicates a response without tool calls was returned",
+                       current_index=handler.current_index,
+                       total_responses=len(handler.responses))
+
+        response = handler.get_next_response()
+
+        # Cleanup handler when all responses are exhausted to prevent memory leaks in long-running load tests
+        if handler.current_index >= len(handler.responses):
+            log.debug("Workflow completed, cleaning up handler", workflow_key=workflow_key)
+            del _workflow_response_handlers[workflow_key]
 
         if response.latency_ms > 0:
             log.debug("Applying latency", latency_ms=response.latency_ms)
             await asyncio.sleep(response.latency_ms / 1000.0)
 
-        ai_message = AIMessage(
-            content=response.content,
-            tool_calls=response.tool_calls if response.tool_calls else [],
+        # Inject mock_execution_id into handover tool calls to ensure it persists across agents
+        tool_calls_with_id = self._inject_mock_execution_id_into_tool_calls(
+            response.tool_calls or [], handler.mock_execution_id
         )
 
-        log.debug("Generated response", content_length=len(response.content), tool_calls_count=len(response.tool_calls))
+        ai_message = AIMessage(
+            content=response.content,
+            tool_calls=tool_calls_with_id,
+        )
+
+        log.debug("Generated response",
+                 content_length=len(response.content),
+                 tool_calls_count=len(response.tool_calls),
+                 mock_execution_id=handler.mock_execution_id)
 
         return ChatResult(generations=[ChatGeneration(message=ai_message)])
 
@@ -498,7 +678,7 @@ class AgenticFakeModel(BaseChatModel):
         run_manager: Optional[CallbackManagerForLLMRun] = None,
         **kwargs,
     ) -> ChatResult:
-        result = asyncio.run(self._generate_with_latency(messages))
+        result = asyncio.run(self._generate_with_latency(messages, run_manager=run_manager, **kwargs))
 
         # Invoke callbacks for LangSmith tracing
         if run_manager:
@@ -516,7 +696,7 @@ class AgenticFakeModel(BaseChatModel):
         run_manager: Optional[AsyncCallbackManagerForLLMRun] = None,
         **kwargs: Any,
     ) -> ChatResult:
-        result = await self._generate_with_latency(messages)
+        result = await self._generate_with_latency(messages, run_manager=run_manager, **kwargs)
 
         # Invoke callbacks for LangSmith tracing
         if run_manager:
@@ -536,56 +716,71 @@ class AgenticFakeModel(BaseChatModel):
             yield ChatGenerationChunk(message=chunk), chunk_text
 
     def _generate_tool_call_chunks(self, response: Response) -> Iterator[ChatGenerationChunk]:
-        """Generate tool call chunks for streaming."""
+        """Generate tool call chunks for streaming.
+
+        Streams tool calls the same way real LLMs do:
+        - The args are serialized to JSON and streamed as a string
+        - The first chunk includes the name, subsequent chunks have name=None
+        - All chunks have the same id and index
+        - After merging, LangChain's init_tool_calls() parses the args JSON
+        """
         log.debug("Streaming tool calls in chunks", tool_calls_count=len(response.tool_calls))
 
         for tool_call in response.tool_calls:
-            tool_json = json.dumps({
-                "name": tool_call["name"],
-                "args": tool_call["args"],
-                "id": tool_call["id"],
-                "type": tool_call["type"]
-            })
+            # Serialize args to JSON string (this is what gets streamed)
+            args_json = json.dumps(tool_call["args"])
 
             chunk_size = 100
 
-            for i in range(0, len(tool_json), chunk_size):
-                chunk_text = tool_json[i:i + chunk_size]
+            for i in range(0, len(args_json), chunk_size):
+                args_chunk = args_json[i:i + chunk_size]
 
-                # For LangChain, we need to stream tool call chunks differently
-                # The first chunk should include the tool call structure,
-                # subsequent chunks update the args
+                # First chunk: send tool name and first part of args JSON
+                # Subsequent chunks: send only args JSON (name=None)
                 if i == 0:
-                    # First chunk: send partial tool call with id and name
                     tool_chunk = AIMessageChunk(
                         content="",
                         tool_call_chunks=[{
                             "name": tool_call["name"],
-                            "args": chunk_text if len(tool_json) <= chunk_size else "",
+                            "args": args_chunk,
                             "id": tool_call["id"],
                             "index": 0,
                         }],
                     )
                 else:
-                    # Subsequent chunks: send args updates
                     tool_chunk = AIMessageChunk(
                         content="",
                         tool_call_chunks=[{
-                            "name": None,
-                            "args": chunk_text,
+                            "name": None,  # Name already sent in first chunk
+                            "args": args_chunk,
                             "id": tool_call["id"],
                             "index": 0,
                         }],
                     )
 
-                should_delay = response.chunk_delay_ms > 0 and i + chunk_size < len(tool_json)
+                should_delay = response.chunk_delay_ms > 0 and i + chunk_size < len(args_json)
                 yield ChatGenerationChunk(message=tool_chunk), should_delay
 
-    def _get_response_for_streaming(self, messages: list[BaseMessage]) -> Response:
-        """Get or create the response handler and return the next response."""
-        if self._response_handler is None:
-            self._response_handler = ResponseHandler(messages)
-        return self._response_handler.get_next_response()
+    def _get_response_for_streaming(self, messages: list[BaseMessage], **kwargs: Any) -> tuple[Response, ResponseHandler]:
+        """Get or create the response handler and return the next response along with the handler."""
+        global _workflow_response_handlers
+
+        # Extract mock_execution_id from AI messages
+        # This ID is injected into handover tool calls to persist across agents
+        temp_handler = ResponseHandler(messages)
+        workflow_key = temp_handler.mock_execution_id
+        log.debug("Using mock_execution_id as workflow_key (streaming)", workflow_key=workflow_key)
+
+        if workflow_key not in _workflow_response_handlers:
+            log.info("Creating NEW ResponseHandler (streaming)", workflow_key=workflow_key, total_handlers=len(_workflow_response_handlers))
+            _workflow_response_handlers[workflow_key] = temp_handler
+        else:
+            log.info("REUSING existing ResponseHandler (streaming)", workflow_key=workflow_key,
+                    current_index=_workflow_response_handlers[workflow_key].current_index,
+                    total_responses=len(_workflow_response_handlers[workflow_key].responses))
+
+        handler = _workflow_response_handlers[workflow_key]
+        return handler.get_next_response(), handler
 
     def _stream(
         self,
@@ -595,40 +790,53 @@ class AgenticFakeModel(BaseChatModel):
         **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
         """Stream the response synchronously."""
-        response = self._get_response_for_streaming(messages)
+        response, handler = self._get_response_for_streaming(messages, run_manager=run_manager, **kwargs)
         log.debug("Starting stream", stream_enabled=response.stream, latency_ms=response.latency_ms)
 
         # Apply initial latency
         if response.latency_ms > 0:
             time.sleep(response.latency_ms / 1000.0)
 
+        # Inject mock_execution_id into handover tool calls and response content
+        tool_calls_with_id = self._inject_mock_execution_id_into_tool_calls(
+            response.tool_calls or [], handler.mock_execution_id
+        )
+
+        response_with_id = Response(
+            content=f"<!-- mock_execution_id: {handler.mock_execution_id} -->\n{response.content}",
+            tool_calls=tool_calls_with_id,
+            latency_ms=response.latency_ms,
+            stream=response.stream,
+            chunk_delay_ms=response.chunk_delay_ms
+        )
+
         if response.stream:
             # Stream text content
-            words = response.content.split()
-            for i, (chunk_generation, chunk_text) in enumerate(self._generate_text_chunks(response)):
+            words = response_with_id.content.split()
+            for i, (chunk_generation, chunk_text) in enumerate(self._generate_text_chunks(response_with_id)):
                 if run_manager:
                     run_manager.on_llm_new_token(chunk_text)
                 yield chunk_generation
-                if response.chunk_delay_ms > 0 and i < len(words) - 1:
-                    time.sleep(response.chunk_delay_ms / 1000.0)
+                if response_with_id.chunk_delay_ms > 0 and i < len(words) - 1:
+                    time.sleep(response_with_id.chunk_delay_ms / 1000.0)
 
             # Stream tool calls
-            if response.tool_calls:
-                for chunk_generation, should_delay in self._generate_tool_call_chunks(response):
+            if response_with_id.tool_calls:
+                for chunk_generation, should_delay in self._generate_tool_call_chunks(response_with_id):
                     yield chunk_generation
                     if should_delay:
-                        time.sleep(response.chunk_delay_ms / 1000.0)
+                        time.sleep(response_with_id.chunk_delay_ms / 1000.0)
         else:
             # Non-streaming: yield complete response
             log.debug("Yielding complete non-streaming response")
             chunk_generation = ChatGenerationChunk(
                 message=AIMessageChunk(
-                    content=response.content,
-                    tool_calls=response.tool_calls if response.tool_calls else [],
+                    content=response_with_id.content,
+                    tool_calls=response_with_id.tool_calls if response_with_id.tool_calls else [],
                 )
             )
             if run_manager:
-                run_manager.on_llm_new_token(response.content)
+                run_manager.on_llm_new_token(response_with_id.content)
             yield chunk_generation
 
     async def _astream(
@@ -639,38 +847,51 @@ class AgenticFakeModel(BaseChatModel):
         **kwargs: Any,
     ) -> AsyncIterator[ChatGenerationChunk]:
         """Stream the response asynchronously."""
-        response = self._get_response_for_streaming(messages)
+        response, handler = self._get_response_for_streaming(messages, run_manager=run_manager, **kwargs)
         log.debug("Starting async stream", stream_enabled=response.stream, latency_ms=response.latency_ms)
 
         # Apply initial latency
         if response.latency_ms > 0:
             await asyncio.sleep(response.latency_ms / 1000.0)
 
+        # Inject mock_execution_id into handover tool calls and response content
+        tool_calls_with_id = self._inject_mock_execution_id_into_tool_calls(
+            response.tool_calls or [], handler.mock_execution_id
+        )
+
+        response_with_id = Response(
+            content=f"<!-- mock_execution_id: {handler.mock_execution_id} -->\n{response.content}",
+            tool_calls=tool_calls_with_id,
+            latency_ms=response.latency_ms,
+            stream=response.stream,
+            chunk_delay_ms=response.chunk_delay_ms
+        )
+
         if response.stream:
             # Stream text content
-            words = response.content.split()
-            for i, (chunk_generation, chunk_text) in enumerate(self._generate_text_chunks(response)):
+            words = response_with_id.content.split()
+            for i, (chunk_generation, chunk_text) in enumerate(self._generate_text_chunks(response_with_id)):
                 if run_manager:
                     await run_manager.on_llm_new_token(chunk_text)
                 yield chunk_generation
-                if response.chunk_delay_ms > 0 and i < len(words) - 1:
-                    await asyncio.sleep(response.chunk_delay_ms / 1000.0)
+                if response_with_id.chunk_delay_ms > 0 and i < len(words) - 1:
+                    await asyncio.sleep(response_with_id.chunk_delay_ms / 1000.0)
 
             # Stream tool calls
-            if response.tool_calls:
-                for chunk_generation, should_delay in self._generate_tool_call_chunks(response):
+            if response_with_id.tool_calls:
+                for chunk_generation, should_delay in self._generate_tool_call_chunks(response_with_id):
                     yield chunk_generation
                     if should_delay:
-                        await asyncio.sleep(response.chunk_delay_ms / 1000.0)
+                        await asyncio.sleep(response_with_id.chunk_delay_ms / 1000.0)
         else:
             # Non-streaming: yield complete response
             log.debug("Yielding complete non-streaming async response")
             chunk_generation = ChatGenerationChunk(
                 message=AIMessageChunk(
-                    content=response.content,
-                    tool_calls=response.tool_calls if response.tool_calls else [],
+                    content=response_with_id.content,
+                    tool_calls=response_with_id.tool_calls if response_with_id.tool_calls else [],
                 )
             )
             if run_manager:
-                await run_manager.on_llm_new_token(response.content)
+                await run_manager.on_llm_new_token(response_with_id.content)
             yield chunk_generation

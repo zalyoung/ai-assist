@@ -40,16 +40,34 @@ const testConfigs = {
   },
   mocked_llm: {
     goal: `
-Multiple tool calls test
-<response latency_ms='2432'>I need to search for data to complete this task.
-<tool_calls>[{"name": "test_search", "args": {"query": "workflow execution test"}}]</tool_calls>
-Initiating search...</response>
-<response latency_ms='5432'>Now I'll analyze the search results.
-<tool_calls>[{"name": "test_analysis", "args": {"query": "search results analysis"}}]</tool_calls>
-Performing analysis...</response>
-<response latency_ms='5678'>
-Analysis complete. The workflow graph execution test is successful.</response>
+{% set projectId = 1000001 %}
+
+Test large file creation.
+<responses>
+<response latency_ms='2000' stream='true' chunk_delay_ms='50' file='performance_tests/stress_tests/fixtures/create_large_python_file_tool_call.txt' />
+<response>File created successfully!</response>
+</responses>
 `,
+//     goal: `
+// {% set projectId = 1000001 %}
+
+// Test file creation.
+// <responses>
+// <response latency_ms='2000' stream='true' chunk_delay_ms='50' file='performance_tests/stress_tests/fixtures/create_file_tool_call.txt' />
+// <response>File created successfully!</response>
+// </responses>
+// `,
+//     goal: `
+// Test the software development workflow.
+
+// <response>
+//   Reading README.md file to understand the project.
+//   <tool_calls>[{"name": "read_file", "args": {"file_path": "README.md"}}]</tool_calls>
+// </response>
+// <response>
+// All done
+// </response>
+// `,
     testName: "API - Duo Agent - Chat Remote Executor (Mocked Responses)",
     scenarioType: 'mocked_llm'
   }
@@ -61,6 +79,8 @@ if (!config) {
   throw new Error(`Unknown scenario type: ${scenarioType}. Valid options: real_llm, mocked_llm`);
 }
 
+const GRACEFUL_STOP_DURATION = '1m';
+
 const scenarios = {
   // Default: Moderate sustained load
   default: {
@@ -68,7 +88,7 @@ const scenarios = {
       executor: 'constant-vus',
       vus: 40,
       duration: '5m',
-      gracefulStop: '2m',
+      gracefulStop: GRACEFUL_STOP_DURATION,
     },
   },
 
@@ -77,7 +97,7 @@ const scenarios = {
       executor: 'constant-vus',
       vus: 1,
       duration: '20s',
-      gracefulStop: '5m',
+      gracefulStop: GRACEFUL_STOP_DURATION,
     },
   },
 
@@ -100,7 +120,7 @@ const scenarios = {
         { duration: '5m', target: 50 },  // Hold at peak
         { duration: '2m', target: 0 },   // Ramp down
       ],
-      gracefulStop: '2m',
+      gracefulStop: GRACEFUL_STOP_DURATION,
     },
   },
 
@@ -110,7 +130,7 @@ const scenarios = {
       executor: 'constant-vus',
       vus: 50,
       duration: '10m',
-      gracefulStop: '2m',
+      gracefulStop: GRACEFUL_STOP_DURATION,
     },
   },
 
@@ -125,7 +145,7 @@ const scenarios = {
         { duration: '2m', target: 70 },
         { duration: '1m', target: 5 },
       ],
-      gracefulStop: '2m',
+      gracefulStop: GRACEFUL_STOP_DURATION,
     },
   },
 };
