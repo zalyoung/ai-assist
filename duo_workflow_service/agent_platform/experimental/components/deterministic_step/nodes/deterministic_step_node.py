@@ -65,8 +65,13 @@ class DeterministicStepNode:
         try:
             tool_call_args = get_vars_from_state(self._inputs, state)
 
+            tool = self._validated_tool
+
+            # Disable implicit error handling
+            tool.handle_tool_error = False
+
             response = await self._execute_tool(
-                tool=self._validated_tool, tool_call_args=tool_call_args
+                tool=tool, tool_call_args=tool_call_args
             )
 
             if not isinstance(response, (str, list, dict)):

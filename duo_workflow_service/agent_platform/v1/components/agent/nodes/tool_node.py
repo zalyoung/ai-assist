@@ -65,8 +65,13 @@ class ToolNode:
             if tool_name not in self._toolset:
                 response = f"Tool {tool_name} not found"
             else:
+                tool = self._toolset[tool_name]
+
+                # Disable implicit error handling
+                tool.handle_tool_error = False
+
                 response = await self._execute_tool(
-                    tool=self._toolset[tool_name], tool_call_args=tool_call_args
+                    tool=tool, tool_call_args=tool_call_args
                 )
 
             if not isinstance(response, (str, list, dict)):

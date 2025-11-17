@@ -517,6 +517,20 @@ class TestToolNodeWithErrorCorrectionErrorHandling:
         assert "Attempt 3/3" in feedback.content
         assert "0 attempts remaining" in feedback.content
 
+    @pytest.mark.asyncio
+    async def test_run_disables_implicit_tool_error_handling(
+        self,
+        tool_node_with_error_correction,
+        flow_state_with_tool_calls_one_off,
+        mock_tool,
+    ):
+        """Test that implicit error handling is disabled for tools."""
+        # Execute the tool node
+        await tool_node_with_error_correction.run(flow_state_with_tool_calls_one_off)
+
+        # Verify that handle_tool_error was set to False
+        assert mock_tool.handle_tool_error is False
+
 
 class TestToolNodeWithErrorCorrectionSecurity:
     """Test suite for security functionality."""

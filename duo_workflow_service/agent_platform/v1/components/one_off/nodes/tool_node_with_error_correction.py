@@ -83,14 +83,19 @@ class ToolNodeWithErrorCorrection:
             if tool_name not in self._toolset:
                 response = f"Tool {tool_name} not found"
             else:
+                tool = self._toolset[tool_name]
+
+                # Disable implicit error handling
+                tool.handle_tool_error = False
+
                 self._ui_history.log._log_tool_call_input(
-                    tool=self._toolset[tool_name],
+                    tool=tool,
                     tool_call_args=tool_call_args,
                     event=UILogEventsOneOff.ON_TOOL_CALL_INPUT,
                 )
 
                 response = await self._execute_tool(
-                    tool=self._toolset[tool_name],
+                    tool=tool,
                     tool_call_args=tool_call_args,
                 )
 

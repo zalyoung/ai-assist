@@ -371,6 +371,19 @@ class TestDeterministicStepNode:
             failure_reason="Exception",
         )
 
+    @pytest.mark.asyncio
+    async def test_run_disables_implicit_tool_error_handling(
+        self,
+        deterministic_step_node,
+        workflow_state,
+        mock_tool,
+    ):
+        # Execute the tool node
+        await deterministic_step_node.run(workflow_state)
+
+        # Verify that handle_tool_error was set to False
+        assert mock_tool.handle_tool_error is False
+
 
 class TestDeterministicStepNodeEdgeCases:
     """Test suite for edge cases in DeterministicStepNode."""
