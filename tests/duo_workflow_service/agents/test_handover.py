@@ -103,7 +103,7 @@ class TestHandoverAgent:
                     {
                         "content": "This is awesome summary",
                         "correlation_id": None,
-                        "message_type": MessageTypeEnum.AGENT,
+                        "message_type": MessageTypeEnum.AGENT_FINAL_ANSWER,
                         "message_sub_type": None,
                         "status": ToolStatus.SUCCESS,
                         "timestamp": "2025-01-01T12:00:00+00:00",
@@ -131,7 +131,7 @@ class TestHandoverAgent:
                 [AIMessage(content="This is summary")],
                 [
                     {
-                        "message_type": MessageTypeEnum.AGENT,
+                        "message_type": MessageTypeEnum.AGENT_FINAL_ANSWER,
                         "message_sub_type": None,
                         "content": "This is summary",
                         "timestamp": "2025-01-01T12:00:00+00:00",

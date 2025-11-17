@@ -7,6 +7,7 @@ from duo_workflow_service.agent_platform.experimental.ui_log.base import (
 from duo_workflow_service.agent_platform.experimental.ui_log.factory import (
     DefaultUILogWriter,
     default_ui_log_writer_class,
+    final_answer_ui_log_writer_class,
 )
 from duo_workflow_service.entities import MessageTypeEnum, ToolStatus
 
@@ -59,3 +60,24 @@ class TestDefaultUILogWriter:
         # Verify the writer is properly configured
         assert isinstance(writer, DefaultUILogWriter)
         assert writer.events_type == MockUILogEvents
+
+    def test_final_answer_ui_log_writer_class(self):
+        factory_fn = final_answer_ui_log_writer_class(events_class=MockUILogEvents)
+
+        # Create a writer using the factory
+        callback = MagicMock(spec=UILogCallback)
+        writer = factory_fn(callback)
+
+        # Verify the writer is properly configured
+        assert isinstance(writer, DefaultUILogWriter)
+        assert writer.events_type == MockUILogEvents
+
+        # Test that it uses AGENT_FINAL_ANSWER message type
+        writer.success("Final answer message", event=MockUILogEvents.ON_TEST)
+
+        callback.assert_called_once()
+        args = callback.call_args[0][0]
+        assert args.event == MockUILogEvents.ON_TEST
+        assert args.record["content"] == "Final answer message"
+        assert args.record["message_type"] == MessageTypeEnum.AGENT_FINAL_ANSWER
+        assert args.record["status"] == ToolStatus.SUCCESS

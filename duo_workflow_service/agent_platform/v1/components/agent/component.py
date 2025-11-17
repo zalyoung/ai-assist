@@ -32,7 +32,7 @@ from duo_workflow_service.agent_platform.v1.state import (
 )
 from duo_workflow_service.agent_platform.v1.ui_log import (
     UIHistory,
-    default_ui_log_writer_class,
+    final_answer_ui_log_writer_class,
 )
 from duo_workflow_service.tools.toolset import Toolset
 from lib.internal_events import InternalEventsClient
@@ -150,8 +150,8 @@ class AgentComponent(BaseComponent):
             ),
             ui_history=UIHistory(
                 events=self.ui_log_events,
-                writer_class=default_ui_log_writer_class(
-                    events_class=UILogEventsAgent, ui_role_as=self.ui_role_as
+                writer_class=final_answer_ui_log_writer_class(
+                    events_class=UILogEventsAgent
                 ),
             ),
         )

@@ -89,7 +89,7 @@ class HandoverAgent:
             if summary:
                 ui_chat_logs.append(
                     UiChatLog(
-                        message_type=MessageTypeEnum.AGENT,
+                        message_type=MessageTypeEnum.AGENT_FINAL_ANSWER,
                         message_sub_type=None,
                         content=summary,
                         timestamp=datetime.now(timezone.utc).isoformat(),
