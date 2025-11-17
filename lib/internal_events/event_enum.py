@@ -67,3 +67,4 @@ class CategoryEnum(StrEnum):
     AI_CATALOG_AGENT = "ai_catalog_agent"
     UNKNOWN = "unknown"
     DEVELOPER = "developer"
+    DUO_PLANNER = "duo_planner"
