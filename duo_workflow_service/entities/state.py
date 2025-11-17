@@ -27,8 +27,8 @@ from duo_workflow_service.gitlab.gitlab_api import Namespace, Project
 from duo_workflow_service.token_counter.approximate_token_counter import (
     ApproximateTokenCounter,
 )
-from duo_workflow_service.tracking.errors import log_exception
 from duo_workflow_service.workflows.type_definitions import AdditionalContext
+from lib.exceptions.errors import log_exception
 
 # max content tokens is 400K but adding a buffer of 10% just in case
 MAX_CONTEXT_TOKENS = int(400_000 * 0.90)

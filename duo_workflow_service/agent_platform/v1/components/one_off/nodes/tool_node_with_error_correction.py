@@ -3,7 +3,7 @@ from typing import Any, Optional
 
 import structlog
 from langchain_core.messages import HumanMessage, ToolMessage
-from langchain_core.tools import BaseTool, ToolException
+from langchain_core.tools import BaseTool
 from pydantic_core import ValidationError
 
 from duo_workflow_service.agent_platform.v1.components.one_off.ui_log import (
@@ -23,6 +23,7 @@ from duo_workflow_service.security.prompt_security import (
     SecurityException,
 )
 from duo_workflow_service.tools.toolset import Toolset
+from lib.exceptions.typing import SafeToolException as ToolException
 from lib.internal_events import InternalEventAdditionalProperties, InternalEventsClient
 from lib.internal_events.event_enum import CategoryEnum, EventEnum, EventLabelEnum
 

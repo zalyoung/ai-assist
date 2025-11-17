@@ -6,13 +6,13 @@ from typing import Any, List, NamedTuple, Optional, Type, cast
 from urllib.parse import quote
 
 from gitlab_cloud_connector import GitLabUnitPrimitive
-from langchain_core.tools import ToolException
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.gitlab.url_parser import GitLabUrlParseError, GitLabUrlParser
 from duo_workflow_service.policies.diff_exclusion_policy import DiffExclusionPolicy
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
 from duo_workflow_service.tools.gitlab_resource_input import ProjectResourceInput
+from lib.exceptions.typing import SafeToolException as ToolException
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +121,8 @@ class CommitBaseTool(DuoBaseTool):
                 response.body,
             )
             raise ToolException(
-                f"GitLab API error while fetching {file_path}: {response.status_code}"
+                f"GitLab API error while fetching {response.status_code}",
+                user_message=f"GitLab API error while fetching {file_path}: {response.status_code}",
             )
 
         return base64.b64decode(response.body["content"]).decode("utf-8")
@@ -153,7 +154,10 @@ class CommitBaseTool(DuoBaseTool):
                 )
 
                 if old_str not in current_content:
-                    raise ToolException(f"old_str not found in {action.file_path}")
+                    raise ToolException(
+                        "old_str not found",
+                        user_message=f"old_str not found in {action.file_path}",
+                    )
 
                 new_content = current_content.replace(old_str, new_str, 1)
                 action_dict = action.model_dump(exclude_none=True)

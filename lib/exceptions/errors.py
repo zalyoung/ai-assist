@@ -2,6 +2,8 @@ from typing import Dict, Optional
 
 import structlog
 
+from ai_gateway.structured_logging import can_log_request_data
+
 __all__ = [
     "log_exception",
 ]
@@ -19,6 +21,7 @@ def log_exception(ex: BaseException, extra: Optional[Dict] = None) -> None:
         Additional metadata for the exception.
     """
     status_code = getattr(ex, "code", None)
+
     exception_class = type(ex).__name__
 
     if extra is None:

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from duo_workflow_service.interceptors.gitlab_version_interceptor import gitlab_version
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
-from duo_workflow_service.tracking.errors import log_exception
+from lib.exceptions.errors import log_exception
 
 PROJECT_IDENTIFICATION_DESCRIPTION = """
 The project must be specified using its full path (e.g., 'namespace/project' or 'group/subgroup/project').

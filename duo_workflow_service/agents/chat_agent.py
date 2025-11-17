@@ -22,7 +22,7 @@ from duo_workflow_service.gitlab.gitlab_instance_info_service import (
 )
 from duo_workflow_service.gitlab.gitlab_service_context import GitLabServiceContext
 from duo_workflow_service.llm_factory import LLMFinishReason
-from duo_workflow_service.tracking.errors import log_exception
+from lib.exceptions.errors import log_exception
 
 log = structlog.stdlib.get_logger("chat_agent")
 

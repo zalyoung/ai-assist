@@ -22,10 +22,10 @@ from duo_workflow_service.tracking.duo_workflow_metrics import (
     METADATA_LABELS,
     build_metadata_labels,
 )
-from duo_workflow_service.tracking.errors import log_exception
 from duo_workflow_service.tracking.language_server_context import (
     language_server_version,
 )
+from lib.exceptions.errors import log_exception
 from lib.feature_flags import current_feature_flag_context
 
 log = structlog.stdlib.get_logger("grpc")

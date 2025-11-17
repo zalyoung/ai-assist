@@ -13,7 +13,7 @@ from duo_workflow_service.security.prompt_security import (
     PromptSecurity,
     SecurityException,
 )
-from duo_workflow_service.tracking.errors import log_exception
+from lib.exceptions.errors import log_exception
 from lib.internal_events.event_enum import CategoryEnum
 
 WorkflowStateT_contra = TypeVar(

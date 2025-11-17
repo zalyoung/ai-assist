@@ -8,7 +8,6 @@ from dependency_injector.wiring import Provide, inject
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.messages.tool import ToolCall
 from langchain_core.output_parsers.string import StrOutputParser
-from langchain_core.tools import ToolException
 from langgraph.types import Command
 from pydantic import ValidationError
 
@@ -29,7 +28,8 @@ from duo_workflow_service.security.prompt_security import (
 )
 from duo_workflow_service.tools import RunCommand, Toolset, format_tool_display_message
 from duo_workflow_service.tools.planner import PlannerTool
-from duo_workflow_service.tracking.errors import log_exception
+from lib.exceptions.errors import log_exception
+from lib.exceptions.typing import SafeToolException as ToolException
 from lib.internal_events import InternalEventAdditionalProperties, InternalEventsClient
 from lib.internal_events.event_enum import CategoryEnum, EventEnum, EventLabelEnum
 
@@ -352,7 +352,7 @@ class ToolsExecutor:
 
         log_exception(error, extra={"context": "Tools executor raised error"})
 
-        tool_response = f"Tool {tool_name} raised ToolException: {str(error)}"
+        tool_response = f"Tool {tool_name} raised ToolException: {error.user_message}"
         self._track_internal_event(
             event_name=EventEnum.WORKFLOW_TOOL_FAILURE,
             tool_name=tool_name,

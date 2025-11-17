@@ -63,11 +63,11 @@ from duo_workflow_service.tracking.duo_workflow_metrics import (
     SessionTypeEnum,
     session_type_context,
 )
-from duo_workflow_service.tracking.errors import log_exception
 from duo_workflow_service.workflows.type_definitions import (
     AIO_CANCEL_STOP_WORKFLOW_REQUEST,
 )
 from lib.billing_events import BillingEventsClient
+from lib.exceptions.errors import log_exception
 from lib.feature_flags import FeatureFlag, is_feature_enabled
 from lib.internal_events import InternalEventAdditionalProperties, InternalEventsClient
 from lib.internal_events.event_enum import (

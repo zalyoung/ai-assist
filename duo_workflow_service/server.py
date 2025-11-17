@@ -82,7 +82,6 @@ from duo_workflow_service.profiling import setup_profiling
 from duo_workflow_service.structured_logging import set_workflow_id, setup_logging
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
 from duo_workflow_service.tracking import MonitoringContext, current_monitoring_context
-from duo_workflow_service.tracking.errors import log_exception
 from duo_workflow_service.tracking.sentry_error_tracking import setup_error_tracking
 from duo_workflow_service.workflows.abstract_workflow import AbstractWorkflow
 from duo_workflow_service.workflows.registry import FlowFactory, resolve_workflow_class
@@ -91,6 +90,7 @@ from duo_workflow_service.workflows.type_definitions import (
     OUTGOING_MESSAGE_TOO_LARGE,
     AdditionalContext,
 )
+from lib.exceptions.errors import log_exception
 from lib.internal_events import InternalEventsClient
 from lib.internal_events.context import (
     InternalEventAdditionalProperties,

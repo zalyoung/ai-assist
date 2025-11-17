@@ -4,7 +4,6 @@ from typing import Any, List, Type
 
 import gitmatch
 import structlog
-from langchain.tools.base import ToolException
 from pydantic import BaseModel, Field
 
 from contract import contract_pb2
@@ -17,6 +16,7 @@ from duo_workflow_service.policies.file_exclusion_policy import (
     FileExclusionPolicy,
 )
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
+from lib.exceptions.typing import SafeToolException as ToolException
 
 # Security denylist of sensitive directories and files that should not be accessed
 DEFAULT_CONTEXT_EXCLUSIONS = gitmatch.compile(

@@ -44,8 +44,8 @@ from duo_workflow_service.entities.agent_user_environment import (
     process_agent_user_environment,
 )
 from duo_workflow_service.tools.handover import HandoverTool
-from duo_workflow_service.tracking.errors import log_exception
 from duo_workflow_service.workflows.abstract_workflow import AbstractWorkflow
+from lib.exceptions.errors import log_exception
 
 # Constants
 QUEUE_MAX_SIZE = 1

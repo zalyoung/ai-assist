@@ -5,7 +5,7 @@ from typing import Any, Callable, Dict, Optional, Union
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from duo_workflow_service.tracking.errors import log_exception
+from lib.exceptions.errors import log_exception
 
 # Setup logger
 logger = logging.getLogger(__name__)
