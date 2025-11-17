@@ -11,7 +11,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, Field, field_validator
 
 from ai_gateway.models import KindAnthropicModel
-from duo_workflow_service.tracking.errors import log_exception
+from lib.logging.exceptions import log_exception
 
 
 class ModelConfig(BaseModel):

@@ -11,12 +11,13 @@ from structlog.types import EventDict, Processor
 
 from ai_gateway.config import ConfigLogging
 from ai_gateway.model_metadata import ModelMetadata
-from lib.feature_flags import FeatureFlag, is_feature_enabled
-from lib.verbose_ai_logs import enabled_instance_verbose_ai_logs
+from lib.logging.request_logger import (
+    CUSTOM_MODELS_ENABLED,
+    ENABLE_REQUEST_LOGGING,
+    can_log_request_data,
+)
 
 access_logger = structlog.stdlib.get_logger("api.access")
-ENABLE_REQUEST_LOGGING = False
-CUSTOM_MODELS_ENABLED = False
 
 
 # https://github.com/hynek/structlog/issues/35#issuecomment-591321744
@@ -161,17 +162,6 @@ def setup_logging(
         )
 
     sys.excepthook = handle_exception
-
-
-def can_log_request_data():
-    return (
-        ENABLE_REQUEST_LOGGING
-        or (CUSTOM_MODELS_ENABLED and enabled_instance_verbose_ai_logs())
-        or (
-            not CUSTOM_MODELS_ENABLED
-            and is_feature_enabled(FeatureFlag.EXPANDED_AI_LOGGING)
-        )
-    )
 
 
 def prevent_logging_if_disabled(_, __, event_dict: EventDict) -> EventDict:

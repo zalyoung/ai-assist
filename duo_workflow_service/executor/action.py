@@ -2,7 +2,6 @@ import time
 from typing import Any, Dict
 
 import structlog
-from langchain_core.tools import ToolException
 from prometheus_client import Histogram
 
 from contract import contract_pb2
@@ -11,6 +10,7 @@ from duo_workflow_service.tools.tool_output_manager import (
     TruncationConfig,
     truncate_string,
 )
+from lib.exceptions.typing import SafeToolException as ToolException
 
 ACTION_LATENCY = Histogram(
     name="executor_actions_duration_seconds",
@@ -59,7 +59,8 @@ async def _execute_action_and_get_action_response(
                 action_class=action_class,
             )
             raise ToolException(
-                f"HTTP action error: {event.actionResponse.httpResponse.error}"
+                "Http response error",
+                user_message=f"HTTP action error: {event.actionResponse.httpResponse.error}",
             )
 
         if event.actionResponse.plainTextResponse.error:
@@ -76,7 +77,7 @@ async def _execute_action_and_get_action_response(
                     tool_name=action_class,
                     truncation_config=TruncationConfig(),
                 )
-            raise ToolException(error)
+            raise ToolException("Plaintext response error", user_message=error)
 
         # Record all metrics in the separate function
         record_metrics(action_class, duration)

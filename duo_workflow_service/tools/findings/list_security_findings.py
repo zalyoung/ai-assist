@@ -3,13 +3,13 @@ from collections import Counter
 from enum import StrEnum
 from typing import Any, Optional, Type
 
-from langchain_core.tools import ToolException
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
 from duo_workflow_service.tools.findings.queries.security_findings import (
     LIST_SECURITY_FINDINGS_QUERY,
 )
+from lib.exceptions.typing import SafeToolException as ToolException
 
 
 class SecurityFindingState(StrEnum):
