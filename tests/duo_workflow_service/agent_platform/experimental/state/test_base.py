@@ -877,6 +877,95 @@ class TestIOKeyModelValidations:
         with pytest.raises(ValidationError):
             io_key.subkeys = ["different", "keys"]
 
+    @pytest.mark.parametrize(
+        "target,subkeys,alias,expected_key_name",
+        [
+            # Test alias priority (highest priority)
+            ("context", ["project", "id"], "project_id", "project_id"),
+            ("context", ["user", "name"], "username", "username"),
+            ("status", None, "current_status", "current_status"),
+            ("context", [], "empty_subkeys_alias", "empty_subkeys_alias"),
+            # Test subkeys priority (when no alias)
+            ("context", ["user", "preferences", "theme"], None, "theme"),
+            ("conversation_history", ["main"], None, "main"),
+            # Test target priority (when no alias and no subkeys)
+            ("status", None, None, "status"),
+            # Test empty subkeys list (should use target)
+            ("status", [], None, "status"),
+        ],
+        ids=[
+            "alias_with_subkeys",
+            "alias_with_different_subkeys",
+            "alias_no_subkeys",
+            "alias_empty_subkeys",
+            "subkeys_deep_nesting",
+            "subkeys_conversation_history",
+            "target_only_status",
+            "empty_subkeys_list_status",
+        ],
+    )
+    def test_iokey_get_key_name(self, target, subkeys, alias, expected_key_name):
+        """Test get_key_name method returns correct key name based on priority."""
+        io_key = IOKey(target=target, subkeys=subkeys, alias=alias)
+        result = io_key.get_key_name()
+        assert result == expected_key_name
+
+    @pytest.mark.parametrize(
+        "target,subkeys,alias,state_value",
+        [
+            ("context", ["project", "id"], "project_id", 42),
+            ("context", ["user", "name"], None, "john_doe"),
+            ("status", None, "current_status", WorkflowStatusEnum.PLANNING),
+            ("context", ["config", "debug"], None, True),
+        ],
+        ids=[
+            "context_with_alias",
+            "context_with_subkeys_no_alias",
+            "status_with_alias",
+            "context_boolean_value",
+        ],
+    )
+    def test_iokey_get_key_name_consistency_with_template_variable_from_state(
+        self, target, subkeys, alias, state_value
+    ):
+        """Test that get_key_name is consistent with template_variable_from_state key selection."""
+        io_key = IOKey(target=target, subkeys=subkeys, alias=alias)
+
+        # Create a state with the test value
+        if target == "status":
+            state: FlowState = {
+                "status": state_value,
+                "conversation_history": {},
+                "ui_chat_log": [],
+                "context": {},
+            }
+        else:
+            # Build nested context structure
+            context = {}
+            current = context
+            if subkeys:
+                for key in subkeys[:-1]:
+                    current[key] = {}
+                    current = current[key]
+                current[subkeys[-1]] = state_value
+            else:
+                context = state_value
+
+            state: FlowState = {
+                "status": WorkflowStatusEnum.PLANNING,
+                "conversation_history": {},
+                "ui_chat_log": [],
+                "context": context,
+            }
+
+        # Get key name and template variable
+        key_name = io_key.get_key_name()
+        template_vars = io_key.template_variable_from_state(state)
+
+        # The key from get_key_name should be present in template_variable_from_state result
+        assert key_name in template_vars
+        assert template_vars[key_name] == state_value
+
 
 class TestIOKeyTemplate:
     """Test IOKeyTemplate class functionality."""
