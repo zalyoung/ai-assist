@@ -801,6 +801,7 @@ def mock_request_fixture(user: StarletteUser | None):
     request = Mock(spec=Request)
     request.headers = {}
     request.user = user
+    request.state = Mock(spec=[])
     return request
 
 

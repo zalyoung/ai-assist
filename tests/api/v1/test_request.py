@@ -4,6 +4,32 @@ import pytest
 from fastapi import Response
 
 from ai_gateway.api.v1.proxy.request import track_billing_event
+from ai_gateway.proxy.clients.token_usage import TokenUsage
+
+
+@pytest.fixture
+def setup_token_usage(mock_request):  # pylint: disable=redefined-outer-name
+    def _setup(
+        input_tokens=0,
+        output_tokens=0,
+        total_tokens=None,
+        cache_creation_input_tokens=0,
+        cache_read_input_tokens=0,
+        reasoning_tokens=0,
+        model_name=None,
+    ):
+        mock_request.state.proxy_token_usage = TokenUsage(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+            cache_creation_input_tokens=cache_creation_input_tokens,
+            cache_read_input_tokens=cache_read_input_tokens,
+            reasoning_tokens=reasoning_tokens,
+        )
+        if model_name:
+            mock_request.state.proxy_model_name = model_name
+
+    return _setup
 
 
 @pytest.mark.asyncio
@@ -25,7 +51,13 @@ async def test_track_billing_event(mock_request, billing_event_client):
 
 
 @pytest.mark.asyncio
-async def test_track_billing_event_with_token_usage(mock_request, billing_event_client):
+async def test_track_billing_event_with_token_usage(
+    mock_request, billing_event_client, setup_token_usage
+):
+    setup_token_usage(
+        input_tokens=100, output_tokens=50, model_name="claude-3-5-sonnet-20241022"
+    )
+
     @track_billing_event
     async def dummy_func(*_args, **_kwargs):
         response_body = {
@@ -64,8 +96,16 @@ async def test_track_billing_event_with_token_usage(mock_request, billing_event_
 
 @pytest.mark.asyncio
 async def test_track_billing_event_with_cache_tokens(
-    mock_request, billing_event_client
+    mock_request, billing_event_client, setup_token_usage
 ):
+    setup_token_usage(
+        input_tokens=100,
+        output_tokens=50,
+        cache_creation_input_tokens=20,
+        cache_read_input_tokens=30,
+        model_name="claude-3-5-sonnet-20241022",
+    )
+
     @track_billing_event
     async def dummy_func(*_args, **_kwargs):
         response_body = {
@@ -146,9 +186,15 @@ async def test_track_billing_event_with_non_200_status(
 
 @pytest.mark.asyncio
 async def test_track_billing_event_with_openai_format(
-    mock_request, billing_event_client
+    mock_request, billing_event_client, setup_token_usage
 ):
-    """Test that OpenAI response format (prompt_tokens, completion_tokens) is handled."""
+
+    setup_token_usage(
+        input_tokens=38,
+        output_tokens=1024,
+        total_tokens=1062,
+        model_name="gpt-5-2025-08-07",
+    )
 
     @track_billing_event
     async def dummy_func(*_args, **_kwargs):
@@ -187,9 +233,15 @@ async def test_track_billing_event_with_openai_format(
 
 @pytest.mark.asyncio
 async def test_track_billing_event_with_openai_cached_tokens(
-    mock_request, billing_event_client
+    mock_request, billing_event_client, setup_token_usage
 ):
-    """Test that OpenAI cached tokens in prompt_tokens_details are handled."""
+    setup_token_usage(
+        input_tokens=100,
+        output_tokens=50,
+        total_tokens=150,
+        cache_read_input_tokens=30,
+        model_name="gpt-5-2025-08-07",
+    )
 
     @track_billing_event
     async def dummy_func(*_args, **_kwargs):
@@ -232,9 +284,15 @@ async def test_track_billing_event_with_openai_cached_tokens(
 
 @pytest.mark.asyncio
 async def test_track_billing_event_with_openai_reasoning_tokens(
-    mock_request, billing_event_client
+    mock_request, billing_event_client, setup_token_usage
 ):
-    """Test that OpenAI reasoning tokens are included in completion_tokens."""
+    setup_token_usage(
+        input_tokens=38,
+        output_tokens=1024,
+        total_tokens=1062,
+        reasoning_tokens=1024,
+        model_name="gpt-5-2025-08-07",
+    )
 
     @track_billing_event
     async def dummy_func(*_args, **_kwargs):
@@ -266,6 +324,7 @@ async def test_track_billing_event_with_openai_reasoning_tokens(
                 "prompt_tokens": 38,
                 "completion_tokens": 1024,  # Includes reasoning tokens
                 "total_tokens": 1062,
+                "reasoning_tokens": 1024,  # Reasoning tokens are also tracked separately
             }
         ]
     }
