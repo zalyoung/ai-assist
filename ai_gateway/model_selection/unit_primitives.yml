@@ -205,6 +205,20 @@ configurable_unit_primitives:
       - "gpt_5"
       - "gpt_5_codex"
       - "gpt_5_mini"
+  - feature_setting: "duo_agent_platform_agentic_chat"
+    unit_primitives:
+      - "duo_agent_platform"
+    default_model: "claude_haiku_4_5_20251001_vertex"
+    selectable_models:
+      - "claude_sonnet_3_7_20250219"
+      - "claude_sonnet_4_20250514"
+      - "claude_sonnet_4_20250514_vertex"
+      - "claude_sonnet_4_5_20250929_vertex"
+      - "claude_haiku_4_5_20251001_vertex"
+      - "claude_haiku_4_5_20251001"
+      - "gpt_5"
+      - "gpt_5_codex"
+      - "gpt_5_mini"
   - feature_setting: "categorize_question"
     unit_primitives:
       - "duo_chat"
