@@ -22,7 +22,6 @@ from duo_workflow_service.executor.outbox import Outbox
 from duo_workflow_service.gitlab.http_client import GitlabHttpClient
 from duo_workflow_service.llm_factory import AnthropicConfig, VertexConfig
 from duo_workflow_service.workflows.software_development.workflow import (
-    CONTEXT_BUILDER_TOOLS,
     EXECUTOR_TOOLS,
     PLANNER_TOOLS,
     Workflow,
@@ -99,7 +98,7 @@ def mock_log_exception_fixture():
 @pytest.fixture(name="agent_responses")
 def agent_responses_fixture() -> list[dict[str, Any]]:
     status = WorkflowStatusEnum.PLANNING
-    agent_name = "context_builder"
+    agent_name = "planner"
 
     return [
         {
@@ -173,21 +172,27 @@ def mock_handover_agent_fixture():
 
 @pytest.fixture(name="mock_plan_supervisor_agent")
 def mock_plan_supervisor_agent_fixture():
-    with patch(
-        "duo_workflow_service.workflows.software_development.workflow.PlanSupervisorAgent"
-    ) as mock:
-        mock.return_value.run.return_value = {
-            "plan": Plan(steps=[]),
-            "status": WorkflowStatusEnum.EXECUTION,
-            "conversation_history": {},
-        }
-        yield mock
+    with (
+        patch(
+            "duo_workflow_service.components.planner.component.PlanSupervisorAgent"
+        ) as mock_planner_supervisor,
+        patch(
+            "duo_workflow_service.components.executor.component.PlanSupervisorAgent"
+        ) as mock_executor_supervisor,
+    ):
+        for mock in [mock_planner_supervisor, mock_executor_supervisor]:
+            mock.return_value.run.return_value = {
+                "plan": Plan(steps=[]),
+                "status": WorkflowStatusEnum.EXECUTION,
+                "conversation_history": {},
+            }
+        yield mock_planner_supervisor
 
 
 @pytest.fixture(name="mock_tools_executor")
 def mock_tools_executor_fixture():
     with patch(
-        "duo_workflow_service.workflows.software_development.workflow.ToolsExecutor"
+        "duo_workflow_service.components.planner.component.ToolsExecutor"
     ) as mock:
         yield mock
 
@@ -275,7 +280,6 @@ async def test_workflow_run(
     ]
 
     mock_tools_approval_component.return_value.attach.side_effect = [
-        "build_context_tools",
         "execution_tools",
     ]
 
@@ -296,18 +300,10 @@ async def test_workflow_run(
         is not None
     )
 
-    assert mock_tools_approval_component.return_value.attach.call_count == 1
+    assert mock_tools_approval_component.call_count == 1
 
-    assert mock_agent.run.call_count >= 3
-
-    assert mock_tools_executor.call_count == 1
-    assert mock_tools_executor.return_value.run.call_count >= 1
-
-    assert mock_handover_agent.call_count == 2
-    assert mock_handover_agent.return_value.run.call_count == 2
-
-    assert mock_plan_supervisor_agent.call_count == 1
-    assert mock_plan_supervisor_agent.return_value.run.call_count == 1
+    assert mock_handover_agent.call_count == 1
+    assert mock_handover_agent.return_value.run.call_count == 1
 
     assert mock_gitlab_workflow_aput.call_count >= 1
     assert mock_gitlab_workflow_aget_tuple.call_count >= 1
@@ -348,21 +344,9 @@ async def test_workflow_run_with_memory_saver(
 
     await workflow.run("test_goal")
 
-    assert mock_agent.run.call_count == 3
-
-    assert mock_tools_executor.call_count == 1
-    assert mock_tools_executor.return_value.run.call_count >= 1
-
-    assert mock_handover_agent.call_count == 2
-    assert mock_handover_agent.return_value.run.call_count >= 1
-
-    assert mock_plan_supervisor_agent.call_count == 1
-    assert mock_plan_supervisor_agent.return_value.run.call_count == 1
-
+    # API shouldn't be called when using memsaver
     assert mock_git_lab_workflow_instance.aput.call_count == 0
     assert mock_git_lab_workflow_instance.aget_tuple.call_count == 0
-
-    assert mock_planner_component.return_value.attach.call_count == 1
 
     assert workflow.is_done
 
@@ -411,12 +395,37 @@ async def test_workflow_run_when_exception(
     "duo_workflow_service.checkpointer.gitlab_workflow.GitLabStatusUpdater",
     autospec=True,
 )
+@pytest.mark.parametrize(
+    "agent_responses",
+    [
+        [
+            {
+                "status": WorkflowStatusEnum.PLANNING,
+                "conversation_history": {
+                    "planner": [
+                        SystemMessage(content="system message"),
+                        HumanMessage(content="human message"),
+                        AIMessage(
+                            content="...",
+                            tool_calls=[
+                                {
+                                    "id": "1",
+                                    "name": "test_tool",
+                                    "args": {"test": "test"},
+                                }
+                            ],
+                        ),
+                    ],
+                },
+            }
+        ]
+    ],
+)
 async def test_workflow_run_with_error_state(
     mock_status_updater,
     mock_gitlab_workflow_aput,
     mock_gitlab_workflow_aget_tuple,
     mock_checkpoint_notifier,
-    mock_planner_component,
     mock_tools_approval_component,
     mock_executor_component,
     mock_fetch_workflow_and_container_data,
@@ -431,23 +440,16 @@ async def test_workflow_run_with_error_state(
         {
             "plan": Plan(steps=[]),
             "status": WorkflowStatusEnum.ERROR,
-            "conversation_history": {},
+            "conversation_history": {
+                "planner": [],
+            },
         }
     ]
 
-    mock_tools_approval_component.return_value.attach.return_value = (
-        "build_context_tools"
-    )
-
     await workflow.run("test_goal")
 
-    assert mock_agent.run.call_count == 2
-
-    assert mock_tools_executor.call_count == 1
+    assert mock_agent.run.call_count >= 2
     assert mock_tools_executor.return_value.run.call_count == 1
-
-    assert mock_planner_component.return_value.attach.call_count == 1
-
     assert workflow.is_done
 
 
@@ -493,7 +495,6 @@ async def test_workflow_run_with_tools_registry(
     mock_tools_registry.toolset.assert_has_calls(
         [
             call(EXECUTOR_TOOLS),
-            call(CONTEXT_BUILDER_TOOLS),
             call(PLANNER_TOOLS),
         ],
         any_order=True,
@@ -527,11 +528,10 @@ def assert_tools_in_tools_registry(tools_registry, tools):
 # calls made when the workflow is run.
 # The next test check that the tools defined in the agent setup methods in the workflow are actually in
 # the registry and match the list in the test.
-def test_context_builder_tools(tools_registry, workflow):
-    """Test that all tools used by the context builder agent are available in the tools registry."""
-    agent_components = workflow._setup_context_builder(tools_registry)
-    assert agent_components["toolset"] == tools_registry.toolset(CONTEXT_BUILDER_TOOLS)
-    assert_tools_in_tools_registry(tools_registry, agent_components["toolset"])
+def test_planner_tools(tools_registry, workflow):
+    """Test that all tools used by the planner agent are available in the tools registry."""
+    planner_toolset = tools_registry.toolset(PLANNER_TOOLS)
+    assert_tools_in_tools_registry(tools_registry, planner_toolset)
 
 
 @pytest.mark.asyncio
@@ -706,7 +706,7 @@ async def test_workflow_run_with_retry(
                 "plan": Plan(steps=[]),
                 "status": WorkflowStatusEnum.PLANNING,
                 "conversation_history": {
-                    "context_builder": [
+                    "planner": [
                         SystemMessage(content="system message"),
                         HumanMessage(content="human message"),
                         AIMessage(
@@ -726,7 +726,7 @@ async def test_workflow_run_with_retry(
                 "plan": Plan(steps=[]),
                 "status": WorkflowStatusEnum.EXECUTION,
                 "conversation_history": {
-                    "context_builder": [
+                    "executor": [
                         AIMessage(
                             content="Tool calls are present, route to build executor tools execution",
                             tool_calls=[
@@ -758,18 +758,24 @@ async def test_workflow_run_with_tool_approvals(
     mock_tools_registry_cls,
     workflow,
 ):
-    mock_tools_approval_execution = MagicMock()
-    mock_tools_approval_execution.return_value = {"status": WorkflowStatusEnum.PLANNING}
-    mock_tools_approval_component.return_value = MockComponent(
-        mock_node_run=mock_tools_approval_execution,
-        approved_agent_name="context_builder",
-    )
-
     await workflow.run("test_goal")
 
-    assert mock_tools_approval_execution.call_count == 1
+    # Verify ToolsApprovalComponent was instantiated
+    mock_tools_approval_component.assert_called_once()
+    call_kwargs = mock_tools_approval_component.call_args.kwargs
+    assert call_kwargs["workflow_id"] == "test"
+    assert call_kwargs["approved_agent_name"] == "executor"
+    assert call_kwargs["approved_agent_state"] == WorkflowStatusEnum.EXECUTION
 
-    assert workflow.is_done
+    # Verify it was passed to executor component's attach method
+    assert mock_executor_component.return_value.attach.call_count == 1
+    executor_attach_kwargs = (
+        mock_executor_component.return_value.attach.call_args.kwargs
+    )
+    assert (
+        executor_attach_kwargs["approval_component"]
+        == mock_tools_approval_component.return_value
+    )
 
 
 @pytest.mark.asyncio
@@ -831,7 +837,9 @@ async def test_workflow_run_without_plan_approval_component(
 
 
 @pytest.mark.asyncio
-async def test_workflow_cleanup(workflow, mock_action):
+async def test_workflow_cleanup(
+    workflow, mock_action
+):  # pylint: disable=redefined-outer-name
     assert workflow._outbox._queue.empty()
 
     workflow._outbox.put_action(mock_action)

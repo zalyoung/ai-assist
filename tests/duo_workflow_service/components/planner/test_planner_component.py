@@ -1,4 +1,4 @@
-import re
+# pylint: disable=file-naming-for-tests, unused-argument, redefined-outer-name
 from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
@@ -208,7 +208,7 @@ class TestPlannerComponent:
             planner_component.prompt_registry,
             planner_component.user,
             "workflow/planner",
-            "^1.0.0",
+            "^1.2.0",
             tools=planner_component.planner_toolset.bindable,
             workflow_id="test-workflow-123",
             workflow_type=workflow_type,
