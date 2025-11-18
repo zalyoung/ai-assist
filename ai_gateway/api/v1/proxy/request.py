@@ -1,5 +1,4 @@
 import functools
-import json
 import typing
 
 from fastapi import BackgroundTasks, HTTPException, Request, status
@@ -108,38 +107,19 @@ def track_billing_event(func):
         metadata = None
         if hasattr(response, "body") and response.status_code == 200:
             try:
-                response_body = json.loads(response.body)
-
-                model_id = response_body.get("model")
-
-                usage = response_body.get("usage", {})
-
-                if model_id and usage:
-                    input_tokens = usage.get("input_tokens", 0)
-                    output_tokens = usage.get("output_tokens", 0)
-                    cache_creation_input_tokens = usage.get(
-                        "cache_creation_input_tokens", 0
-                    )
-                    cache_read_input_tokens = usage.get("cache_read_input_tokens", 0)
+                # Check if the proxy client stored TokenUsage in request state
+                if hasattr(request.state, "proxy_token_usage") and hasattr(
+                    request.state, "proxy_model_name"
+                ):
+                    token_usage = request.state.proxy_token_usage
+                    model_id = request.state.proxy_model_name
 
                     llm_operation = {
                         "model_id": model_id,
-                        "prompt_tokens": input_tokens,
-                        "completion_tokens": output_tokens,
-                        "total_tokens": input_tokens + output_tokens,
+                        **token_usage.to_billing_metadata(),
                     }
-
-                    # Include cache tokens if available
-                    if cache_creation_input_tokens > 0 or cache_read_input_tokens > 0:
-                        llm_operation["cache_creation_input_tokens"] = (
-                            cache_creation_input_tokens
-                        )
-                        llm_operation["cache_read_input_tokens"] = (
-                            cache_read_input_tokens
-                        )
-
                     metadata = {"llm_operations": [llm_operation]}
-            except (json.JSONDecodeError, AttributeError, KeyError):
+            except KeyError:
                 # If we can't parse the response, continue without metadata
                 pass
 

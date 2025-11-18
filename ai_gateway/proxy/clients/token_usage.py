@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, Field
 
@@ -32,6 +32,10 @@ class TokenUsage(BaseModel):
         default=0,
         description="Number of input tokens read from the cache (Anthropic/OpenAI)",
     )
+    reasoning_tokens: Optional[int] = Field(
+        default=0,
+        description="Number of tokens used for reasoning (OpenAI reasoning models)",
+    )
 
     def __init__(self, **data):
         super().__init__(**data)
@@ -45,3 +49,26 @@ class TokenUsage(BaseModel):
                 "output_tokens", 0
             )
         return data
+
+    def to_billing_metadata(self) -> Dict[str, Any]:
+        """Convert TokenUsage to billing metadata format.
+
+        Returns a dictionary with token counts in the billing event format, using the original field names
+        (prompt_tokens, completion_tokens). Only includes cache token fields if they're non-zero.
+        """
+        metadata = {
+            "prompt_tokens": self.input_tokens,
+            "completion_tokens": self.output_tokens,
+            "total_tokens": self.total_tokens
+            or (self.input_tokens + self.output_tokens),
+        }
+
+        # Only include cache tokens if they're non-zero
+        if self.cache_creation_input_tokens > 0:
+            metadata["cache_creation_input_tokens"] = self.cache_creation_input_tokens
+        if self.cache_read_input_tokens > 0:
+            metadata["cache_read_input_tokens"] = self.cache_read_input_tokens
+        if self.reasoning_tokens:
+            metadata["reasoning_tokens"] = self.reasoning_tokens
+
+        return metadata

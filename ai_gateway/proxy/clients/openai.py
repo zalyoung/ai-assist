@@ -69,9 +69,16 @@ class OpenAIProxyClient(BaseProxyClient):
                 "total_tokens": 30,
                 "prompt_tokens_details": {
                     "cached_tokens": 5
+                },
+                "completion_tokens_details": {
+                    "reasoning_tokens": 15
                 }
             }
         }
+
+        Note: For reasoning models (e.g., gpt-5), completion_tokens includes
+        reasoning_tokens, which are also broken out separately in
+        completion_tokens_details.reasoning_tokens.
         """
         try:
             if not isinstance(json_body, dict):
@@ -86,11 +93,17 @@ class OpenAIProxyClient(BaseProxyClient):
             if isinstance(prompt_tokens_details, dict):
                 cached_tokens = prompt_tokens_details.get("cached_tokens", 0)
 
+            completion_tokens_details = usage.get("completion_tokens_details", {})
+            reasoning_tokens = 0
+            if isinstance(completion_tokens_details, dict):
+                reasoning_tokens = completion_tokens_details.get("reasoning_tokens", 0)
+
             return TokenUsage(
                 input_tokens=usage.get("prompt_tokens", 0),
                 output_tokens=usage.get("completion_tokens", 0),
                 total_tokens=usage.get("total_tokens"),
                 cache_read_input_tokens=cached_tokens,
+                reasoning_tokens=reasoning_tokens,
             )
         except (KeyError, TypeError, ValueError, AttributeError):
             raise fastapi.HTTPException(

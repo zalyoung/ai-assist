@@ -160,3 +160,90 @@ class TestTokenUsage:
 
         assert usage.cache_creation_input_tokens == 0
         assert usage.cache_read_input_tokens == 40
+
+    def test_to_billing_metadata_basic(self):
+        """Test to_billing_metadata with basic token usage."""
+        usage = TokenUsage(
+            input_tokens=100,
+            output_tokens=50,
+        )
+
+        metadata = usage.to_billing_metadata()
+
+        assert metadata == {
+            "prompt_tokens": 100,
+            "completion_tokens": 50,
+            "total_tokens": 150,
+        }
+
+    def test_to_billing_metadata_with_cache_read(self):
+        """Test to_billing_metadata includes cache_read_input_tokens when non-zero."""
+        usage = TokenUsage(
+            input_tokens=100,
+            output_tokens=50,
+            cache_read_input_tokens=30,
+        )
+
+        metadata = usage.to_billing_metadata()
+
+        assert metadata == {
+            "prompt_tokens": 100,
+            "completion_tokens": 50,
+            "total_tokens": 150,
+            "cache_read_input_tokens": 30,
+        }
+
+    def test_to_billing_metadata_with_cache_creation(self):
+        """Test to_billing_metadata includes cache_creation_input_tokens when non-zero."""
+        usage = TokenUsage(
+            input_tokens=100,
+            output_tokens=50,
+            cache_creation_input_tokens=20,
+        )
+
+        metadata = usage.to_billing_metadata()
+
+        assert metadata == {
+            "prompt_tokens": 100,
+            "completion_tokens": 50,
+            "total_tokens": 150,
+            "cache_creation_input_tokens": 20,
+        }
+
+    def test_to_billing_metadata_with_all_cache_tokens(self):
+        """Test to_billing_metadata includes both cache token types when non-zero."""
+        usage = TokenUsage(
+            input_tokens=100,
+            output_tokens=50,
+            cache_creation_input_tokens=20,
+            cache_read_input_tokens=30,
+        )
+
+        metadata = usage.to_billing_metadata()
+
+        assert metadata == {
+            "prompt_tokens": 100,
+            "completion_tokens": 50,
+            "total_tokens": 150,
+            "cache_creation_input_tokens": 20,
+            "cache_read_input_tokens": 30,
+        }
+
+    def test_to_billing_metadata_excludes_zero_cache_tokens(self):
+        """Test to_billing_metadata excludes cache tokens when they're zero."""
+        usage = TokenUsage(
+            input_tokens=100,
+            output_tokens=50,
+            cache_creation_input_tokens=0,
+            cache_read_input_tokens=0,
+        )
+
+        metadata = usage.to_billing_metadata()
+
+        assert metadata == {
+            "prompt_tokens": 100,
+            "completion_tokens": 50,
+            "total_tokens": 150,
+        }
+        assert "cache_creation_input_tokens" not in metadata
+        assert "cache_read_input_tokens" not in metadata

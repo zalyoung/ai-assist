@@ -456,6 +456,31 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
+            # With reasoning tokens (gpt-5 model)
+            (
+                "/v1/chat/completions",
+                {
+                    "id": "chatcmpl-CdJZaJTA6UgqxTVQIWH3N8itNUq9Z",
+                    "object": "chat.completion",
+                    "model": "gpt-5-2025-08-07",
+                    "usage": {
+                        "prompt_tokens": 38,
+                        "completion_tokens": 1024,
+                        "total_tokens": 1062,
+                        "prompt_tokens_details": {"cached_tokens": 0},
+                        "completion_tokens_details": {
+                            "reasoning_tokens": 1024,
+                            "accepted_prediction_tokens": 0,
+                            "rejected_prediction_tokens": 0,
+                        },
+                    },
+                },
+                38,
+                1024,
+                1062,
+                0,
+                0,
+            ),
         ],
     )
     def test_extract_token_usage(
