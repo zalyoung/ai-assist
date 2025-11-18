@@ -4,8 +4,11 @@ from pathlib import Path
 def load_graphql_query(filename: str) -> str:
     """Load a GraphQL query from a .graphql file."""
     query_path = Path(__file__).parent / filename
-    with open(query_path, "r", encoding="utf-8") as f:
-        return f.read()
+    try:
+        with open(query_path, "r", encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError as e:
+        raise FileNotFoundError(f"GraphQL query file not found: {query_path}") from e
 
 
 GET_GROUP_WORK_ITEM_QUERY = load_graphql_query("get_group_work_item.graphql")

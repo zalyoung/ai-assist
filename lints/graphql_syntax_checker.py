@@ -1,6 +1,5 @@
 import re
 from pathlib import Path
-from typing import Any
 
 from astroid import nodes
 from pylint.checkers import BaseChecker
