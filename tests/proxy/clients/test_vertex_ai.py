@@ -271,6 +271,31 @@ class TestVertexAITokenUsageExtraction:
         assert usage.output_tokens == expected_output
         assert usage.total_tokens == expected_total
 
+    def test_extract_token_usage_embedding_model(self, vertex_client_for_usage):
+        response_body = {
+            "predictions": [
+                {
+                    "embeddings": {
+                        "statistics": {
+                            "token_count": 13,
+                            "truncated": False,
+                        },
+                        "values": [0.1, 0.2, 0.3],
+                    }
+                }
+            ],
+            "metadata": {"billableCharacterCount": 45},
+        }
+
+        usage = vertex_client_for_usage._extract_token_usage(
+            "/v1/projects/test/locations/us/publishers/google/models/text-embedding-005:predict",
+            response_body,
+        )
+
+        assert usage.input_tokens == 13
+        assert usage.output_tokens == 0
+        assert usage.total_tokens == 13
+
     def test_extract_token_usage_streaming_endpoint(self, vertex_client_for_usage):
         """Test extracting token usage from streaming endpoint."""
         response_body = {

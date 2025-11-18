@@ -69,6 +69,24 @@ class VertexAIProxyClient(BaseProxyClient):
             if not isinstance(json_body, dict):
                 raise ValueError("Response body must be a dictionary")
 
+            # Check if this is an embedding model response
+            # Embedding models return token count in predictions[0].embeddings.statistics
+            if "predictions" in json_body and isinstance(json_body["predictions"], list):
+                if len(json_body["predictions"]) > 0:
+                    prediction = json_body["predictions"][0]
+                    if isinstance(prediction, dict) and "embeddings" in prediction:
+                        embeddings = prediction["embeddings"]
+                        if isinstance(embeddings, dict) and "statistics" in embeddings:
+                            statistics = embeddings["statistics"]
+                            if isinstance(statistics, dict):
+                                token_count = statistics.get("token_count", 0)
+                                # For embeddings, tokens are input tokens
+                                return TokenUsage(
+                                    input_tokens=token_count,
+                                    output_tokens=0,
+                                )
+
+            # For generative models, check metadata.tokenMetadata
             metadata = json_body.get("metadata", {})
             if not isinstance(metadata, dict):
                 raise ValueError("Metadata field must be a dictionary")

@@ -777,7 +777,6 @@ def vertex_project_fixture():
     return "vertex-project"
 
 
-<<<<<<< HEAD
 @pytest.fixture(name="tools")
 def tools_fixture() -> list[BaseTool]:
     return [Mock(spec=BaseTool)]
@@ -795,7 +794,6 @@ def end_message_fixture():
             }
         ],
     )
-=======
 @pytest.fixture(name="mock_request")
 def mock_request_fixture(user: StarletteUser | None):
     request = Mock(spec=Request)
@@ -807,4 +805,3 @@ def mock_request_fixture(user: StarletteUser | None):
 @pytest.fixture(name="billing_event_client")
 def billing_event_client_fixture():
     return Mock(spec=BillingEventsClient)
->>>>>>> 06b842cc3 (feat: track billable event in proxy calls)
