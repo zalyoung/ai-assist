@@ -70,9 +70,13 @@ def branch_data_fixture():
 
 
 @pytest.mark.asyncio
-async def test_create_branch_success(gitlab_client_mock, metadata, branch_data):
+async def test_create_branch_success(
+        gitlab_client_mock,
+        metadata,
+        branch_data):
     """Test successful branch creation with project_id."""
-    gitlab_client_mock.apost = AsyncMock(return_value=create_http_response(branch_data))
+    gitlab_client_mock.apost = AsyncMock(
+        return_value=create_http_response(branch_data))
 
     tool = CreateBranch(description="Create branch", metadata=metadata)
 
@@ -80,7 +84,8 @@ async def test_create_branch_success(gitlab_client_mock, metadata, branch_data):
         project_id=24, branch="feature-branch", ref="main"
     )
 
-    expected_response = json.dumps({"status": "success", "branch": branch_data})
+    expected_response = json.dumps(
+        {"status": "success", "branch": branch_data})
     assert response == expected_response
 
     gitlab_client_mock.apost.assert_called_once_with(
@@ -94,7 +99,8 @@ async def test_create_branch_with_url_success(
     gitlab_client_mock, metadata, branch_data
 ):
     """Test successful branch creation with URL."""
-    gitlab_client_mock.apost = AsyncMock(return_value=create_http_response(branch_data))
+    gitlab_client_mock.apost = AsyncMock(
+        return_value=create_http_response(branch_data))
 
     tool = CreateBranch(description="Create branch", metadata=metadata)
 
@@ -104,7 +110,8 @@ async def test_create_branch_with_url_success(
         ref="main",
     )
 
-    expected_response = json.dumps({"status": "success", "branch": branch_data})
+    expected_response = json.dumps(
+        {"status": "success", "branch": branch_data})
     assert response == expected_response
 
     gitlab_client_mock.apost.assert_called_once_with(
@@ -118,7 +125,8 @@ async def test_create_branch_with_commit_sha(
     gitlab_client_mock, metadata, branch_data
 ):
     """Test branch creation from a commit SHA."""
-    gitlab_client_mock.apost = AsyncMock(return_value=create_http_response(branch_data))
+    gitlab_client_mock.apost = AsyncMock(
+        return_value=create_http_response(branch_data))
 
     tool = CreateBranch(description="Create branch", metadata=metadata)
 
@@ -128,7 +136,8 @@ async def test_create_branch_with_commit_sha(
         ref="6104942438c14ec7bd21c6cd5bd995272b3faff6",
     )
 
-    expected_response = json.dumps({"status": "success", "branch": branch_data})
+    expected_response = json.dumps(
+        {"status": "success", "branch": branch_data})
     assert response == expected_response
 
     gitlab_client_mock.apost.assert_called_once_with(
@@ -218,7 +227,8 @@ async def test_create_branch_with_url_and_matching_project_id(
     gitlab_client_mock, metadata, branch_data
 ):
     """Test branch creation with both URL and matching project_id."""
-    gitlab_client_mock.apost = AsyncMock(return_value=create_http_response(branch_data))
+    gitlab_client_mock.apost = AsyncMock(
+        return_value=create_http_response(branch_data))
 
     tool = CreateBranch(description="Create branch", metadata=metadata)
 
@@ -229,7 +239,8 @@ async def test_create_branch_with_url_and_matching_project_id(
         ref="main",
     )
 
-    expected_response = json.dumps({"status": "success", "branch": branch_data})
+    expected_response = json.dumps(
+        {"status": "success", "branch": branch_data})
     assert response == expected_response
 
     gitlab_client_mock.apost.assert_called_once_with(
