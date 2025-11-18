@@ -94,21 +94,21 @@ def test_get_models_returns_correct_data(mock_model_config, client):
         "identifier": "model1",
         "provider": "Anthropic",
         "deprecation": None,
-        "description": "Fast, cost-effective responses."
+        "description": "Fast, cost-effective responses.",
     }
     assert data["models"][1] == {
         "name": "Model 2",
         "identifier": "model2",
         "provider": "Vertex",
         "deprecation": None,
-        "description": "Fast, cost-effective responses."
+        "description": "Fast, cost-effective responses.",
     }
     assert data["models"][2] == {
         "name": "Model 3",
         "identifier": "model3",
         "provider": None,
         "deprecation": {"deprecation_date": "2025-10-28", "removal_version": "18.8"},
-        "description": None
+        "description": None,
     }
     assert data["unit_primitives"][0] == {
         "feature_setting": "config1",
