@@ -70,9 +70,16 @@ class InMemoryPromptRegistry(BasePromptRegistry):
         factory.
         """
         raw_data = self._process_prompt_data(prompt_id)
+
+        model_data = raw_data.get("model")
+        if not model_data:
+            if not model_metadata or not model_metadata.llm_definition_params:
+                raise ValueError(f"Model config not provided for prompt {prompt_id}")
+            model_data = {"params": model_metadata.llm_definition_params}
+
         prompt_config = PromptConfig(
             name=prompt_id,
-            model=ModelConfig(**raw_data["model"]),
+            model=ModelConfig(**model_data),
             unit_primitives=raw_data.get("unit_primitives", []),
             prompt_template=raw_data["prompt_template"],
             params=raw_data.get("params"),
