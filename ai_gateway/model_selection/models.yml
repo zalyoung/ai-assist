@@ -94,7 +94,7 @@ models:
     provider: "Vertex"
     gitlab_identifier: "claude_sonnet_4_5_20250929_vertex"
     description: "Anthropic's flagship model for real-world coding, reasoning, and agentic workflows."
-    max_context_tokens: 200000 #https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-sonnet-4-5
+    max_context_tokens: 200000 # https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-sonnet-4-5
     # Note: max context window tokens of 1M are supported in Beta
     family:
       - claude_vertex_4_5
@@ -175,7 +175,7 @@ models:
     provider: "Vertex"
     gitlab_identifier: "claude_sonnet_3_7_20250219_vertex"
     description: "Earlier generation model for coding, reasoning, and agentic workflows."
-    max_context_tokens: 200000 #https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-3-7-sonnet
+    max_context_tokens: 200000 # https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-3-7-sonnet
     family:
       - vertex
     params:
@@ -305,7 +305,7 @@ models:
   - name: Mixtral
     gitlab_identifier: mixtral
     max_context_tokens: 32000 # Mixtral 8x7B: https://www.prompthub.us/models/mixtral-8x7b
-    #Note: Mixtral 8x22B supports 64K context window (https://www.prompthub.us/models/mixtral-8x22b)
+    # Note: Mixtral 8x22B supports 64K context window (https://www.prompthub.us/models/mixtral-8x22b)
     family:
       - mixtral
       - mistral
