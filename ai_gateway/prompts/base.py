@@ -42,7 +42,6 @@ from ai_gateway.prompts.config.base import ModelConfig, PromptConfig, PromptPara
 from ai_gateway.prompts.config.models import ModelClassProvider, TypeModelParams
 from ai_gateway.prompts.typing import Model, TypeModelFactory, TypePromptTemplateFactory
 from ai_gateway.structured_logging import get_request_logger
-from duo_workflow_service.conversation.trimmer import trim_conversation_history
 from lib.internal_events.client import InternalEventsClient
 from lib.internal_events.context import InternalEventAdditionalProperties
 
@@ -115,7 +114,6 @@ class Prompt(RunnableBinding[Any, BaseMessage]):
     model: Model
     unit_primitives: list[GitLabUnitPrimitive]
     prompt_tpl: Runnable[Any, PromptValue]
-    max_context_tokens: int | None
     internal_event_client: Optional[InternalEventsClient] = None
     limits: Optional[ModelLimits] = None
     internal_event_extra: dict[str, Any] = {}
@@ -165,9 +163,6 @@ class Prompt(RunnableBinding[Any, BaseMessage]):
             unit_primitives=config.unit_primitives,
             bound=chain,
             prompt_tpl=prompt,
-            max_context_tokens=(
-                model_metadata.max_context_tokens if model_metadata else None
-            ),
             **kwargs,
         )  # type: ignore[call-arg]
 
@@ -234,16 +229,6 @@ class Prompt(RunnableBinding[Any, BaseMessage]):
             ),
         }
         return model_factory(**model_factory_args)
-
-    def _trim_conversation_history(
-        self, messages: List[BaseMessage], component_name: str
-    ) -> List[BaseMessage]:
-
-        return trim_conversation_history(
-            messages=messages,
-            component_name=component_name,
-            max_context_tokens=self.max_context_tokens,
-        )
 
     @property
     def model_name(self) -> str:

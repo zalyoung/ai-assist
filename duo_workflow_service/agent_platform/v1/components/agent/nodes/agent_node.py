@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_core import ValidationError
 
 from ai_gateway.instrumentators.model_requests import LLMFinishReason
+from ai_gateway.model_metadata import current_model_metadata_context
 from ai_gateway.prompts import Prompt
 from duo_workflow_service.agent_platform.v1.state import (
     FlowState,
@@ -14,6 +15,7 @@ from duo_workflow_service.agent_platform.v1.state import (
     IOKey,
     get_vars_from_state,
 )
+from duo_workflow_service.conversation.trimmer import trim_conversation_history
 from duo_workflow_service.errors.error_handler import ModelError, ModelErrorHandler
 from duo_workflow_service.monitoring import duo_workflow_metrics
 from duo_workflow_service.token_counter.approximate_token_counter import (
@@ -91,8 +93,12 @@ class AgentNode:
         model_provider = self._prompt.model_provider
         if is_feature_enabled(FeatureFlag.AI_PER_MODEL_CONTEXT_WINDOW):
             # Trim conversation history based on max context window of that particular model
-            history = self._prompt._trim_conversation_history(
-                messages=history, component_name=self._component_name
+            model_metadata = current_model_metadata_context.get()
+            max_context_tokens = getattr(model_metadata, "max_context_tokens", None)
+            history = trim_conversation_history(
+                messages=history,
+                component_name=self._component_name,
+                max_context_tokens=max_context_tokens,
             )
 
         while True:
