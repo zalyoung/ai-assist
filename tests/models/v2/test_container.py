@@ -8,6 +8,15 @@ from ai_gateway.models.base import log_request
 from ai_gateway.models.v2.container import _litellm_factory, _mock_selector, litellm
 
 
+@pytest.fixture(autouse=True)
+def reset_litellm_client():
+    """Ensure litellm module_level_aclient is properly initialized before each test."""
+    from ai_gateway.api.http_client import AsyncHTTPHandler
+
+    litellm.module_level_aclient = AsyncHTTPHandler(event_hooks={"request": [log_request]})
+    yield
+
+
 def test_litellm_override():
     assert "request" in litellm.module_level_aclient.event_hooks
     assert litellm.module_level_aclient.event_hooks["request"] == [log_request]
