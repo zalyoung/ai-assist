@@ -188,6 +188,7 @@ load-plugins = [
   "lints.unsafe_dependency_resolution",
   "lints.direct_environment_variable_reference",
   "lints.file_naming_for_tests",
+  "lints.graphql_syntax_checker",
 ]
 
 [tool.pylint.format]
