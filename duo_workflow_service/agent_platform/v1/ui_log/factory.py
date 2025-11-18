@@ -29,8 +29,15 @@ class DefaultUILogWriter[E: BaseUILogEvents](BaseUILogWriter[E]):
         return self._events_class
 
     def _log_success(self, message: str, **kwargs) -> UiChatLog:
+        # Check if this is an ON_AGENT_FINAL_ANSWER event
+        event = kwargs.get('event')
+        if event and hasattr(event, 'name') and event.name == 'ON_AGENT_FINAL_ANSWER':
+            message_type = MessageTypeEnum.AGENT_FINAL_ANSWER
+        else:
+            message_type = MessageTypeEnum(self._ui_roles_as)
+        
         return UiChatLog(
-            message_type=MessageTypeEnum(self._ui_roles_as),
+            message_type=message_type,
             content=str(message),
             timestamp=datetime.now(timezone.utc).isoformat(),
             status=ToolStatus.SUCCESS,

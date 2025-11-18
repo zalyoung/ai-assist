@@ -63,6 +63,9 @@ class TestFinalResponseNode:
 
         # Verify ui_history.pop_state_updates was called
         ui_history.pop_state_updates.assert_called_once()
+        
+        # Verify that the UI chat log would contain AGENT_FINAL_ANSWER message type
+        # Note: The actual message type is set by DefaultUILogWriter when processing the event
 
     @pytest.mark.asyncio
     async def test_run_success_without_output(

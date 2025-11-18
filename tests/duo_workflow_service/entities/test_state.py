@@ -446,7 +446,17 @@ def test_ui_chat_log_reducer():
             "correlation_id": None,
             "tool_info": None,
             "additional_context": None,
-        }
+        },
+        {
+            "message_type": MessageTypeEnum.AGENT_FINAL_ANSWER,
+            "message_sub_type": None,
+            "content": "final answer message",
+            "timestamp": "2024-01-01T10:03:00Z",
+            "status": None,
+            "correlation_id": None,
+            "tool_info": None,
+            "additional_context": None,
+        },
     ]
 
     result = _ui_chat_log_reducer(current, new)
@@ -477,6 +487,16 @@ def test_ui_chat_log_reducer():
             "message_sub_type": None,
             "content": "third message",
             "timestamp": "2024-01-01T10:02:00Z",
+            "status": None,
+            "correlation_id": None,
+            "tool_info": None,
+            "additional_context": None,
+        },
+        {
+            "message_type": MessageTypeEnum.AGENT_FINAL_ANSWER,
+            "message_sub_type": None,
+            "content": "final answer message",
+            "timestamp": "2024-01-01T10:03:00Z",
             "status": None,
             "correlation_id": None,
             "tool_info": None,
