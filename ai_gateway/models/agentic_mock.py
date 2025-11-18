@@ -182,6 +182,14 @@ class ResponseHandler:
             return None
 
         content = user_message.text()
+
+        # Strip everything before and including </additional_context> if found
+        # Use rfind to get the LAST occurrence in case there are multiple blocks
+        if "</additional_context>" in content:
+            context_end = content.rfind("</additional_context>") + len("</additional_context>")
+            content = content[context_end:].strip()
+            log.debug("Stripped additional_context prefix", remaining_length=len(content))
+
         log.debug("Found user message", content_preview=content[:200] if len(content) > 200 else content)
 
         # After handover, the message may contain a summary followed by the original goal.
