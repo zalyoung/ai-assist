@@ -15,10 +15,16 @@ GET_GROUP_WORK_ITEM_QUERY = load_graphql_query("get_group_work_item.graphql")
 GET_PROJECT_WORK_ITEM_QUERY = load_graphql_query("get_project_work_item.graphql")
 LIST_GROUP_WORK_ITEMS_QUERY = load_graphql_query("list_group_work_items.graphql")
 LIST_PROJECT_WORK_ITEMS_QUERY = load_graphql_query("list_project_work_items.graphql")
-GET_GROUP_WORK_ITEM_NOTES_QUERY = load_graphql_query("get_group_work_item_notes.graphql")
-GET_PROJECT_WORK_ITEM_NOTES_QUERY = load_graphql_query("get_project_work_item_notes.graphql")
+GET_GROUP_WORK_ITEM_NOTES_QUERY = load_graphql_query(
+    "get_group_work_item_notes.graphql"
+)
+GET_PROJECT_WORK_ITEM_NOTES_QUERY = load_graphql_query(
+    "get_project_work_item_notes.graphql"
+)
 CREATE_WORK_ITEM_MUTATION = load_graphql_query("create_work_item.graphql")
-GET_WORK_ITEM_TYPE_BY_NAME_QUERY = load_graphql_query("get_work_item_type_by_name.graphql")
+GET_WORK_ITEM_TYPE_BY_NAME_QUERY = load_graphql_query(
+    "get_work_item_type_by_name.graphql"
+)
 CREATE_NOTE_MUTATION = load_graphql_query("create_note.graphql")
 UPDATE_WORK_ITEM_MUTATION = load_graphql_query("update_work_item.graphql")
 

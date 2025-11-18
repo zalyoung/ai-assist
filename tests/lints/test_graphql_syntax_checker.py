@@ -1,8 +1,4 @@
-import tempfile
-from pathlib import Path
-
-import pytest
-from pylint.testutils import CheckerTestCase, MessageTest
+from pylint.testutils import CheckerTestCase
 
 from lints.graphql_syntax_checker import GraphQLSyntaxChecker
 
@@ -49,7 +45,9 @@ class TestGraphQLSyntaxChecker(CheckerTestCase):
         """
         errors = self.checker._validate_graphql_syntax(invalid_query)
         assert len(errors) > 0
-        assert any("Unclosed delimiter" in error or "Unmatched" in error for error in errors)
+        assert any(
+            "Unclosed delimiter" in error or "Unmatched" in error for error in errors
+        )
 
     def test_unbalanced_brackets(self):
         """Test detection of unbalanced brackets."""

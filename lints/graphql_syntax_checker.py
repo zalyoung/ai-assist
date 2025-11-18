@@ -18,7 +18,9 @@ class GraphQLSyntaxChecker(BaseChecker):
 
     def visit_module(self, node: nodes.Module) -> None:
         """Check GraphQL files when visiting Python modules that might load them."""
-        graphql_dir = Path("duo_workflow_service/tools/work_items/queries/graphql_queries")
+        graphql_dir = Path(
+            "duo_workflow_service/tools/work_items/queries/graphql_queries"
+        )
         if not graphql_dir.exists():
             return
 
@@ -66,15 +68,19 @@ class GraphQLSyntaxChecker(BaseChecker):
         pairs = {"(": ")", "{": "}", "[": "]"}
 
         # Remove comments and strings to avoid false positives
-        cleaned_content = re.sub(r'#.*', '', content)  # Remove comments
-        cleaned_content = re.sub(r'"[^"]*"', '""', cleaned_content)  # Remove string contents
+        cleaned_content = re.sub(r"#.*", "", content)  # Remove comments
+        cleaned_content = re.sub(
+            r'"[^"]*"', '""', cleaned_content
+        )  # Remove string contents
 
         for i, char in enumerate(cleaned_content):
             if char in pairs:
                 stack.append((char, i))
             elif char in pairs.values():
                 if not stack:
-                    errors.append(f"Unmatched closing delimiter '{char}' at position {i}")
+                    errors.append(
+                        f"Unmatched closing delimiter '{char}' at position {i}"
+                    )
                 else:
                     opening, _ = stack.pop()
                     if pairs[opening] != char:
@@ -93,11 +99,15 @@ class GraphQLSyntaxChecker(BaseChecker):
         errors = []
 
         # Remove comments for structure checking
-        cleaned_content = re.sub(r'#.*', '', content)
+        cleaned_content = re.sub(r"#.*", "", content)
 
         # Check if file has query or mutation definition
-        if not re.search(r'\b(query|mutation|subscription|fragment)\s+\w+', cleaned_content):
-            errors.append("No valid GraphQL operation (query, mutation, subscription, or fragment) found")
+        if not re.search(
+            r"\b(query|mutation|subscription|fragment)\s+\w+", cleaned_content
+        ):
+            errors.append(
+                "No valid GraphQL operation (query, mutation, subscription, or fragment) found"
+            )
 
         # Check for common syntax issues
         # Unclosed strings
@@ -105,10 +115,14 @@ class GraphQLSyntaxChecker(BaseChecker):
             errors.append("Unclosed string literal detected")
 
         # Check for invalid characters in operation names
-        invalid_names = re.findall(r'\b(query|mutation|subscription)\s+([^\s({]+)', cleaned_content)
+        invalid_names = re.findall(
+            r"\b(query|mutation|subscription)\s+([^\s({]+)", cleaned_content
+        )
         for op_type, name in invalid_names:
-            if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', name):
-                errors.append(f"Invalid {op_type} name '{name}' - must start with letter or underscore")
+            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
+                errors.append(
+                    f"Invalid {op_type} name '{name}' - must start with letter or underscore"
+                )
 
         return errors
 
