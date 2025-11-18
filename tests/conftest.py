@@ -794,6 +794,8 @@ def end_message_fixture():
             }
         ],
     )
+
+
 @pytest.fixture(name="mock_request")
 def mock_request_fixture(user: StarletteUser | None):
     request = Mock(spec=Request)

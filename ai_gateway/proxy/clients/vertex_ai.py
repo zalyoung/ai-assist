@@ -71,7 +71,9 @@ class VertexAIProxyClient(BaseProxyClient):
 
             # Check if this is an embedding model response
             # Embedding models return token count in predictions[0].embeddings.statistics
-            if "predictions" in json_body and isinstance(json_body["predictions"], list):
+            if "predictions" in json_body and isinstance(
+                json_body["predictions"], list
+            ):
                 if len(json_body["predictions"]) > 0:
                     prediction = json_body["predictions"][0]
                     if isinstance(prediction, dict) and "embeddings" in prediction:
