@@ -24,7 +24,7 @@ class CreateBranch(DuoBaseTool):
     """Tool to create a new branch in a GitLab repository."""
 
     name: str = "create_branch"
-    unit_primitive: GitLabUnitPrimitive = GitLabUnitPrimitive.ASK_BRANCH
+    unit_primitive: GitLabUnitPrimitive = GitLabUnitPrimitive.ASK_COMMIT
 
     # editorconfig-checker-disable
     description: str = """Create a new branch in a GitLab repository.
@@ -82,4 +82,7 @@ class CreateBranch(DuoBaseTool):
         """Format a user-friendly message describing the action being performed."""
         if args.url:
             return f"Create branch {args.branch} from {args.ref} in {args.url}"
-        return f"Create branch {args.branch} from {args.ref} in project {args.project_id}"
+        return f"Create branch {
+            args.branch} from {
+            args.ref} in project {
+            args.project_id}"
