@@ -23,6 +23,7 @@ class TestOutbox:
         [
             (contract_pb2.Action(), None, True),
             (contract_pb2.Action(), asyncio.Future(), True),
+            (contract_pb2.Action(newCheckpoint=contract_pb2.NewCheckpoint()), None, False),
         ],
     )
     def test_put_action(
@@ -169,6 +170,10 @@ class TestOutbox:
             result=result,
         )
         outbox.put_action(new_checkpoint_action)
+
+        # Verify that newCheckpoint actions are NOT added to response dictionaries
+        assert len(outbox._action_response) == 1
+        assert len(outbox._legacy_action_response) == 1
 
         response = contract_pb2.ClientEvent(
             actionResponse=contract_pb2.ActionResponse(

@@ -37,8 +37,13 @@ class Outbox:
         """Put an item into the outbox queue."""
 
         action.requestID = str(uuid4())
-        self._action_response[action.requestID] = result
-        self._legacy_action_response[action.requestID] = action.WhichOneof("action")
+        action_type = action.WhichOneof("action")
+        
+        # Only track actions that expect responses
+        if action_type != "newCheckpoint":
+            self._action_response[action.requestID] = result
+            self._legacy_action_response[action.requestID] = action_type
+        
         self._queue.put_nowait(action)
 
         return action.requestID
