@@ -50,7 +50,7 @@ async def test_get_pipeline_failing_jobs(gitlab_client_mock, metadata):
     # Validate the output
     expected_response = {
         "merge_request": {"id": 1, "title": "Merge Request 1"},
-        "traces": (
+        "failed_jobs": (
             "Failed Jobs:\n<jobs>\n"
             "  <job>\n"
             "    <job_name>job2</job_name>\n"
@@ -167,7 +167,7 @@ async def test_get_pipeline_failing_jobs_with_url_success(
     expected_response = json.dumps(
         {
             "merge_request": {"id": 1, "title": "Merge Request 1"},
-            "traces": (
+            "failed_jobs": (
                 "Failed Jobs:\n<jobs>\n"
                 "  <job>\n"
                 "    <job_name>job2</job_name>\n"
@@ -387,7 +387,7 @@ async def test_get_pipeline_failing_jobs_with_pipeline_url_success(
 
     assert response_json == {
         "pipeline_id": expected_pipeline_id,
-        "traces": expected_traces,
+        "failed_jobs": expected_traces,
     }
 
     assert gitlab_client_mock.aget.call_args_list == [
@@ -518,7 +518,7 @@ async def test_get_pipeline_failing_jobs_with_pipeline_url_and_conflicting_param
 
     assert response_json == {
         "pipeline_id": 123,
-        "traces": expected_traces,
+        "failed_jobs": expected_traces,
     }
 
     # Should use the pipeline URL, not the merge request params
@@ -594,7 +594,7 @@ async def test_get_pipeline_failing_jobs_jobs_pagination(gitlab_client_mock, met
 
     expected_response = {
         "merge_request": {"id": 1, "title": "Merge Request 1"},
-        "traces": (
+        "failed_jobs": (
             "Failed Jobs:\n<jobs>\n"
             "  <job>\n"
             "    <job_name>job2</job_name>\n"
@@ -688,7 +688,7 @@ async def test_get_pipeline_failing_jobs_jobs_pagination_with_pipeline_url(
 
     assert response_json == {
         "pipeline_id": 456,
-        "traces": expected_traces,
+        "failed_jobs": expected_traces,
     }
 
     # Verify pagination calls were made correctly

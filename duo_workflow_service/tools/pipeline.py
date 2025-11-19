@@ -134,7 +134,7 @@ class GetPipelineFailingJobs(DuoBaseTool):
             pipeline_id = last_pipeline["id"]
 
         failing_jobs = await self._get_failing_jobs(
-            validation_result.project_id, pipeline_id  # type: ignore[arg-type]
+            validation_result.project_id, pipeline_id
         )
         if len(failing_jobs) > MAX_JOBS_RETURNED:
             failing_jobs = failing_jobs[:MAX_JOBS_RETURNED]
@@ -154,16 +154,20 @@ class GetPipelineFailingJobs(DuoBaseTool):
             job_id_elem = etree.SubElement(xml_job, "job_id")
             job_id_elem.text = str(job_id)
 
-        traces = "Failed Jobs:\n" + etree.tostring(
+        failed_jobs_str = "Failed Jobs:\n" + etree.tostring(
             xml_root, pretty_print=True, encoding="unicode"
         )
 
         if merge_request:
-            return json.dumps({"merge_request": merge_request, "traces": traces})
+            return json.dumps(
+                {"merge_request": merge_request, "failed_jobs": failed_jobs_str}
+            )
 
-        return json.dumps({"pipeline_id": pipeline_id, "traces": traces})
+        return json.dumps({"pipeline_id": pipeline_id, "failed_jobs": failed_jobs_str})
 
-    async def _get_failing_jobs(self, project_id: str, pipeline_id: str) -> list[dict]:
+    async def _get_failing_jobs(
+        self, project_id: str | None, pipeline_id: int | None
+    ) -> list[dict]:
         next_page = "1"
         page_count = 0
         failing_jobs: list[dict] = []
