@@ -19,7 +19,6 @@ from langgraph.checkpoint.base import (  # pylint: disable=no-langgraph-langchai
 from langgraph.types import Command
 from langsmith import traceable, tracing_context
 
-from ai_gateway.code_suggestions.language_server import LanguageServerVersion
 from ai_gateway.container import ContainerApplication
 from ai_gateway.models import KindAnthropicModel
 from ai_gateway.prompts import InMemoryPromptRegistry
@@ -55,6 +54,7 @@ from duo_workflow_service.workflows.type_definitions import (
 )
 from lib.internal_events import InternalEventAdditionalProperties, InternalEventsClient
 from lib.internal_events.event_enum import CategoryEnum, EventEnum
+from lib.language_server import LanguageServerVersion
 
 # Constants
 QUEUE_MAX_SIZE = 1
@@ -215,6 +215,7 @@ class AbstractWorkflow(ABC):
             "configurable": {"thread_id": self._workflow_id},
         }
         compiled_graph = None
+        checkpoint_notifier = UserInterface(outbox=self._outbox, goal=goal)
         try:
             self._project, self._namespace, self._workflow_config = (
                 await fetch_workflow_and_container_data(
@@ -252,7 +253,6 @@ class AbstractWorkflow(ABC):
                 user=user_for_registry,
                 language_server_version=self._language_server_version,
             )
-            checkpoint_notifier = UserInterface(outbox=self._outbox, goal=goal)
 
             def on_gitlab_status_update(status: WorkflowStatusEventEnum):
                 self._last_gitlab_status = status
