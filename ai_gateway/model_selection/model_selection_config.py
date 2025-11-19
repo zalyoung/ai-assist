@@ -89,12 +89,14 @@ class ModelSelectionConfig:
 
         errors: set[str] = set()
         default_model_not_selectable_errors: list[str] = []
+        dev_models_validation_errors: list[str] = []
 
         for unit_primitive_config in unit_primitive_configs:
             ids = chain(
                 [unit_primitive_config.default_model],
                 unit_primitive_config.selectable_models,
                 unit_primitive_config.beta_models,
+                unit_primitive_config.dev_selectable_models,
             )
 
             errors.update(model_id for model_id in ids if model_id not in models_ids)
@@ -107,6 +109,25 @@ class ModelSelectionConfig:
                 default_model_not_selectable_errors.append(
                     f"Feature '{unit_primitive_config.feature_setting}' has default model "
                     f"'{unit_primitive_config.default_model}' that is not in selectable_models."
+                )
+            # Validate that the dev default model is also included in dev_selectable_models
+            if (
+                unit_primitive_config.dev_default_model is not None
+                and unit_primitive_config.dev_default_model
+                not in unit_primitive_config.dev_selectable_models
+            ):
+                dev_models_validation_errors.append(
+                    f"Feature '{unit_primitive_config.feature_setting}' has a developer default model "
+                    f"'{unit_primitive_config.dev_default_model}' that is not in dev_selectable_models."
+                )
+            # Validate that dev_selectable_models has at least a dev group ID specified
+            if (
+                unit_primitive_config.dev_selectable_models
+                and not unit_primitive_config.dev_group_ids
+            ):
+                dev_models_validation_errors.append(
+                    f"Feature '{unit_primitive_config.feature_setting}' has dev_selectable_models "
+                    f"but dev_group_ids is empty. Specify at least one group ID."
                 )
 
         error_messages = []
@@ -121,6 +142,12 @@ class ModelSelectionConfig:
                 + "\n".join(
                     f"  - {error}" for error in default_model_not_selectable_errors
                 )
+            )
+
+        if dev_models_validation_errors:
+            error_messages.append(
+                "Developer-only models contain certain errors:\n"
+                + "\n".join(f"  - {error}" for error in dev_models_validation_errors)
             )
 
         if error_messages:
