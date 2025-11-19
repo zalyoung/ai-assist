@@ -94,7 +94,11 @@ class ModelSelectionConfig:
                 [unit_primitive_config.default_model],
                 unit_primitive_config.selectable_models,
                 unit_primitive_config.beta_models,
-                unit_primitive_config.dev.get("selectable_models", []) if unit_primitive_config.dev else [],
+                (
+                    unit_primitive_config.dev.get("selectable_models", [])
+                    if unit_primitive_config.dev
+                    else []
+                ),
             )
 
             errors.update(model_id for model_id in ids if model_id not in models_ids)
