@@ -25,13 +25,23 @@ class LLMDefinition(BaseModel):
     deprecation: Optional[DeprecationInfo] = None
 
 
+class DevConfig(BaseModel):
+    """Configuration for developer-only models."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    default_model: str | None = None
+    selectable_models: list[str] = []
+    group_ids: list[int] = []
+
+
 class UnitPrimitiveConfig(BaseModel):
     feature_setting: str
     unit_primitives: list[GitLabUnitPrimitive]
     default_model: str
     selectable_models: list[str] = []
     beta_models: list[str] = []
-    dev: dict[str, Any] | None = None
+    dev: DevConfig | None = None
 
 
 class ModelSelectionConfig:
@@ -95,7 +105,7 @@ class ModelSelectionConfig:
                 unit_primitive_config.selectable_models,
                 unit_primitive_config.beta_models,
                 (
-                    unit_primitive_config.dev.get("selectable_models", [])
+                    unit_primitive_config.dev.selectable_models
                     if unit_primitive_config.dev
                     else []
                 ),
@@ -114,9 +124,9 @@ class ModelSelectionConfig:
                 )
 
             if unit_primitive_config.dev:
-                dev_default = unit_primitive_config.dev.get("default_model")
-                dev_selectable = unit_primitive_config.dev.get("selectable_models", [])
-                dev_groups = unit_primitive_config.dev.get("group_ids", [])
+                dev_default = unit_primitive_config.dev.default_model
+                dev_selectable = unit_primitive_config.dev.selectable_models
+                dev_groups = unit_primitive_config.dev.group_ids
                 # Validate that the dev_default_model is also included in dev_selectable_models
                 if dev_default and dev_default not in dev_selectable:
                     dev_models_validation_errors.append(
