@@ -55,6 +55,7 @@ RUN chown -R aigateway:aigateway /home/aigateway/
 USER aigateway
 
 COPY --chown=aigateway:aigateway --from=install-image /home/aigateway/app/venv/ /home/aigateway/app/venv/
+COPY performance_tests/ performance_tests/
 
 RUN poetry run python scripts/bootstrap.py
 

@@ -1,0 +1,5 @@
+{% set projectId = 1000001 %}
+
+This is a test of streaming a long LLM response
+
+<response latency_ms='1000' stream='true' chunk_delay_ms='50' file='performance_tests/stress_tests/fixtures/10kb_response.txt' />

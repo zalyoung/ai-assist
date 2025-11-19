@@ -37,11 +37,47 @@ class Outbox:
         """Put an item into the outbox queue."""
 
         action.requestID = str(uuid4())
+        action_type = action.WhichOneof("action")
         self._action_response[action.requestID] = result
-        self._legacy_action_response[action.requestID] = action.WhichOneof("action")
+        self._legacy_action_response[action.requestID] = action_type
         self._queue.put_nowait(action)
 
+        self._log_queue_stats(action_type)
+
         return action.requestID
+
+    def _log_queue_stats(self, action_type: str) -> None:
+        """Log queue statistics for debugging memory usage."""
+        import sys
+
+        queue_size = self._queue.qsize()
+        action_response_count = len(self._action_response)
+        legacy_action_response_count = len(self._legacy_action_response)
+
+        # Calculate approximate memory usage
+        action_response_memory = sys.getsizeof(self._action_response)
+        for key, value in self._action_response.items():
+            action_response_memory += sys.getsizeof(key)
+            if value is not None:
+                action_response_memory += sys.getsizeof(value)
+
+        legacy_action_response_memory = sys.getsizeof(self._legacy_action_response)
+        for key, value in self._legacy_action_response.items():
+            legacy_action_response_memory += sys.getsizeof(key)
+            legacy_action_response_memory += sys.getsizeof(value)
+
+        total_tracking_memory = action_response_memory + legacy_action_response_memory
+
+        log.info(
+            "Outbox queue statistics",
+            action_type=action_type,
+            queue_size=queue_size,
+            action_response_count=action_response_count,
+            legacy_action_response_count=legacy_action_response_count,
+            action_response_memory_bytes=action_response_memory,
+            legacy_action_response_memory_bytes=legacy_action_response_memory,
+            total_tracking_memory_bytes=total_tracking_memory,
+        )
 
     async def put_action_and_wait_for_response(
         self, action: contract_pb2.Action
@@ -55,7 +91,47 @@ class Outbox:
     async def get(self) -> contract_pb2.Action | OutboxSignal:
         """Get an item from the outbox."""
 
-        return await self._queue.get()
+        item = await self._queue.get()
+
+        # Debug logging after consuming from queue
+        if isinstance(item, contract_pb2.Action):
+            action_type = item.WhichOneof("action")
+            self._log_queue_stats_after_get(action_type)
+
+        return item
+
+    def _log_queue_stats_after_get(self, action_type: str) -> None:
+        """Log queue statistics after consuming an item."""
+        import sys
+
+        queue_size = self._queue.qsize()
+        action_response_count = len(self._action_response)
+        legacy_action_response_count = len(self._legacy_action_response)
+
+        # Calculate approximate memory usage
+        action_response_memory = sys.getsizeof(self._action_response)
+        for key, value in self._action_response.items():
+            action_response_memory += sys.getsizeof(key)
+            if value is not None:
+                action_response_memory += sys.getsizeof(value)
+
+        legacy_action_response_memory = sys.getsizeof(self._legacy_action_response)
+        for key, value in self._legacy_action_response.items():
+            legacy_action_response_memory += sys.getsizeof(key)
+            legacy_action_response_memory += sys.getsizeof(value)
+
+        total_tracking_memory = action_response_memory + legacy_action_response_memory
+
+        log.info(
+            "Outbox queue statistics after get",
+            action_type=action_type,
+            queue_size=queue_size,
+            action_response_count=action_response_count,
+            legacy_action_response_count=legacy_action_response_count,
+            action_response_memory_bytes=action_response_memory,
+            legacy_action_response_memory_bytes=legacy_action_response_memory,
+            total_tracking_memory_bytes=total_tracking_memory,
+        )
 
     def fail_action(self, request_id: str, message: str):
         """Fail an action by setting an exception on its future."""

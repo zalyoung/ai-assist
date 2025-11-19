@@ -3,12 +3,14 @@ import os
 from datetime import datetime, timezone
 from enum import StrEnum
 from functools import partial
-from typing import Annotated
+from typing import Annotated, List
 
 # pylint disables are going to be fixed via
 # https://gitlab.com/gitlab-org/duo-workflow/duo-workflow-service/-/issues/78
 from langchain_core.messages import (  # pylint: disable=no-langgraph-langchain-imports
     AIMessage,
+    BaseMessage,
+    HumanMessage,
 )
 from langgraph.checkpoint.memory import (  # pylint: disable=no-langgraph-langchain-imports
     BaseCheckpointSaver,
@@ -25,6 +27,8 @@ from duo_workflow_service.agents import (
     ToolsExecutor,
 )
 from duo_workflow_service.agents.agent import build_agent
+from duo_workflow_service.agents.chat_agent import ChatAgent
+from duo_workflow_service.agents.chat_agent_factory import create_agent
 from duo_workflow_service.components import (
     PlanApprovalComponent,
     ToolsApprovalComponent,
@@ -55,6 +59,72 @@ DEBUG = os.getenv("DEBUG")
 MAX_MESSAGES_TO_DISPLAY = 5
 MAX_MESSAGE_LENGTH = 200
 
+# Unified tool list for simplified single-agent workflow
+SOFTWARE_DEVELOPMENT_TOOLS = [
+    # Read-only tools
+    "get_previous_session_context",
+    "get_job_logs",
+    "get_merge_request",
+    "get_pipeline_errors",
+    "get_project",
+    "list_all_merge_request_notes",
+    "list_merge_request_diffs",
+    "gitlab_issue_search",
+    "gitlab_blob_search",
+    "gitlab_merge_request_search",
+    "read_file",
+    "read_files",
+    "get_repository_file",
+    "list_dir",
+    "find_files",
+    "grep",
+    "get_commit",
+    "list_commits",
+    "get_commit_comments",
+    "get_commit_diff",
+    "list_issues",
+    "get_issue",
+    "list_issue_notes",
+    "get_issue_note",
+    "get_epic",
+    "list_epics",
+    "list_epic_notes",
+    "get_work_item",
+    "list_work_items",
+    "get_work_item_notes",
+    "get_vulnerability_details",
+    # Mutation tools
+    "create_file_with_contents",
+    "edit_file",
+    "mkdir",
+    "create_issue",
+    "update_issue",
+    "create_issue_note",
+    "create_merge_request",
+    "create_merge_request_note",
+    "create_epic",
+    "update_epic",
+    "create_work_item",
+    "create_work_item_note",
+    "dismiss_vulnerability",
+    "confirm_vulnerability",
+    "update_vulnerability_severity",
+    "revert_to_detected_vulnerability",
+    "post_duo_code_review",
+    # Command and Git tools
+    "run_command",
+    "run_git_command",
+    # Plan management tools
+    "get_plan",
+    "add_new_task",
+    "remove_task",
+    "update_task_description",
+    "set_task_status",
+    "create_plan",
+    "handover_tool",
+]
+
+# Keep old tool lists for reference (not used in simplified workflow)
 EXECUTOR_TOOLS = [
     "create_issue",
     "list_issues",
@@ -159,48 +229,40 @@ PLANNER_TOOLS = [
 
 
 class Routes(StrEnum):
-    END = "end"
-    CALL_TOOL = "call_tool"
-    TOOLS_APPROVAL = "tools_approval"
-    SUPERVISOR = PlanSupervisorAgent.__name__
-    HANDOVER = HandoverAgent.__name__
-    BUILD_CONTEXT = "build_context"
+    TOOL_USE = "tool_use"
     STOP = "stop"
-    CHAT = "chat"
 
 
-def _router(
-    routed_agent_name: str,
-    tool_registry: ToolsRegistry,
-    state: WorkflowState,
-) -> Routes:
-    if state["status"] in [WorkflowStatusEnum.CANCELLED, WorkflowStatusEnum.ERROR]:
-        return Routes.STOP
-
-    last_message = state["conversation_history"][routed_agent_name][-1]
-    if isinstance(last_message, AIMessage) and len(last_message.tool_calls) > 0:
-        if last_message.tool_calls[0]["name"] == HandoverTool.tool_title:
-            return Routes.HANDOVER
-        if any(
-            tool_registry.approval_required(call["name"])
-            for call in last_message.tool_calls
-        ):
-            return Routes.TOOLS_APPROVAL
-        return Routes.CALL_TOOL
-
-    return Routes.SUPERVISOR
-
-
-def _should_continue(
-    state: WorkflowState,
-) -> Routes:
-    if state["status"] in [WorkflowStatusEnum.ERROR, WorkflowStatusEnum.CANCELLED]:
-        return Routes.STOP
-
-    return Routes.BUILD_CONTEXT
 
 
 class Workflow(AbstractWorkflow):
+    _agent: ChatAgent
+
+    async def _agent_wrapper(self, state: WorkflowState) -> dict:
+        """Wrapper around agent to prevent INPUT_REQUIRED status for auto-completing workflows."""
+        result = await self._agent.run(state)
+
+        # ChatAgent sets INPUT_REQUIRED for text responses, but this workflow should auto-complete
+        # Keep status as EXECUTION instead so the complete node can transition EXECUTION -> COMPLETED
+        if result.get("status") == WorkflowStatusEnum.INPUT_REQUIRED:
+            result["status"] = WorkflowStatusEnum.EXECUTION
+
+        return result
+
+    def _are_tools_called(self, state: WorkflowState) -> Routes:
+        if state["status"] in [WorkflowStatusEnum.CANCELLED, WorkflowStatusEnum.ERROR]:
+            return Routes.STOP
+
+        if state["status"] == WorkflowStatusEnum.TOOL_CALL_APPROVAL_REQUIRED:
+            return Routes.STOP
+
+        history: List[BaseMessage] = state["conversation_history"][self._agent.name]
+        last_message = history[-1]
+        if isinstance(last_message, AIMessage) and len(last_message.tool_calls) > 0:
+            return Routes.TOOL_USE
+
+        return Routes.STOP
+
     async def _handle_workflow_failure(
         self, error: BaseException, compiled_graph, graph_config
     ):
@@ -208,125 +270,96 @@ class Workflow(AbstractWorkflow):
             error, extra={"workflow_id": self._workflow_id, "source": __name__}
         )
 
-    def _setup_workflow_graph(
-        self,
-        graph: StateGraph,
-        tools_registry,
-        goal,
-    ):
-        allow_agent_to_request_user = self._workflow_config.get(
-            "allow_agent_to_request_user", True
-        )
-        # Add nodes to the graph
-        graph.set_entry_point("build_context")
-
-        last_node_name = self._add_context_builder_nodes(graph, tools_registry)
-
-        planner_component = PlannerComponent(
-            user=self._user,
-            workflow_id=self._workflow_id,
-            workflow_type=self._workflow_type,
-            planner_toolset=tools_registry.toolset(PLANNER_TOOLS),
-            executor_toolset=tools_registry.toolset(EXECUTOR_TOOLS),
-            tools_registry=tools_registry,
-            model_config=self._model_config,
-            goal=goal,
-            project=self._project,  # type: ignore[arg-type]
-            http_client=self._http_client,
-            additional_context=self._additional_context,
-        )
-
-        plan_approval_component = None
-        if allow_agent_to_request_user:
-            plan_approval_component = PlanApprovalComponent(
-                workflow_id=self._workflow_id,
-                approved_agent_name="planner",
-                approved_agent_state=WorkflowStatusEnum.PLANNING,
-            )
-
-        planner_entry_node = planner_component.attach(
-            graph=graph,
-            next_node="set_status_to_execution",
-            exit_node="plan_terminator",
-            approval_component=plan_approval_component,
-        )
-        graph.add_edge(last_node_name, planner_entry_node)
-
-        plan_terminator = PlanTerminatorAgent(workflow_id=self._workflow_id)
-        graph.add_node("plan_terminator", plan_terminator.run)
-
-        graph.add_node(
-            "set_status_to_execution",
-            HandoverAgent(
-                new_status=WorkflowStatusEnum.EXECUTION,
-                handover_from="planner",
-            ).run,
-        )
-
-        execution_approval_component = ToolsApprovalComponent(
-            workflow_id=self._workflow_id,
-            approved_agent_name="executor",
-            approved_agent_state=WorkflowStatusEnum.EXECUTION,
-            toolset=tools_registry.toolset(EXECUTOR_TOOLS),
-        )
-
-        executor_component = ExecutorComponent(
-            workflow_id=self._workflow_id,
-            workflow_type=self._workflow_type,
-            executor_toolset=tools_registry.toolset(EXECUTOR_TOOLS),
-            tools_registry=tools_registry,
-            model_config=self._model_config,
-            goal=goal,
-            project=self._project,  # type: ignore[arg-type]
-            http_client=self._http_client,
-            additional_context=self._additional_context,
-            user=self._user,
-        )
-
-        executor_entry_node = executor_component.attach(
-            graph=graph,
-            next_node=END,
-            exit_node="plan_terminator",
-            approval_component=execution_approval_component,
-        )
-        graph.add_edge("set_status_to_execution", executor_entry_node)
-
-        graph.add_edge("plan_terminator", END)
-
-        return graph
-
     def _compile(
         self,
         goal: str,
         tools_registry: ToolsRegistry,
         checkpointer: BaseCheckpointSaver,
     ):
+        self.log.info(
+            "SoftwareDevelopmentWorkflow._compile: Starting simplified single-agent compilation",
+            workflow_id=self._workflow_id,
+        )
+
+        self._goal = goal
         graph = StateGraph(WorkflowState)
 
-        graph = self._setup_workflow_graph(
-            graph,
-            tools_registry,
-            goal,
+        # Create unified toolset
+        agents_toolset = tools_registry.toolset(SOFTWARE_DEVELOPMENT_TOOLS)
+
+        # Create single agent using chat agent factory
+        self._agent: ChatAgent = create_agent(
+            user=self._user,
+            tools_registry=tools_registry,
+            internal_event_category=__name__,
+            tools=agents_toolset,
+            prompt_registry=self._prompt_registry,
+            workflow_id=self._workflow_id,
+            workflow_type=self._workflow_type,
+            system_template_override=None,
         )
+
+        # Create tools executor
+        tools_runner = ToolsExecutor(
+            tools_agent_name=self._agent.name,
+            toolset=agents_toolset,
+            workflow_id=self._workflow_id,
+            workflow_type=self._workflow_type,
+        ).run
+
+        # Create completion handler to set status before END
+        complete_handler = HandoverAgent(
+            new_status=WorkflowStatusEnum.COMPLETED,
+            handover_from=self._agent.name,
+        )
+
+        # Add nodes (use wrapper to prevent INPUT_REQUIRED status)
+        graph.add_node("agent", self._agent_wrapper)
+        graph.add_node("run_tools", tools_runner)
+        graph.add_node("complete", complete_handler.run)
+
+        # Set entry point
+        graph.set_entry_point("agent")
+
+        # Add edges
+        graph.add_conditional_edges(
+            "agent",
+            self._are_tools_called,
+            {
+                Routes.TOOL_USE: "run_tools",
+                Routes.STOP: "complete",
+            },
+        )
+        graph.add_edge("run_tools", "agent")
+        graph.add_edge("complete", END)
 
         return graph.compile(checkpointer=checkpointer)
 
     def get_workflow_state(self, goal: str) -> WorkflowState:
         initial_ui_chat_log = UiChatLog(
-            message_type=MessageTypeEnum.TOOL,
             message_sub_type=None,
-            content=f"Starting workflow with goal: {goal}",
+            message_type=MessageTypeEnum.USER,
+            content=goal,
             timestamp=datetime.now(timezone.utc).isoformat(),
             status=ToolStatus.SUCCESS,
             correlation_id=None,
             tool_info=None,
-            additional_context=None,
+            additional_context=self._additional_context,
+        )
+
+        # Pre-populate conversation history with the goal
+        conversation_history: List[BaseMessage] = []
+        conversation_history.append(
+            HumanMessage(
+                content=goal,
+                additional_kwargs={"additional_context": self._additional_context},
+            ),
         )
 
         return WorkflowState(
             plan=Plan(steps=[]),
             status=WorkflowStatusEnum.NOT_STARTED,
-            conversation_history={},
+            conversation_history={self._agent.name: conversation_history},
             last_human_input=None,
             handover=[],
             ui_chat_log=[initial_ui_chat_log],
@@ -335,91 +368,3 @@ class Workflow(AbstractWorkflow):
             additional_context=self._additional_context,
         )
 
-    def _setup_context_builder(self, tools_registry: ToolsRegistry):
-        context_builder_toolset = tools_registry.toolset(CONTEXT_BUILDER_TOOLS)
-
-        context_builder = build_agent(
-            "context_builder",
-            self._prompt_registry,
-            self._user,
-            "workflow/context_builder",
-            "^1.0.0",
-            tools=context_builder_toolset.bindable,  # type: ignore[arg-type]
-            workflow_id=self._workflow_id,
-            workflow_type=self._workflow_type,
-            http_client=self._http_client,
-        )
-
-        context_builder.prompt_template_inputs.setdefault(
-            "agent_user_environment", {}
-        ).update(process_agent_user_environment(self._additional_context))
-
-        return {
-            "agent": context_builder,
-            "toolset": context_builder_toolset,
-            "handover": HandoverAgent(
-                new_status=WorkflowStatusEnum.PLANNING,
-                handover_from=context_builder.name,
-                include_conversation_history=True,
-            ),
-            "supervisor": PlanSupervisorAgent(supervised_agent_name="context_builder"),
-            "tools_executor": ToolsExecutor(
-                tools_agent_name=context_builder.name,
-                toolset=context_builder_toolset,
-                workflow_id=self._workflow_id,
-                workflow_type=self._workflow_type,
-            ),
-        }
-
-    def _add_context_builder_nodes(
-        self, graph: StateGraph, tools_registry: ToolsRegistry
-    ) -> Annotated[str, "The name of the last handover node"]:
-        context_builder_components = self._setup_context_builder(tools_registry)
-
-        graph.add_node("build_context", context_builder_components["agent"].run)
-        graph.add_node(
-            "build_context_tools", context_builder_components["tools_executor"].run
-        )
-        graph.add_node(
-            "build_context_handover", context_builder_components["handover"].run
-        )
-        graph.add_node(
-            "build_context_supervisor", context_builder_components["supervisor"].run
-        )
-
-        context_builder_approval_component = ToolsApprovalComponent(
-            workflow_id=self._workflow_id,
-            approved_agent_name="context_builder",
-            approved_agent_state=WorkflowStatusEnum.NOT_STARTED,
-            toolset=context_builder_components["toolset"],
-        )
-
-        context_builder_approval_entry_node = context_builder_approval_component.attach(
-            graph=graph,
-            next_node="build_context_tools",
-            back_node="build_context",
-            exit_node="plan_terminator",
-        )
-
-        graph.add_conditional_edges(
-            "build_context",
-            partial(_router, "context_builder", tools_registry),
-            {
-                Routes.CALL_TOOL: "build_context_tools",
-                Routes.TOOLS_APPROVAL: context_builder_approval_entry_node,
-                Routes.HANDOVER: "build_context_handover",
-                Routes.SUPERVISOR: "build_context_supervisor",
-                Routes.STOP: "plan_terminator",
-            },
-        )
-        graph.add_conditional_edges(
-            "build_context_tools",
-            _should_continue,
-            {
-                Routes.BUILD_CONTEXT: "build_context",
-                Routes.STOP: "plan_terminator",
-            },
-        )
-
-        graph.add_edge("build_context_supervisor", "build_context")
-        return "build_context_handover"

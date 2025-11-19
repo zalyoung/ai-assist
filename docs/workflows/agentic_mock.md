@@ -76,6 +76,66 @@ Add delays using the `latency_ms` attribute to specify the number of millisecond
 </response>
 ```
 
+## Streaming simulation
+
+Simulate streaming responses (like real LLM behavior) using the `stream` attribute. This will cause the response to be yielded word-by-word as chunks:
+
+```xml
+<response latency_ms='1500' stream='true' chunk_delay_ms='50'>
+  After an initial delay of 1500ms this response will be streamed word by word with 50ms delay between chunks
+</response>
+```
+
+Streaming attributes:
+
+- `stream='true'`: Enable streaming mode (splits response into word-level chunks)
+- `chunk_delay_ms`: Optional delay in milliseconds between each chunk (default: 0)
+
+## File-based responses
+
+For long responses that would be impractical to include in the initial input, you can load responses from external files. This is particularly useful for simulating long streamed responses without hitting input size limits.
+
+Create a file with your response content:
+
+```text
+# tests/fixtures/long_analysis.txt
+This is a comprehensive analysis of the codebase...
+[... many lines of detailed analysis ...]
+```
+
+Reference the file using the `file` attribute in a self-closing `<response>` tag:
+
+```xml
+Analyze this entire codebase in detail.
+
+<response file='tests/fixtures/long_analysis.txt' stream='true' chunk_delay_ms='50' />
+```
+
+File-based response features:
+
+- Files are loaded once and cached for performance
+- Supports all attributes: `latency_ms`, `stream`, `chunk_delay_ms`
+- File paths are relative to the current working directory
+- File content is plain text (no inline `<tool_calls>` tags supported in files)
+- Can be mixed with inline `<response>` tags
+
+Example with mixed inline and file-based responses:
+
+```xml
+Review this large codebase.
+
+<response>
+  I'll start by analyzing the architecture.
+  <tool_calls>
+    [{"name": "list_files", "args": {"path": "src/"}}]
+  </tool_calls>
+</response>
+<response file='tests/fixtures/detailed_code_review.txt' stream='true' chunk_delay_ms='100' />
+<response>
+  Based on my analysis, I recommend the following improvements...
+</response>
+```
+
 ## Example workflows
 
 Workflow with 2 tool calls:
