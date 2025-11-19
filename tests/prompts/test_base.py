@@ -910,6 +910,7 @@ class TestBaseRegistry:
                 ModelMetadata(
                     name="mistral",
                     provider="litellm",
+                    max_context_tokens=200000,
                     endpoint=AnyUrl("http://localhost:4000"),
                     api_key="token",
                 ),
@@ -1038,6 +1039,7 @@ class TestBaseRegistry:
                 ModelMetadata(
                     name="mistral",
                     provider="litellm",
+                    max_context_tokens=200000,
                     endpoint=AnyUrl("http://localhost:4000"),
                     api_key="token",
                 ),

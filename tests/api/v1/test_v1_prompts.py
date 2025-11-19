@@ -55,6 +55,7 @@ class TestPrompt:
                 ModelMetadata(
                     name="mistral",
                     provider="litellm",
+                    max_context_tokens=200000,
                     endpoint=AnyUrl("http://localhost:4000"),
                     api_key="token",
                 ),
@@ -64,6 +65,7 @@ class TestPrompt:
                     ModelMetadata(
                         name="mistral",
                         provider="litellm",
+                        max_context_tokens=200000,
                         endpoint=AnyUrl("http://localhost:4000"),
                         api_key="token",
                         llm_definition_params={

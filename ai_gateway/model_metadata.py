@@ -2,7 +2,7 @@ from abc import abstractmethod
 from contextvars import ContextVar
 from typing import Annotated, Any, Dict, Literal, Optional
 
-from pydantic import AnyUrl, BaseModel, StringConstraints, UrlConstraints
+from pydantic import AnyUrl, BaseModel, Field, StringConstraints, UrlConstraints
 
 from ai_gateway.api.auth_utils import StarletteUser
 from ai_gateway.model_selection import ModelSelectionConfig
@@ -11,7 +11,6 @@ from ai_gateway.model_selection import ModelSelectionConfig
 class BaseModelMetadata(BaseModel):
     llm_definition_params: dict[str, Any] = {}
     family: list[str] = []
-    max_context_tokens: int
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -41,6 +40,7 @@ class AmazonQModelMetadata(BaseModelMetadata):
 class ModelMetadata(BaseModelMetadata):
     name: Annotated[str, StringConstraints(max_length=255)]
     provider: Annotated[str, StringConstraints(max_length=255)]
+    max_context_tokens: Annotated[int, Field(gt=0)]
     endpoint: Optional[Annotated[AnyUrl, UrlConstraints(max_length=255)]] = None
     api_key: Optional[Annotated[str, StringConstraints(max_length=2000)]] = None
     identifier: Optional[Annotated[str, StringConstraints(max_length=1000)]] = None
@@ -95,7 +95,6 @@ def create_model_metadata(data: dict[str, Any] | None) -> Optional[TypeModelMeta
             llm_definition_params=llm_definition.params.copy(),
             family=llm_definition.family,
             friendly_name=llm_definition.name,
-            max_context_tokens=llm_definition.max_context_tokens,
             **data,
         )
 

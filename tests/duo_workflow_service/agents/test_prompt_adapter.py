@@ -306,6 +306,7 @@ class TestPromptAdapterFriendlyName:
         return ModelMetadata(
             name="claude_sonnet_4_5_20250929",
             provider="gitlab",
+            max_context_tokens=200000,
             friendly_name="Claude Sonnet 4.5 - Anthropic",
         )
 
@@ -410,6 +411,7 @@ class TestPromptAdapterFriendlyName:
         metadata_no_friendly_name = ModelMetadata(
             name="test_model",
             provider="test_provider",
+            max_context_tokens=200000,
             friendly_name=None,
         )
 
@@ -458,6 +460,7 @@ class TestPromptAdapterFriendlyName:
         self_hosted_metadata = ModelMetadata(
             name="llama3",
             provider="custom_openai",
+            max_context_tokens=200000,
             friendly_name="Llama3",
         )
 

@@ -142,6 +142,7 @@ class TestReActAgentStream:
                 ModelMetadata(
                     name="claude_3_5_haiku_20241022",
                     provider="anthropic",
+                    max_context_tokens=200000,
                     endpoint=AnyUrl("http://localhost:4000"),
                 ),
                 "thought\nFinal Answer: answer\n",
@@ -201,6 +202,7 @@ class TestReActAgentStream:
                 ModelMetadata(
                     name="mistral",
                     provider="litellm",
+                    max_context_tokens=200000,
                     endpoint=AnyUrl("http://localhost:4000"),
                     api_key="token",
                 ),
@@ -245,6 +247,7 @@ class TestReActAgentStream:
                 ModelMetadata(
                     name="mistral",
                     provider="litellm",
+                    max_context_tokens=200000,
                     endpoint=AnyUrl("http://localhost:4000"),
                     api_key="token",
                 ),
