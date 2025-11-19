@@ -38,6 +38,11 @@ class UserInterface:
         state: Union[dict, tuple[BaseMessage, dict]],
         stream: bool,
     ):
+        # We must increment the checkpoint_number with every new outgoing
+        # message. This value is used in conjunction with
+        # most_recent_new_checkpoint to ensure we skip old checkpoints.
+        self.checkpoint_number += 1
+
         if type == "values" and isinstance(state, dict):
             self.status = state["status"]
             self.steps = state.get("plan", {}).get("steps", [])
@@ -56,7 +61,8 @@ class UserInterface:
                 return await self._execute_action()
 
     async def _execute_action(self):
-        # We just construct an empty NewCheckpoint here as we want to fetch the latest right before sending
+        # This is a placeholder empty message. The message will be replaced
+        # with most_recent_new_checkpoint below
         action = contract_pb2.Action(
             newCheckpoint=contract_pb2.NewCheckpoint(),
         )
@@ -71,6 +77,14 @@ class UserInterface:
     def most_recent_checkpoint_number(self):
         return self.checkpoint_number
 
+    # The most_recent_new_checkpoint is an optimization for streaming
+    # checkpoints to clients. Without this optimization we waste a lot of CPU
+    # and bandwidth sending every incremental change to clients. This
+    # optimization works by always finding the latest one when there are
+    # multiple checkpoints in the outbox. For example if the outbox contains 10
+    # newCheckpoint messages, when we go to send to the client, we can skip 9 of
+    # them and just send the most recent. This is done by keeping track of the
+    # checkpoint_number so we remember the last one we sent.
     def most_recent_new_checkpoint(self):
         return contract_pb2.NewCheckpoint(
                 goal=self.goal,
@@ -119,5 +133,4 @@ class UserInterface:
 
         last_message["content"] = last_message["content"] + message.text()
 
-        self.checkpoint_number += 1
         return True
