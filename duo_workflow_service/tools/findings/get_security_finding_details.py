@@ -1,13 +1,13 @@
 import json
 from typing import Any, Type, Union
 
-from langchain_core.tools import ToolException
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
 from duo_workflow_service.tools.findings.queries.security_findings import (
     GET_SECURITY_FINDING_DETAILS_QUERY,
 )
+from lib.exceptions.typing import SafeToolException as ToolException
 
 
 class GetSecurityFindingDetailsInput(BaseModel):

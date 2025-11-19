@@ -29,7 +29,6 @@ from duo_workflow_service.entities.state import (
     UiChatLog,
     WorkflowStatusEnum,
 )
-from duo_workflow_service.tracking.errors import log_exception
 from duo_workflow_service.workflows.abstract_workflow import (
     AbstractWorkflow,
     InvocationMetadata,
@@ -37,6 +36,7 @@ from duo_workflow_service.workflows.abstract_workflow import (
 from duo_workflow_service.workflows.type_definitions import AdditionalContext
 from lib.internal_events.client import InternalEventsClient
 from lib.internal_events.event_enum import CategoryEnum
+from lib.logging.exceptions import log_exception
 
 
 class Routes(StrEnum):

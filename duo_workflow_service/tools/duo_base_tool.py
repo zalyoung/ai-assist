@@ -2,7 +2,7 @@ from abc import abstractmethod
 from typing import Any, List, NamedTuple, Optional, final
 
 from gitlab_cloud_connector import GitLabUnitPrimitive
-from langchain_core.tools import BaseTool, ToolException
+from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.gitlab.gitlab_api import Project
@@ -12,6 +12,7 @@ from duo_workflow_service.tools.tool_output_manager import (
     TruncationConfig,
     truncate_tool_response,
 )
+from lib.exceptions.typing import SafeToolException as ToolException
 
 DESCRIPTION_CHARACTER_LIMIT = 1_048_576
 

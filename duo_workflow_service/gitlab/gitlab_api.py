@@ -5,7 +5,7 @@ from packaging.version import InvalidVersion, Version
 from duo_workflow_service.gitlab.http_client import GitlabHttpClient
 from duo_workflow_service.gitlab.url_parser import GitLabUrlParser
 from duo_workflow_service.interceptors.gitlab_version_interceptor import gitlab_version
-from duo_workflow_service.tracking.errors import log_exception
+from lib.logging.exceptions import log_exception
 
 
 class Language(TypedDict):

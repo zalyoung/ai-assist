@@ -63,7 +63,6 @@ from duo_workflow_service.tracking.duo_workflow_metrics import (
     SessionTypeEnum,
     session_type_context,
 )
-from duo_workflow_service.tracking.errors import log_exception
 from duo_workflow_service.workflows.type_definitions import (
     AIO_CANCEL_STOP_WORKFLOW_REQUEST,
 )
@@ -76,6 +75,7 @@ from lib.internal_events.event_enum import (
     EventLabelEnum,
     EventPropertyEnum,
 )
+from lib.logging.exceptions import log_exception
 
 T = TypeVar("T", bound=callable)  # type: ignore
 

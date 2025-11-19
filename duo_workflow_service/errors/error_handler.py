@@ -3,7 +3,7 @@ from enum import Enum
 
 import structlog
 
-from duo_workflow_service.tracking.errors import log_exception
+from lib.logging.exceptions import log_exception
 
 logger = structlog.stdlib.get_logger("error_handler")
 

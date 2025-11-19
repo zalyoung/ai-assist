@@ -4,10 +4,10 @@ from typing import Any, Optional, Type
 from urllib.parse import quote
 
 from gitlab_cloud_connector import GitLabUnitPrimitive
-from langchain_core.tools import ToolException
 from pydantic import BaseModel, Field
 
 from duo_workflow_service.tools.duo_base_tool import DuoBaseTool
+from lib.exceptions.typing import SafeToolException as ToolException
 
 logger = logging.getLogger(__name__)
 

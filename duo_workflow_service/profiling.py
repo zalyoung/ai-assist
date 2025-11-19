@@ -4,7 +4,7 @@ import os
 
 import googlecloudprofiler
 
-from duo_workflow_service.tracking.errors import log_exception
+from lib.logging.exceptions import log_exception
 
 
 def setup_profiling():
