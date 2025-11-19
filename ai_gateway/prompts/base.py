@@ -98,7 +98,7 @@ class PromptLoggingHandler(BaseCallbackHandler):
 
     def on_llm_start(
         self,
-        serialized: dict[str, Any],  # pylint: disable=unused-argument
+        serialized: dict[str, Any],
         prompts: list[str],
         **_kwargs: Any,
     ) -> Any:
@@ -267,8 +267,8 @@ class Prompt(RunnableBinding[Any, BaseMessage]):
                 **kwargs,
             )
 
-            self.handle_usage_metadata(watcher, cb.usage_metadata)
             watcher.register_message(result)
+            self.handle_usage_metadata(watcher, cb.usage_metadata)
 
             return result
 
