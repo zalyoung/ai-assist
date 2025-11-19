@@ -110,7 +110,7 @@ class ModelSelectionConfig:
                     f"Feature '{unit_primitive_config.feature_setting}' has default model "
                     f"'{unit_primitive_config.default_model}' that is not in selectable_models."
                 )
-            # Validate that the dev default model is also included in dev_selectable_models
+            # Validate that the dev_default_model is also included in dev_selectable_models
             if (
                 unit_primitive_config.dev_default_model is not None
                 and unit_primitive_config.dev_default_model
