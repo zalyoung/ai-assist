@@ -476,9 +476,10 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
                 # If they get backed up in the queue we always
                 # jump to the latest version and can save
                 # ourselves sending incremental checkpoints.
-                checkpoint_number = workflow.checkpoint_notifier.checkpoint_number
+                checkpoint_number = workflow.checkpoint_notifier.most_recent_checkpoint_number()
                 if last_checkpoint_notified == checkpoint_number:
                     log.info("Skipping already sent checkpoint", checkpoint_number=checkpoint_number)
+                    continue
 
                 item.newCheckpoint.CopyFrom(workflow.checkpoint_notifier.most_recent_new_checkpoint())
                 last_checkpoint_notified = checkpoint_number

@@ -68,6 +68,9 @@ class UserInterface:
 
         log.info("Added NewCheckpoint to outbox")
 
+    def most_recent_checkpoint_number(self):
+        return self.checkpoint_number
+
     def most_recent_new_checkpoint(self):
         return contract_pb2.NewCheckpoint(
                 goal=self.goal,
@@ -81,7 +84,6 @@ class UserInterface:
                     cls=CustomEncoder,
                 )
             )
-
 
     def _append_chunk_to_ui_chat_log(self, message: BaseMessage) -> bool:
         """Append a message chunk to the UI chat log.
