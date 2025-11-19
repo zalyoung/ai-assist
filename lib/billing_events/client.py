@@ -160,6 +160,7 @@ class BillingEventsClient:
             subject=(
                 str(hash_global_user_id_to_int(internal_context.global_user_id))
                 if internal_context.is_gitlab_team_member
+                and internal_context.environment == "production"
                 else internal_context.user_id
             ),
             global_user_id=internal_context.global_user_id,

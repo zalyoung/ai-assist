@@ -429,10 +429,11 @@ class TestBillingEventsClient:
     def test_gitlab_team_member_subject_is_hashed(
         self, client, user, mock_dependencies
     ):
-        """Test that GitLab team member global_user_id is hashed to integer in subject field."""
+        """Test that GitLab team member global_user_id is hashed to integer in subject field in production."""
         current_feature_flag_context.set({FeatureFlag.DUO_USE_BILLING_ENDPOINT})
         current_event_context.set(
             EventContext(
+                environment="production",
                 user_id="12345",
                 global_user_id="global-user-abc-123",
                 is_gitlab_team_member=True,
@@ -454,6 +455,63 @@ class TestBillingEventsClient:
         assert isinstance(subject, str)
         assert subject.isdigit()
         assert int(subject) > 0
+
+    def test_gitlab_team_member_subject_not_hashed_in_non_production(
+        self, client, user, mock_dependencies
+    ):
+        """Test that GitLab team member user_id is NOT hashed in non-production environments."""
+        current_feature_flag_context.set({FeatureFlag.DUO_USE_BILLING_ENDPOINT})
+
+        # Test staging environment
+        current_event_context.set(
+            EventContext(
+                environment="staging",
+                user_id="12345",
+                global_user_id="global-user-abc-123",
+                is_gitlab_team_member=True,
+            )
+        )
+
+        client.track_billing_event(
+            user=user,
+            event_type="ai_completion",
+            category="test",
+            unit_of_measure="tokens",
+            quantity=100.0,
+        )
+
+        event_args = mock_dependencies["structured_event_init"].call_args[1]
+        subject = event_args["context"][0].data["subject"]
+
+        # In staging, subject should be user_id, not hashed
+        assert subject == "12345"
+
+        # Reset mock
+        mock_dependencies["structured_event_init"].reset_mock()
+
+        # Test development environment
+        current_event_context.set(
+            EventContext(
+                environment="development",
+                user_id="67890",
+                global_user_id="global-user-xyz-456",
+                is_gitlab_team_member=True,
+            )
+        )
+
+        client.track_billing_event(
+            user=user,
+            event_type="ai_completion",
+            category="test",
+            unit_of_measure="tokens",
+            quantity=100.0,
+        )
+
+        event_args = mock_dependencies["structured_event_init"].call_args[1]
+        subject = event_args["context"][0].data["subject"]
+
+        # In development, subject should be user_id, not hashed
+        assert subject == "67890"
 
     def test_non_gitlab_team_member_subject_not_hashed(
         self, client, user, mock_dependencies
@@ -480,11 +538,16 @@ class TestBillingEventsClient:
     def test_gitlab_team_member_with_empty_global_user_id(
         self, client, user, mock_dependencies
     ):
-        """Test that empty global_user_id returns -1 in subject field."""
+        """Test that empty global_user_id returns -1 in subject field in production, but user_id in non-production."""
         current_feature_flag_context.set({FeatureFlag.DUO_USE_BILLING_ENDPOINT})
+
+        # Test production environment - should return -1
         current_event_context.set(
             EventContext(
-                user_id="12345", global_user_id=None, is_gitlab_team_member=True
+                environment="production",
+                user_id="12345",
+                global_user_id=None,
+                is_gitlab_team_member=True,
             )
         )
 
@@ -500,3 +563,29 @@ class TestBillingEventsClient:
         subject = event_args["context"][0].data["subject"]
 
         assert subject == "-1"
+
+        # Reset mock
+        mock_dependencies["structured_event_init"].reset_mock()
+
+        # Test non-production environment - should return user_id
+        current_event_context.set(
+            EventContext(
+                environment="staging",
+                user_id="12345",
+                global_user_id=None,
+                is_gitlab_team_member=True,
+            )
+        )
+
+        client.track_billing_event(
+            user=user,
+            event_type="ai_completion",
+            category="test",
+            unit_of_measure="tokens",
+            quantity=100.0,
+        )
+
+        event_args = mock_dependencies["structured_event_init"].call_args[1]
+        subject = event_args["context"][0].data["subject"]
+
+        assert subject == "12345"
