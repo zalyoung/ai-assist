@@ -334,13 +334,9 @@ async def test_build_review_context_only_diffs(
 
 
 @pytest.mark.asyncio
-@patch("duo_workflow_service.policies.file_exclusion_policy.is_feature_enabled")
-@patch("duo_workflow_service.policies.diff_exclusion_policy.is_feature_enabled")
 @patch("yaml.safe_load")
 async def test_build_review_context_only_diffs_with_custom_instructions(
     mock_yaml_load,
-    mock_diff_feature_flag,
-    mock_file_feature_flag,
     gitlab_client_mock,
     metadata,
     mr_data,
@@ -348,8 +344,6 @@ async def test_build_review_context_only_diffs_with_custom_instructions(
     custom_instructions_yaml,
 ):
     """Test that custom instructions are included when only_diffs=True."""
-    mock_diff_feature_flag.return_value = True
-    mock_file_feature_flag.return_value = True
     mock_yaml_load.return_value = {
         "instructions": [
             {
