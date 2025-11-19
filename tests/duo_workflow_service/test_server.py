@@ -1428,7 +1428,9 @@ async def test_send_events_sends_all_checkpoints_if_number_increases():
     # Then mock the checkpoints returned to be different
     checkpoint1 = contract_pb2.NewCheckpoint(checkpoint='{"checkpoint":1}')
     checkpoint2 = contract_pb2.NewCheckpoint(checkpoint='{"checkpoint":2}')
-    mock_notifier.most_recent_new_checkpoint = MagicMock(side_effect=[checkpoint1, checkpoint2])
+    mock_notifier.most_recent_new_checkpoint = MagicMock(
+        side_effect=[checkpoint1, checkpoint2]
+    )
     mock_workflow.checkpoint_notifier = mock_notifier
     servicer = DuoWorkflowService()
     async for action in servicer.send_events(mock_workflow, mock_workflow_task):

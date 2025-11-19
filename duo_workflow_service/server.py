@@ -322,7 +322,6 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
 
         workflow_task = asyncio.create_task(workflow.run(goal))
 
-
         async def receive_events():
             while True:
                 event = await next_client_event(request_iterator)
@@ -454,12 +453,12 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
             receive_events_task.cancel()
             monitoring_context.workflow_last_gitlab_status = workflow.last_gitlab_status
 
-    async def send_events(self, workflow: AbstractWorkflow, workflow_task: asyncio.Task) -> AsyncIterator[contract_pb2.Action]:
+    async def send_events(
+        self, workflow: AbstractWorkflow, workflow_task: asyncio.Task
+    ) -> AsyncIterator[contract_pb2.Action]:
         last_checkpoint_notified: Optional[int] = None
         while True:
-            item: contract_pb2.Action | OutboxSignal = (
-                await workflow.get_from_outbox()
-            )
+            item: contract_pb2.Action | OutboxSignal = await workflow.get_from_outbox()
 
             if item == OutboxSignal.NO_MORE_OUTBOUND_REQUESTS:
                 log.info("No more outbound requests. End send_events loop.")
@@ -470,18 +469,25 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
                     "Can not send an action that is not the Action type or UserInterface"
                 )
 
-            if item.HasField('newCheckpoint'):
+            if item.HasField("newCheckpoint"):
                 # We use special optimized code path for
                 # newCheckpoint as they happen very frequently.
                 # If they get backed up in the queue we always
                 # jump to the latest version and can save
                 # ourselves sending incremental checkpoints.
-                checkpoint_number = workflow.checkpoint_notifier.most_recent_checkpoint_number()
+                checkpoint_number = (
+                    workflow.checkpoint_notifier.most_recent_checkpoint_number()
+                )
                 if last_checkpoint_notified == checkpoint_number:
-                    log.info("Skipping already sent checkpoint", checkpoint_number=checkpoint_number)
+                    log.info(
+                        "Skipping already sent checkpoint",
+                        checkpoint_number=checkpoint_number,
+                    )
                     continue
 
-                item.newCheckpoint.CopyFrom(workflow.checkpoint_notifier.most_recent_new_checkpoint())
+                item.newCheckpoint.CopyFrom(
+                    workflow.checkpoint_notifier.most_recent_new_checkpoint()
+                )
                 last_checkpoint_notified = checkpoint_number
 
             payload_size = item.ByteSize()
@@ -499,9 +505,7 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
                 # we can block the checkpointing thread in langgraph which
                 # is waiting on a response from a checkpoint that is too
                 # large.
-                workflow.fail_outbox_action(
-                    item.requestID, OUTGOING_MESSAGE_TOO_LARGE
-                )
+                workflow.fail_outbox_action(item.requestID, OUTGOING_MESSAGE_TOO_LARGE)
 
                 # Continue so we have a chance to cleanup. Some outgoing
                 # status updates hopefully make it through

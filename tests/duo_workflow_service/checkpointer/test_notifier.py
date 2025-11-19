@@ -330,7 +330,9 @@ async def test_send_event_messages_stream(
             action = checkpoint_notifier.outbox.put_action.call_args[0][0]
 
             # Action in outbox is a placeholder. We need to load the full latest checkpoint.
-            action.newCheckpoint.CopyFrom(checkpoint_notifier.most_recent_new_checkpoint())
+            action.newCheckpoint.CopyFrom(
+                checkpoint_notifier.most_recent_new_checkpoint()
+            )
 
             assert action.newCheckpoint.goal == "test_goal"
             assert action.newCheckpoint.checkpoint is not None

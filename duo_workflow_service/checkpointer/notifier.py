@@ -87,17 +87,18 @@ class UserInterface:
     # checkpoint_number so we remember the last one we sent.
     def most_recent_new_checkpoint(self):
         return contract_pb2.NewCheckpoint(
-                goal=self.goal,
-                status=WORKFLOW_STATUS_TO_CHECKPOINT_STATUS[self.status],
-                checkpoint=dumps({
+            goal=self.goal,
+            status=WORKFLOW_STATUS_TO_CHECKPOINT_STATUS[self.status],
+            checkpoint=dumps(
+                {
                     "channel_values": {
-                            "ui_chat_log": self.ui_chat_log,
-                            "plan": {"steps": self.steps},
-                        }
-                    },
-                    cls=CustomEncoder,
-                )
-            )
+                        "ui_chat_log": self.ui_chat_log,
+                        "plan": {"steps": self.steps},
+                    }
+                },
+                cls=CustomEncoder,
+            ),
+        )
 
     def _append_chunk_to_ui_chat_log(self, message: BaseMessage) -> bool:
         """Append a message chunk to the UI chat log.

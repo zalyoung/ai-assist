@@ -216,6 +216,7 @@ class AbstractWorkflow(ABC):
             "configurable": {"thread_id": self._workflow_id},
         }
         compiled_graph = None
+        self.checkpoint_notifier = UserInterface(outbox=self._outbox, goal=goal)
         try:
             self._project, self._namespace, self._workflow_config = (
                 await fetch_workflow_and_container_data(
@@ -253,7 +254,6 @@ class AbstractWorkflow(ABC):
                 user=user_for_registry,
                 language_server_version=self._language_server_version,
             )
-            self.checkpoint_notifier = UserInterface(outbox=self._outbox, goal=goal)
 
             def on_gitlab_status_update(status: WorkflowStatusEventEnum):
                 self._last_gitlab_status = status
@@ -300,7 +300,7 @@ class AbstractWorkflow(ABC):
                 # when workflow is cancelled with AIO_CANCEL_STOP_WORKFLOW_REQUEST, a new checkpoint is not created and
                 # internal workflow state is not updated, thus the clients don't receive a newCheckpoint notification
                 # here we send a notification with stopped status for clients to react accordingly
-                await checkpoint_notifier.send_event(
+                await self.checkpoint_notifier.send_event(
                     type="values",
                     state={"status": WorkflowStatusEnum.CANCELLED, "ui_chat_log": []},
                     stream=self._stream,
