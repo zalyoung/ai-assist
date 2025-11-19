@@ -75,6 +75,7 @@ class WorkflowStatusEnum(StrEnum):
 
 class MessageTypeEnum(StrEnum):
     AGENT = "agent"
+    AGENT_FINAL_ANSWER = "agent_final_answer"
     USER = "user"
     TOOL = "tool"
     REQUEST = "request"
