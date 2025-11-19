@@ -189,6 +189,8 @@ class ChatAgent:
 
     def _create_error_response(self, error: Exception) -> Dict[str, Any]:
 
+        log.info("We are hitting an error while making an llm call.")
+
         if isinstance(error, APIStatusError) and 500 <= error.status_code < 600:
             ui_content = (
                 "There was an error connecting to the chosen LLM provider, please try again or contact support "
