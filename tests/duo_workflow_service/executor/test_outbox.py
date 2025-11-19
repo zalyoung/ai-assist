@@ -23,7 +23,11 @@ class TestOutbox:
         [
             (contract_pb2.Action(), None, True),
             (contract_pb2.Action(), asyncio.Future(), True),
-            (contract_pb2.Action(newCheckpoint=contract_pb2.NewCheckpoint()), None, False),
+            (
+                contract_pb2.Action(newCheckpoint=contract_pb2.NewCheckpoint()),
+                None,
+                False,
+            ),
         ],
     )
     def test_put_action(
