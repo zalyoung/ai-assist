@@ -91,9 +91,7 @@ def test_get_unit_primitive_config(selection_config):
             default_model="gitlab-model-1",
             selectable_models=["gitlab-model-1"],
             beta_models=["gitlab-model-2"],
-            dev_selectable_models=[],
-            dev_default_model=None,
-            dev_group_ids=[],
+            dev=None,
         )
     ]
 
@@ -109,9 +107,7 @@ def test_get_unit_primitive_config_map(selection_config):
             default_model="gitlab-model-1",
             selectable_models=["gitlab-model-1"],
             beta_models=["gitlab-model-2"],
-            dev_selectable_models=[],
-            dev_default_model=None,
-            dev_group_ids=[],
+            dev=None,
         )
     }
 

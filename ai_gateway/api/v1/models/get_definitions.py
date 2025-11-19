@@ -2,6 +2,7 @@ from fastapi import APIRouter, status
 from gitlab_cloud_connector import GitLabUnitPrimitive
 from pydantic import BaseModel
 from starlette.responses import JSONResponse
+from typing import Any
 
 from ai_gateway.model_selection import ModelSelectionConfig
 from ai_gateway.model_selection.types import DeprecationInfo
@@ -22,9 +23,7 @@ class _GetModelResponseUnitPrimitive(BaseModel):
     default_model: str
     selectable_models: list[str]
     beta_models: list[str]
-    dev_selectable_models: list[str]
-    dev_default_model: str | None
-    dev_group_ids: list[int]
+    dev: dict[str, Any] | None = None
     unit_primitives: list[GitLabUnitPrimitive]
 
 

@@ -190,12 +190,13 @@ configurable_unit_primitives:
     selectable_models:
       - "claude_sonnet_3_7_20250219"
       - "claude_3_5_sonnet_20240620"
-    dev_default_model: "claude_sonnet_4_5_20250929"
-    dev_selectable_models:
-      - "claude_sonnet_4_5_20250929"
-      - "claude_haiku_4_5_20251001"
-    dev_group_ids:
-      - 9970
+    dev:
+      default_model: "claude_sonnet_4_5_20250929"
+      selectable_models:
+        - "claude_sonnet_4_5_20250929"
+        - "claude_haiku_4_5_20251001"
+      group_ids:
+        - 9970
   ```
 
 ## Developer models

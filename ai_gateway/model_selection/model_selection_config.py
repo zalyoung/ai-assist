@@ -31,9 +31,7 @@ class UnitPrimitiveConfig(BaseModel):
     default_model: str
     selectable_models: list[str] = []
     beta_models: list[str] = []
-    dev_selectable_models: list[str] = []
-    dev_default_model: str | None = None
-    dev_group_ids: list[int] = []
+    dev: dict[str, Any] | None = None
 
 
 class ModelSelectionConfig:
@@ -96,7 +94,7 @@ class ModelSelectionConfig:
                 [unit_primitive_config.default_model],
                 unit_primitive_config.selectable_models,
                 unit_primitive_config.beta_models,
-                unit_primitive_config.dev_selectable_models,
+                unit_primitive_config.dev.get("selectable_models", []) if unit_primitive_config.dev else [],
             )
 
             errors.update(model_id for model_id in ids if model_id not in models_ids)
@@ -110,25 +108,23 @@ class ModelSelectionConfig:
                     f"Feature '{unit_primitive_config.feature_setting}' has default model "
                     f"'{unit_primitive_config.default_model}' that is not in selectable_models."
                 )
-            # Validate that the dev_default_model is also included in dev_selectable_models
-            if (
-                unit_primitive_config.dev_default_model is not None
-                and unit_primitive_config.dev_default_model
-                not in unit_primitive_config.dev_selectable_models
-            ):
-                dev_models_validation_errors.append(
-                    f"Feature '{unit_primitive_config.feature_setting}' has a developer default model "
-                    f"'{unit_primitive_config.dev_default_model}' that is not in dev_selectable_models."
-                )
-            # Validate that dev_selectable_models has at least a dev group ID specified
-            if (
-                unit_primitive_config.dev_selectable_models
-                and not unit_primitive_config.dev_group_ids
-            ):
-                dev_models_validation_errors.append(
-                    f"Feature '{unit_primitive_config.feature_setting}' has dev_selectable_models "
-                    f"but dev_group_ids is empty. Specify at least one group ID."
-                )
+
+            if unit_primitive_config.dev:
+                dev_default = unit_primitive_config.dev.get("default_model")
+                dev_selectable = unit_primitive_config.dev.get("selectable_models", [])
+                dev_groups = unit_primitive_config.dev.get("group_ids", [])
+                # Validate that the dev_default_model is also included in dev_selectable_models
+                if dev_default and dev_default not in dev_selectable:
+                    dev_models_validation_errors.append(
+                        f"Feature '{unit_primitive_config.feature_setting}' has a developer default model "
+                        f"'{dev_default}' that is not in dev selectable_models."
+                    )
+                # Validate that dev_selectable_models has at least a dev group ID specified
+                if dev_selectable and not dev_groups:
+                    dev_models_validation_errors.append(
+                        f"Feature '{unit_primitive_config.feature_setting}' has dev selectable_models "
+                        f"but group_ids is empty. Specify at least one group ID."
+                    )
 
         error_messages = []
         if errors:
