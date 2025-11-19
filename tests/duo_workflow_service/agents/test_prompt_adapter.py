@@ -346,9 +346,7 @@ class TestChatAgentPromptTemplate:
             conversation_history={
                 "test_agent": [
                     HumanMessage(content="/invalid_command do something"),
-                    AIMessage(
-                        content="The command '/invalid_command' does not exist."
-                    ),
+                    AIMessage(content="The command '/invalid_command' does not exist."),
                     HumanMessage(content="/explain this code"),
                 ]
             },
@@ -382,9 +380,7 @@ class TestChatAgentPromptTemplate:
             conversation_history={
                 "test_agent": [
                     HumanMessage(content="/invalid_command do something"),
-                    AIMessage(
-                        content="The command '/invalid_command' does not exist."
-                    ),
+                    AIMessage(content="The command '/invalid_command' does not exist."),
                     HumanMessage(content="hello"),
                 ]
             },

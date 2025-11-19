@@ -22,7 +22,9 @@ from duo_workflow_service.gitlab.gitlab_instance_info_service import (
     GitLabInstanceInfoService,
 )
 from duo_workflow_service.gitlab.gitlab_service_context import GitLabServiceContext
-from duo_workflow_service.slash_commands.error_handler import SlashCommandValidationError
+from duo_workflow_service.slash_commands.error_handler import (
+    SlashCommandValidationError,
+)
 from duo_workflow_service.tracking.errors import log_exception
 
 log = structlog.stdlib.get_logger("chat_agent")

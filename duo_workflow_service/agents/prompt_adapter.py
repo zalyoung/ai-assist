@@ -12,10 +12,13 @@ from ai_gateway.prompts.config.base import PromptConfig
 from duo_workflow_service.entities.state import ChatWorkflowState
 from duo_workflow_service.gitlab.gitlab_api import Namespace, Project
 from duo_workflow_service.gitlab.gitlab_service_context import GitLabServiceContext
-from duo_workflow_service.slash_commands.error_handler import SlashCommandValidationError
+from duo_workflow_service.slash_commands.error_handler import (
+    SlashCommandValidationError,
+)
 from duo_workflow_service.slash_commands.goal_parser import parse as slash_command_parse
 
-VALID_SLASH_COMMANDS = ['explain', 'refactor', 'tests', 'fix']
+VALID_SLASH_COMMANDS = ["explain", "refactor", "tests", "fix"]
+
 
 class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
     def __init__(self, config: PromptConfig):
@@ -98,7 +101,7 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
 
                     # Check if this is the last message and validate it
                     is_last_message = m == input["conversation_history"][agent_name][-1]
-                    if is_last_message and not command_name in VALID_SLASH_COMMANDS:
+                    if is_last_message and command_name not in VALID_SLASH_COMMANDS:
                         raise SlashCommandValidationError(
                             f"The command '/{command_name}' does not exist."
                         )

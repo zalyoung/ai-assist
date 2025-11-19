@@ -393,13 +393,19 @@ async def test_chat_agent_invalid_slash_command_error_handling(chat_agent, input
     conversation_history = result["conversation_history"]["Chat Agent"]
     assert len(conversation_history) == 1
     assert isinstance(conversation_history[0], AIMessage)
-    assert conversation_history[0].content == "The command '/invalid_command' does not exist."
+    assert (
+        conversation_history[0].content
+        == "The command '/invalid_command' does not exist."
+    )
 
     # Check UI chat log
     assert len(result["ui_chat_log"]) == 1
     assert result["ui_chat_log"][0]["message_type"] == MessageTypeEnum.AGENT
     assert result["ui_chat_log"][0]["status"] == ToolStatus.FAILURE
-    assert result["ui_chat_log"][0]["content"] == "The command '/invalid_command' does not exist."
+    assert (
+        result["ui_chat_log"][0]["content"]
+        == "The command '/invalid_command' does not exist."
+    )
 
 
 @pytest.mark.parametrize(
