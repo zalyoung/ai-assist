@@ -12,6 +12,9 @@ from duo_workflow_service.agent_platform.experimental.state import (
     merge_nested_dict,
     merge_nested_dict_reducer,
 )
+from duo_workflow_service.agent_platform.experimental.state.base import (
+    _conversation_history_replace_reducer,
+)
 from duo_workflow_service.entities.state import WorkflowStatusEnum
 
 
@@ -1184,6 +1187,78 @@ class TestIOKeyLiteralField:
 
         result = io_key.template_variable_from_state(state)
         assert result == {alias: complex_literal_value}
+
+
+class TestConversationHistoryReplaceReducer:
+    """Test _conversation_history_replace_reducer function."""
+
+    def test_basic_replacement(self):
+        """Test that new messages replace existing messages for the same component."""
+        current = {
+            "component1": [
+                SystemMessage(content="Old system message"),
+                HumanMessage(content="Old human message"),
+            ]
+        }
+
+        new = {
+            "component1": [
+                SystemMessage(content="New system message"),
+                HumanMessage(content="New human message"),
+            ]
+        }
+
+        result = _conversation_history_replace_reducer(current, new)
+
+        # Should replace the old messages with new ones
+        assert "component1" in result
+        assert len(result["component1"]) >= 1
+        # Check that at least one of the new messages is present
+        message_contents = [msg.content for msg in result["component1"]]
+        assert any("New" in content for content in message_contents)
+
+    def test_none_handling(self):
+        """Test that current state is returned when new is None."""
+        current = {
+            "component1": [
+                SystemMessage(content="Existing message"),
+                HumanMessage(content="User input"),
+            ]
+        }
+
+        result = _conversation_history_replace_reducer(current, None)
+
+        # Should return current state unchanged
+        assert result == current
+        assert "component1" in result
+        assert len(result["component1"]) == 2
+        assert result["component1"][0].content == "Existing message"
+        assert result["component1"][1].content == "User input"
+
+    def test_empty_messages_skipped(self):
+        """Test that components with empty message lists are skipped."""
+        current = {
+            "component1": [
+                SystemMessage(content="Existing message"),
+                HumanMessage(content="Existing user input"),
+            ]
+        }
+
+        new = {
+            "component1": [],  # Empty messages list
+            "component2": [HumanMessage(content="New component message")],
+        }
+
+        result = _conversation_history_replace_reducer(current, new)
+
+        # component1 should remain unchanged since new messages were empty
+        assert "component1" in result
+        assert result["component1"][0].content == "Existing message"
+        assert result["component1"][1].content == "Existing user input"
+
+        # component2 should be added
+        assert "component2" in result
+        assert len(result["component2"]) >= 1
 
 
 class TestIntegration:
