@@ -118,7 +118,11 @@ class InternalEventsInterceptor(grpc.aio.ServerInterceptor):
 
         current_event_context.set(context)
 
-        if context.is_gitlab_team_member and not context.global_user_id:
+        if (
+            context.is_gitlab_team_member
+            and not context.global_user_id
+            and context.environment == "production"
+        ):
             self._logger.warning(
                 "GitLab team member has empty global_user_id, subject will be set to -1",
                 correlation_id=context.correlation_id,
