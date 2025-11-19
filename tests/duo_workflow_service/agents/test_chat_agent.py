@@ -18,6 +18,9 @@ from duo_workflow_service.entities.state import (
 from duo_workflow_service.gitlab.gitlab_api import Project
 from duo_workflow_service.gitlab.gitlab_instance_info_service import GitLabInstanceInfo
 from duo_workflow_service.gitlab.gitlab_service_context import GitLabServiceContext
+from duo_workflow_service.slash_commands.error_handler import (
+    SlashCommandValidationError,
+)
 from lib.internal_events.event_enum import CategoryEnum
 
 
@@ -372,9 +375,6 @@ async def test_chat_agent_provider_5xx_error_handling(chat_agent, input):
 @pytest.mark.asyncio
 async def test_chat_agent_invalid_slash_command_error_handling(chat_agent, input):
     """Test that ChatAgent properly handles SlashCommandValidationError and returns a user-friendly message."""
-    from duo_workflow_service.slash_commands.error_handler import (
-        SlashCommandValidationError,
-    )
 
     # Mock the prompt adapter to raise a SlashCommandValidationError
     chat_agent.prompt_adapter.get_response = AsyncMock(

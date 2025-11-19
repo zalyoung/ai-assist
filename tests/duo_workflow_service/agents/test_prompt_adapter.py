@@ -16,6 +16,9 @@ from duo_workflow_service.entities.state import ChatWorkflowState
 from duo_workflow_service.gitlab.gitlab_api import Namespace, Project
 from duo_workflow_service.gitlab.gitlab_instance_info_service import GitLabInstanceInfo
 from duo_workflow_service.gitlab.gitlab_service_context import GitLabServiceContext
+from duo_workflow_service.slash_commands.error_handler import (
+    SlashCommandValidationError,
+)
 
 
 @pytest.fixture(name="mock_datetime")
@@ -272,10 +275,6 @@ class TestChatAgentPromptTemplate:
 
     def test_invalid_slash_command_raises_error(self, prompt_config):
         """Test that an invalid slash command raises SlashCommandValidationError."""
-        from duo_workflow_service.slash_commands.error_handler import (
-            SlashCommandValidationError,
-        )
-
         state_with_invalid_command = ChatWorkflowState(
             plan={"steps": []},
             status="execution",
