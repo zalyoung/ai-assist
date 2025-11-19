@@ -11,7 +11,7 @@ from ai_gateway.model_selection import ModelSelectionConfig
 class BaseModelMetadata(BaseModel):
     llm_definition_params: dict[str, Any] = {}
     family: list[str] = []
-    max_context_tokens: Optional[int] = None
+    max_context_tokens: int
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

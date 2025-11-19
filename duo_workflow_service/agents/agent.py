@@ -57,7 +57,7 @@ class AgentPromptTemplate(Runnable[dict, PromptValue]):
             if is_feature_enabled(FeatureFlag.AI_PER_MODEL_CONTEXT_WINDOW):
                 # Trim conversation history based on max context window of that particular model
                 model_metadata = current_model_metadata_context.get()
-                max_context_tokens = getattr(model_metadata, "max_context_tokens", None)
+                max_context_tokens = getattr(model_metadata, "max_context_tokens")
                 messages = trim_conversation_history(
                     messages=messages,
                     component_name=self.agent_name,

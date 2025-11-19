@@ -94,7 +94,7 @@ class AgentNode:
         if is_feature_enabled(FeatureFlag.AI_PER_MODEL_CONTEXT_WINDOW):
             # Trim conversation history based on max context window of that particular model
             model_metadata = current_model_metadata_context.get()
-            max_context_tokens = getattr(model_metadata, "max_context_tokens", None)
+            max_context_tokens = getattr(model_metadata, "max_context_tokens")
             history = trim_conversation_history(
                 messages=history,
                 component_name=self._component_name,

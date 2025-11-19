@@ -83,7 +83,7 @@ class ChatAgentPromptTemplate(Runnable[ChatWorkflowState, PromptValue]):
         if is_feature_enabled(FeatureFlag.AI_PER_MODEL_CONTEXT_WINDOW):
             # Trim conversation history based on max context window of that particular model
 
-            max_context_tokens = getattr(model_metadata, "max_context_tokens", None)
+            max_context_tokens = getattr(model_metadata, "max_context_tokens")
             conversation_history = trim_conversation_history(
                 messages=conversation_history,
                 component_name=agent_name,

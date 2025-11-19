@@ -163,7 +163,7 @@ def get_messages_profile(
 def trim_conversation_history(
     messages: List[BaseMessage],
     component_name: str,
-    max_context_tokens: int | None,
+    max_context_tokens: int,
 ) -> List[BaseMessage]:
     """Trim conversation history to fit within the model's context window.
 
@@ -185,13 +185,7 @@ def trim_conversation_history(
     if not messages:
         return []
 
-    # Use legacy if max_context_tokens is not provided
-    if max_context_tokens is None:
-        max_context_window = LEGACY_MAX_CONTEXT_TOKENS
-    else:
-        max_context_window = max_context_tokens
-
-    max_context_tokens = int(0.9 * max_context_window)
+    max_context_tokens = int(0.9 * max_context_tokens)
 
     token_counter = ApproximateTokenCounter(component_name)
     max_single_message_tokens = int(max_context_tokens * 0.65)

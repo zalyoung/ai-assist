@@ -18,7 +18,7 @@ class LLMDefinition(BaseModel):
 
     name: str
     gitlab_identifier: str
-    max_context_tokens: int | None = None
+    max_context_tokens: int
     provider: Optional[str] = None
     description: str | None = None
     params: dict[str, Any] = {}
