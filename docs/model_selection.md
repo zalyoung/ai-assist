@@ -174,9 +174,10 @@ Unit primitive groups are defined in `ai_gateway/model_selection/unit_primitives
 - `default_model`: the `gitlab_identifier` of the model that is used if the user has not selected a different model
 - `selectable_models`: a list of `gitlab_identifier` for the models that the user can select from
 - `beta_models`: a list of models that are not fully supported but users can select from
-- `dev_selectable_models`: models only visible to users in groups specified by `dev_group_ids`
-- `dev_default_model`: default model for users in the developer groups (must be in `dev_selectable_models`)
-- `dev_group_ids`: GitLab group IDs that can access the developer models (e.g., `[9970]` for gitlab-org)
+- `dev`: optional nested configuration for developer-only models with the following fields:
+  - `default_model`: default model for users in the developer groups (must be in `dev_selectable_models`). If specified, this field overrides the value of `default_model`.
+  - `selectable_models`: models only visible to users in groups specified by `dev_group_ids`
+  - `group_ids`: GitLab group IDs that can access the developer models (e.g., `[9970]` for gitlab-org)
 
 Example:
 
@@ -201,11 +202,11 @@ configurable_unit_primitives:
 
 ## Developer models
 
-The `dev_*` fields allow you to test experimental models with internal team members before rolling them out to everyone. This is useful when you want to validate a new model internally without exposing customers to potential issues.
+The `dev` configuration allows you to test experimental models with internal team members before rolling them out to everyone. This is useful when you want to validate a new model internally without exposing customers to potential issues.
 
 The AI Gateway validates these fields at startup:
 
-- If you set `dev_selectable_models`, you must also specify at least one group in `dev_group_ids`. This prevents accidentally making "internal-only" models available to everyone.
-- If you set `dev_default_model`, it must be one of the models specified in `dev_selectable_models`.
+- If you set `dev.selectable_models`, you must also specify at least one group in `dev.group_ids`. This prevents accidentally making "internal-only" models available to everyone.
+- If you set `dev.default_model`, it must be one of the models specified in `dev.selectable_models`.
 
-The actual access control happens in the client (GitLab Rails), which checks whether the user belongs to any of the groups in `dev_group_ids`. Users in those groups see both the regular and developer models, while everyone else only sees the regular ones.
+The actual access control happens in the client (GitLab Rails), which checks whether the user belongs to any of the groups in `dev.group_ids`. Users in those groups see both the regular and developer models, while everyone else only sees the regular ones.
