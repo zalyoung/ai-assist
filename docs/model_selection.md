@@ -177,7 +177,7 @@ Unit primitive groups are defined in `ai_gateway/model_selection/unit_primitives
 - `dev`: optional nested configuration for developer-only models with the following fields:
   - `default_model`: default model for users in the developer groups (must be in developer `selectable_models`). If specified, this field overrides the value of `default_model` from regular models.
   - `selectable_models`: models only visible to users in groups specified by `group_ids`
-  - `group_ids`: GitLab group IDs that can access the developer models (e.g., `[9970]` for gitlab-org)
+  - `group_ids`: GitLab group IDs that can access the developer models (e.g., `[9970]` for `gitlab-org`)
 
 Example:
 
