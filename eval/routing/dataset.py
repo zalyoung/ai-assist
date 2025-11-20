@@ -1,7 +1,6 @@
 from typing import Any, Dict, List
 
 from langchain_core.messages import SystemMessage, convert_to_openai_messages
-from langchain_core.utils.function_calling import convert_to_openai_tool
 from langsmith import Client as LangSmithClient
 from langsmith.schemas import ExampleCreate
 from structlog import get_logger
@@ -30,7 +29,6 @@ def create_ls_examples(
 ) -> List[ExampleCreate]:
     logger.info("Generate examples from tool specs...")
     examples = []
-    input_tools = [convert_to_openai_tool(spec) for spec in tool_specs]
     default_system_message = SystemMessage(content="You are a helpful assistant!")
     for sample in eval_samples:
         for case in sample.cases:
@@ -42,7 +40,7 @@ def create_ls_examples(
             example = ExampleCreate(
                 inputs={
                     "messages": convert_to_openai_messages(messages=messages),
-                    "tools": input_tools,
+                    "tools": tool_specs,
                 },
                 outputs={
                     "tool": {
@@ -98,11 +96,15 @@ def generate_dataset(
         dataset_name=dataset_name, examples=new_examples
     )
     logger.info(f"Uploaded dataset with {response.get('count')} examples.")
-    example_id = response.get("example_ids", [])[-1]
+
+    example_ids = response.get("example_ids", [])
+    if not example_ids:
+        raise ValueError("No examples were created")
+
     dataset_tag = tag_new_version(
         ls_client=ls_client,
         tag_prefix=tag_prefix,
-        example_id=example_id,
+        example_id=example_ids[-1],
         dataset_name=dataset_name,
     )
     return dataset_tag

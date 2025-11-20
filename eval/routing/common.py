@@ -38,7 +38,7 @@ def get_all_subclasses(cls):
 
 
 def get_all_ops_tools(tool_class: type = DuoBaseTool) -> List[Dict[str, Any]]:
-    tool_sepcs = []
+    tool_specs = []
 
     for subclass in get_all_subclasses(tool_class):
         # Check if the subclass has _execute method
@@ -47,9 +47,9 @@ def get_all_ops_tools(tool_class: type = DuoBaseTool) -> List[Dict[str, Any]]:
 
             # Check if it's not abstract
             if not getattr(method, "__isabstractmethod__", False):
-                tool_sepcs.append(convert_to_openai_tool(subclass()))
+                tool_specs.append(convert_to_openai_tool(subclass()))
 
-    return sorted(tool_sepcs, key=lambda x: x["function"]["name"])
+    return sorted(tool_specs, key=lambda x: x["function"]["name"])
 
 
 def load_yamls(base_dir: str) -> List[Tuple[str, Dict[str, Any]]]:

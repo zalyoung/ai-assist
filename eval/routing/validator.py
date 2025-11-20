@@ -16,7 +16,7 @@ def execute_routing(inputs: Dict):
 
 def is_correct(run: Run, example: Example) -> EvaluationResult:
     expected_tool_name = (example.outputs or {})["tool"]["name"]
-    expected_tool_input = (example.outputs or {})["tool"]["args"] or []
+    expected_tool_input = (example.outputs or {})["tool"]["args"] or {}
     tool_calls = (run.outputs or {}).get("tool_calls")
 
     if not tool_calls:
