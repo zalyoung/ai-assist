@@ -145,6 +145,7 @@ _outbox = MagicMock(spec=Outbox)
                 "build_review_merge_request_context",
                 "get_security_finding_details",
                 "list_security_findings",
+                "list_todos",
             },
         ),
         (
@@ -223,6 +224,9 @@ _outbox = MagicMock(spec=Outbox)
                 "build_review_merge_request_context",
                 "get_security_finding_details",
                 "list_security_findings",
+                "list_todos",
+                "mark_todo_as_done",
+                "mark_all_todos_as_done",
             },
         ),
         (
@@ -409,6 +413,9 @@ def test_registry_initialization_initialises_tools_with_correct_attributes(
             metadata=tool_metadata
         ),
         "list_security_findings": ListSecurityFindings(metadata=tool_metadata),
+        "list_todos": tools.ListTodos(metadata=tool_metadata),
+        "mark_todo_as_done": tools.MarkTodoAsDone(metadata=tool_metadata),
+        "mark_all_todos_as_done": tools.MarkAllTodosAsDone(metadata=tool_metadata),
     }
 
     assert registry._enabled_tools == expected_tools
