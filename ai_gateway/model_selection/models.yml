@@ -4,6 +4,7 @@ models:
     provider: "Fireworks"
     gitlab_identifier: "codestral_2501_fireworks"
     description: "Fast code generation and assistance."
+    max_context_tokens: 256000 # https://mistral.ai/news/codestral-2501
     params:
       model: "codestral-2501"
       temperature: 0.7
@@ -13,6 +14,7 @@ models:
     provider: "Vertex"
     gitlab_identifier: "codestral_2501_vertex"
     description: "Fast code generation and assistance."
+    max_context_tokens: 256000 # https://mistral.ai/news/codestral-2501
     params:
       model: "codestral-2501"
       custom_llm_provider: "vertex_ai"
@@ -23,6 +25,8 @@ models:
     provider: "Vertex"
     gitlab_identifier: "gemini_1_5_flash_vertex"
     description: "Multimodal for high-volume tasks."
+    max_context_tokens: 1000000 # https://gemini-api.apidog.io/doc-965857
+    # Note: "Gemini 1.5 Flash come with a 1-million-token context window, and Gemini 1.5 Pro comes with a 2-million-token context window.". Read the source for more information.
     params:
       model: "vertex_ai/gemini-1.5-flash-002"
       temperature: 0.0
@@ -34,6 +38,7 @@ models:
     provider: "Vertex"
     gitlab_identifier: "gemini_2_0_flash_lite_vertex"
     description: "Optimized for high-volume, latency-sensitive tasks."
+    max_context_tokens: 1000000 # https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/2-0-flash-lite
     params:
       model: "vertex_ai/gemini-2.0-flash-lite"
       temperature: 0.0
@@ -45,6 +50,7 @@ models:
     provider: "Vertex"
     gitlab_identifier: "gemini_2_5_flash_vertex"
     description: "Multimodal reasoning with extended context."
+    max_context_tokens: 1000000 # https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/2-5-flash
     params:
       model: "gemini-2.5-flash"
       custom_llm_provider: "vertex_ai"
@@ -55,6 +61,7 @@ models:
     provider: "Anthropic"
     gitlab_identifier: "claude_opus_4_20250514"
     description: "Earlier generation model for coding, reasoning, and agentic workflows."
+    max_context_tokens: 200000 # https://docs.claude.com/en/docs/about-claude/models/overview#legacy-models
     params:
       model: "claude-opus-4-20250514"
       temperature: 0.0
@@ -64,6 +71,7 @@ models:
     provider: "Anthropic"
     gitlab_identifier: "claude_opus_4_1_20250805"
     description: "Superseded by Sonnet 4.5 for coding, reasoning, and agentic workflows."
+    max_context_tokens: 200000 # https://docs.claude.com/en/docs/about-claude/models/overview#latest-models-comparison
     params:
       model: "claude-opus-4-1-20250805"
       temperature: 0.0
@@ -72,6 +80,8 @@ models:
   - name: "Claude Sonnet 4.5 - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_sonnet_4_5_20250929"
+    max_context_tokens: 200000 # https://docs.claude.com/en/docs/about-claude/models/overview#latest-models-comparison
+    # Note: Claude Sonnet 4.5 supports a 1M token context window **only** when using the context-1m-2025-08-07 beta header
     family:
       - claude_4_5
     description: "Anthropic's flagship model for real-world coding, reasoning, and agentic workflows."
@@ -84,6 +94,8 @@ models:
     provider: "Vertex"
     gitlab_identifier: "claude_sonnet_4_5_20250929_vertex"
     description: "Anthropic's flagship model for real-world coding, reasoning, and agentic workflows."
+    max_context_tokens: 200000 # https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-sonnet-4-5
+    # Note: max context window tokens of 1M are supported in Beta
     family:
       - claude_vertex_4_5
       - vertex
@@ -97,6 +109,7 @@ models:
   - name: "Claude Haiku 4.5 - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_haiku_4_5_20251001"
+    max_context_tokens: 200000 # https://docs.claude.com/en/docs/about-claude/models/overview#latest-models-comparison
     family:
       - claude_4_5
     description: "Fast, cost-effective responses."
@@ -109,6 +122,7 @@ models:
     provider: "Vertex"
     gitlab_identifier: "claude_haiku_4_5_20251001_vertex"
     description: "Fast, cost-effective responses."
+    max_context_tokens: 200000 # https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-haiku-4-5
     family:
       - claude_vertex_4_5
       - vertex
@@ -123,6 +137,8 @@ models:
     provider: "Anthropic"
     gitlab_identifier: "claude_sonnet_4_20250514"
     description: "Earlier generation model for coding, reasoning, and agentic workflows."
+    max_context_tokens: 200000 # https://docs.claude.com/en/docs/about-claude/models/overview#legacy-models
+    # Note: Claude Sonnet 4 supports a 1M token context window when using the context-1m-2025-08-07 beta header
     params:
       model: "claude-sonnet-4-20250514"
       temperature: 0.0
@@ -132,6 +148,7 @@ models:
     provider: "Vertex"
     gitlab_identifier: "claude_sonnet_4_20250514_vertex"
     description: "Earlier generation model for coding, reasoning, and agentic workflows."
+    max_context_tokens: 200000 # https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-sonnet-4
     family:
       - vertex
     params:
@@ -145,6 +162,7 @@ models:
     provider: "Anthropic"
     gitlab_identifier: "claude_sonnet_3_7_20250219"
     description: "Earlier generation model for coding, reasoning, and agentic workflows."
+    max_context_tokens: 200000 # https://docs.claude.com/en/docs/about-claude/models/overview#legacy-models
     params:
       model: "claude-3-7-sonnet-20250219"
       temperature: 0.0
@@ -157,6 +175,7 @@ models:
     provider: "Vertex"
     gitlab_identifier: "claude_sonnet_3_7_20250219_vertex"
     description: "Earlier generation model for coding, reasoning, and agentic workflows."
+    max_context_tokens: 200000 # https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-3-7-sonnet
     family:
       - vertex
     params:
@@ -169,6 +188,7 @@ models:
     provider: "Anthropic"
     gitlab_identifier: "claude_3_5_haiku_20241022"
     description: "Earlier generation model for high volume tasks."
+    max_context_tokens: 200000 # https://docs.claude.com/en/docs/about-claude/models/overview#legacy-models
     params:
       model: "claude-3-5-haiku-20241022"
       temperature: 0.0
@@ -176,6 +196,7 @@ models:
 
   - name: "General"
     gitlab_identifier: "general" # For backwards compatibility with requests asking for [prompt_id]/general
+    max_context_tokens: 200000 # https://www.keywordsai.co/llm-library/claude-3-5-sonnet-20241022
     family:
       - claude_3
     params:
@@ -186,6 +207,7 @@ models:
   - name: "Claude Sonnet 3.5 20241022 - Anthropic"
     provider: "Anthropic"
     gitlab_identifier: "claude_3" # For backwards compatibility with requests asking for [prompt_id]/claude_3
+    max_context_tokens: 200000 # https://www.keywordsai.co/llm-library/claude-3-5-sonnet-20241022
     family:
       - claude_3
     params:
@@ -196,6 +218,7 @@ models:
   - name: "Claude Sonnet 3.5 20241022 - Vertex"
     provider: "Vertex"
     gitlab_identifier: "vertex" # For backwards compatibility with requests asking for [prompt_id]/vertex
+    max_context_tokens: 200000 # https://www.keywordsai.co/llm-library/claude-3-5-sonnet-20241022
     family:
       - vertex
     params:
@@ -208,6 +231,7 @@ models:
     provider: "Anthropic"
     gitlab_identifier: "claude_3_haiku_20240307"
     description: "Earlier generation model for high-volume tasks."
+    max_context_tokens: 200000 # https://docs.claude.com/en/docs/about-claude/models/overview#legacy-models
     params:
       model: "claude-3-haiku-20240307"
       temperature: 0.0
@@ -217,6 +241,7 @@ models:
     provider: "Anthropic"
     gitlab_identifier: "claude_3_sonnet_20240229"
     description: "Earlier generation model known for its computer use capability."
+    max_context_tokens: 200000 # https://www.keywordsai.co/llm-library/claude-3-sonnet-20240229
     params:
       model: "claude-3-sonnet-20240229"
       temperature: 0.1
@@ -226,6 +251,7 @@ models:
     provider: "OpenAI"
     gitlab_identifier: "gpt_5"
     description: "OpenAI's flagship model for coding, reasoning, writing, and agentic tasks."
+    max_context_tokens: 400000 # https://platform.openai.com/docs/models/gpt-5
     family:
       - gpt_5
     params:
@@ -238,6 +264,7 @@ models:
     provider: "OpenAI"
     gitlab_identifier: "gpt_5_mini"
     description: "Model for high-volume coding, reasoning, and routine workflows."
+    max_context_tokens: 400000 # https://platform.openai.com/docs/models/gpt-5-mini
     family:
       - gpt_5
     params:
@@ -249,6 +276,7 @@ models:
     provider: "OpenAI"
     gitlab_identifier: "gpt_5_codex"
     description: "Optimized for agentic coding, refactoring, code review, and extended tasks."
+    max_context_tokens: 400000 # https://platform.openai.com/docs/models/gpt-5-codex
     family:
       - gpt_5
     params:
@@ -266,6 +294,7 @@ models:
 
   - name: Mistral
     gitlab_identifier: mistral
+    max_context_tokens: 128000 # https://docs.mistral.ai/models/mistral-medium-3-1-25-08
     family:
       - mistral
     params:
@@ -275,6 +304,8 @@ models:
 
   - name: Mixtral
     gitlab_identifier: mixtral
+    max_context_tokens: 32000 # Mixtral 8x7B: https://www.prompthub.us/models/mixtral-8x7b
+    # Note: Mixtral 8x22B supports 64K context window (https://www.prompthub.us/models/mixtral-8x22b)
     family:
       - mixtral
       - mistral
@@ -285,6 +316,7 @@ models:
 
   - name: Codestral
     gitlab_identifier: codestral
+    max_context_tokens: 128000 # https://docs.mistral.ai/models/codestral-25-08
     family:
       - codestral
       - mistral
@@ -295,6 +327,7 @@ models:
 
   - name: Llama3
     gitlab_identifier: llama3
+    max_context_tokens: 128000 # https://codesphere.com/articles/taking-advantage-of-the-long-context-of-llama-3-1-2
     family:
       - llama3
     params:
@@ -304,6 +337,7 @@ models:
 
   - name: Codellama
     gitlab_identifier: codellama
+    max_context_tokens: 16000 # https://huggingface.co/blog/codellama
     family:
       - codellama
     params:
@@ -322,6 +356,7 @@ models:
 
   - name: Codegemma
     gitlab_identifier: codegemma
+    max_context_tokens: 8000 # https://ollama.com/library/codegemma
     family:
       - codegemma
     params:
@@ -331,6 +366,7 @@ models:
 
   - name: DeepSeekCoder
     gitlab_identifier: deepseekcoder
+    max_context_tokens: 16000 # https://ollama.com/library/deepseek-coder
     family:
       - deepseekcoder
     params:

@@ -25,7 +25,12 @@ def middleware_test_client_fixture(model_metadata_context):
         model_metadata = model_metadata_context.get()
         return (
             model_metadata.model_dump(
-                exclude={"llm_definition_params", "family", "friendly_name"}
+                exclude={
+                    "llm_definition_params",
+                    "family",
+                    "friendly_name",
+                    "max_context_tokens",
+                }
             )
             if model_metadata
             else None

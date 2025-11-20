@@ -12,9 +12,11 @@ from langchain_core.tools import BaseTool
 
 from ai_gateway.api.auth_utils import StarletteUser
 from ai_gateway.instrumentators.model_requests import LLMFinishReason
+from ai_gateway.model_metadata import current_model_metadata_context
 from ai_gateway.prompts import BasePromptRegistry, prompt_template_to_messages
 from ai_gateway.prompts.config.base import PromptConfig
 from duo_workflow_service.agents.base import BaseAgent
+from duo_workflow_service.conversation.trimmer import trim_conversation_history
 from duo_workflow_service.entities.event import WorkflowEvent, WorkflowEventType
 from duo_workflow_service.entities.state import (
     DuoWorkflowStateType,
@@ -29,6 +31,7 @@ from duo_workflow_service.gitlab.http_client import GitlabHttpClient
 from duo_workflow_service.monitoring import duo_workflow_metrics
 from duo_workflow_service.tools.handover import HandoverTool
 from duo_workflow_service.tracking.errors import log_exception
+from lib.feature_flags import FeatureFlag, is_feature_enabled
 from lib.internal_events.event_enum import CategoryEnum
 
 log = structlog.stdlib.get_logger("agent_v2")
@@ -47,8 +50,19 @@ class AgentPromptTemplate(Runnable[dict, PromptValue]):
         config: RunnableConfig | None = None,
         **kwargs: Any,
     ) -> PromptValue:
+
         if self.agent_name in input["conversation_history"]:
             messages = input["conversation_history"][self.agent_name]
+
+            if is_feature_enabled(FeatureFlag.AI_PER_MODEL_CONTEXT_WINDOW):
+                # Trim conversation history based on max context window of that particular model
+                model_metadata = current_model_metadata_context.get()
+                max_context_tokens = getattr(model_metadata, "max_context_tokens")
+                messages = trim_conversation_history(
+                    messages=messages,
+                    component_name=self.agent_name,
+                    max_context_tokens=max_context_tokens,
+                )
         else:
             if "handover" in input:
                 # Transform handover into an agent-readable representation

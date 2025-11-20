@@ -142,6 +142,7 @@ class TestReActAgentStream:
                 ModelMetadata(
                     name="claude_3_5_haiku_20241022",
                     provider="anthropic",
+                    max_context_tokens=200000,
                     endpoint=AnyUrl("http://localhost:4000"),
                 ),
                 "thought\nFinal Answer: answer\n",
@@ -201,6 +202,7 @@ class TestReActAgentStream:
                 ModelMetadata(
                     name="mistral",
                     provider="litellm",
+                    max_context_tokens=200000,
                     endpoint=AnyUrl("http://localhost:4000"),
                     api_key="token",
                 ),
@@ -245,6 +247,7 @@ class TestReActAgentStream:
                 ModelMetadata(
                     name="mistral",
                     provider="litellm",
+                    max_context_tokens=200000,
                     endpoint=AnyUrl("http://localhost:4000"),
                     api_key="token",
                 ),
@@ -301,7 +304,12 @@ class TestReActAgentStream:
         json_params = agent_request.model_dump(mode="json")
         if model_metadata:
             json_params["model_metadata"] = model_metadata.model_dump(
-                exclude={"llm_definition_params", "family", "friendly_name"},
+                exclude={
+                    "llm_definition_params",
+                    "family",
+                    "friendly_name",
+                    "max_context_tokens",
+                },
                 mode="json",
             )
 
@@ -428,7 +436,12 @@ class TestReActAgentStream:
                 json={
                     "messages": [m.model_dump(mode="json") for m in messages],
                     "model_metadata": model_metadata.model_dump(
-                        exclude={"llm_definition_params", "family", "friendly_name"},
+                        exclude={
+                            "llm_definition_params",
+                            "family",
+                            "friendly_name",
+                            "max_context_tokens",
+                        },
                         mode="json",
                     ),
                     "unavailable_resources": unavailable_resources,
@@ -710,7 +723,12 @@ class TestReActAgentStream:
 
         if model_metadata:
             json_params["model_metadata"] = model_metadata.model_dump(
-                exclude={"llm_definition_params", "family", "friendly_name"},
+                exclude={
+                    "llm_definition_params",
+                    "family",
+                    "friendly_name",
+                    "max_context_tokens",
+                },
                 mode="json",
             )
 

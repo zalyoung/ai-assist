@@ -11,6 +11,7 @@ class FeatureFlag(StrEnum):
     DUO_USE_BILLING_ENDPOINT = "duo_use_billing_endpoint"
     USAGE_QUOTA_LEFT_CHECK = "usage_quota_left_check"
     COMPRESS_CHECKPOINT = "duo_workflow_compress_checkpoint"
+    AI_PER_MODEL_CONTEXT_WINDOW = "ai_per_model_context_window"
     AI_GATEWAY_ALLOW_CONVERSATION_CACHING = "ai_gateway_allow_conversation_caching"
     USE_DUO_CHAT_UI_FOR_FLOW = "use_duo_chat_ui_for_flow"
 

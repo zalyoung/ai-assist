@@ -11,8 +11,8 @@ from langgraph.graph import END, StateGraph
 from duo_workflow_service.agents import HandoverAgent, RunToolNode, ToolsExecutor
 from duo_workflow_service.agents.agent import build_agent
 from duo_workflow_service.components import ToolsRegistry
+from duo_workflow_service.conversation.trimmer import DEFAULT_MAX_CONTEXT_TOKENS
 from duo_workflow_service.entities import (
-    MAX_SINGLE_MESSAGE_TOKENS,
     MessageTypeEnum,
     Plan,
     ToolStatus,
@@ -179,9 +179,10 @@ class Workflow(AbstractWorkflow):
                 "Failed to load file contents, ensure that file is present"
             )
 
+        max_single_message_tokens = int(DEFAULT_MAX_CONTEXT_TOKENS * 0.65)
         if (
             ApproximateTokenCounter(AGENT_NAME).count_string_content(content)
-            > MAX_SINGLE_MESSAGE_TOKENS
+            > max_single_message_tokens
         ):
             return {
                 "ui_chat_log": [
