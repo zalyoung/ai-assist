@@ -75,6 +75,7 @@ CHAT_READ_ONLY_TOOLS = [
     "get_current_user",
     "get_vulnerability_details",
     "get_wiki_page",
+    "run_glql_query",
 ]
 
 
