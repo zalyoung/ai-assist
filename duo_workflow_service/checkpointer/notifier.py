@@ -97,7 +97,9 @@ class UserInterface:
             or self.ui_chat_log[-1]["message_type"] != MessageTypeEnum.AGENT
             or self.ui_chat_log[-1]["status"]
         ):
+            message_id = str(len(self.ui_chat_log))
             last_message = UiChatLog(
+                id=message_id,
                 status=None,
                 correlation_id=None,
                 message_type=MessageTypeEnum.AGENT,

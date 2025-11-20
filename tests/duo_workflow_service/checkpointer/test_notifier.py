@@ -146,6 +146,7 @@ async def test_init_sets_attributes(outbox):
             "New message",
             [
                 {
+                    "id": "0",
                     "status": None,
                     "correlation_id": None,
                     "message_type": MessageTypeEnum.AGENT,
@@ -163,6 +164,7 @@ async def test_init_sets_attributes(outbox):
             [{"text": "Nested content", "type": "text"}],
             [
                 {
+                    "id": "0",
                     "status": None,
                     "correlation_id": None,
                     "message_type": MessageTypeEnum.AGENT,
@@ -229,6 +231,7 @@ async def test_init_sets_attributes(outbox):
                     "additional_context": None,
                 },
                 {
+                    "id": "1",
                     "status": None,
                     "correlation_id": None,
                     "message_type": MessageTypeEnum.AGENT,
@@ -267,6 +270,7 @@ async def test_init_sets_attributes(outbox):
                     "additional_context": None,
                 },
                 {
+                    "id": "1",
                     "status": None,
                     "correlation_id": None,
                     "message_type": MessageTypeEnum.AGENT,
@@ -284,6 +288,7 @@ async def test_init_sets_attributes(outbox):
             "",
             [
                 {
+                    "id": "0",
                     "status": None,
                     "correlation_id": None,
                     "message_type": MessageTypeEnum.AGENT,

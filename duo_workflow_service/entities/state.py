@@ -108,6 +108,7 @@ class UiChatLog(TypedDict):
     correlation_id: Optional[str]
     tool_info: Optional[ToolInfo]
     additional_context: Optional[List[AdditionalContext]]
+    id: NotRequired[str]
 
 
 def _pretrim_large_messages(
