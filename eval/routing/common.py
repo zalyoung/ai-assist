@@ -22,7 +22,7 @@ CHAT = ChatAnthropic(
 ls_client = Client()
 
 # Create cache directory
-memory = Memory(location="/tmp/cef/cache", verbose=0)
+memory = Memory(location="/tmp/eval/cache", verbose=0)
 
 logger = get_logger("eval.routing.common")
 
