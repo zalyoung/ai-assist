@@ -50,7 +50,7 @@ async def test_send_event_with_values_type(checkpoint_notifier):
         "plan": {"steps": ["step1", "step2"]},
     }
     await checkpoint_notifier.send_event("values", state, False)
-    assert checkpoint_notifier.ui_chat_log == ui_chat_log
+    assert checkpoint_notifier.ui_chat_log[0]["index"] == 0
     assert checkpoint_notifier.status == WorkflowStatusEnum.COMPLETED
     assert checkpoint_notifier.steps == ["step1", "step2"]
     action = checkpoint_notifier.outbox.put_action.call_args[0][0]
@@ -71,6 +71,7 @@ async def test_send_event_with_values_type(checkpoint_notifier):
                             "metadata": None,
                             "type": "AdditionalContext",
                         },
+                        "index": 0,
                     }
                 ],
                 "plan": {"steps": ["step1", "step2"]},
@@ -84,14 +85,37 @@ async def test_send_event_with_values_type(checkpoint_notifier):
 async def test_send_event_with_missing_plan_steps(checkpoint_notifier):
     state = {
         "status": WorkflowStatusEnum.EXECUTION,
-        "ui_chat_log": ["message"],
+        "ui_chat_log": [
+            {
+                "content": "message",
+                "message_type": MessageTypeEnum.AGENT,
+                "message_sub_type": None,
+                "timestamp": "2023-01-01T00:00:00+00:00",
+                "status": None,
+                "correlation_id": None,
+                "tool_info": None,
+                "additional_context": None,
+            }
+        ],
         "plan": {},
     }
     await checkpoint_notifier.send_event("values", state, False)
     expected_checkpoint = dumps(
         {
             "channel_values": {
-                "ui_chat_log": ["message"],
+                "ui_chat_log": [
+                    {
+                        "content": "message",
+                        "message_type": MessageTypeEnum.AGENT,
+                        "message_sub_type": None,
+                        "timestamp": "2023-01-01T00:00:00+00:00",
+                        "status": None,
+                        "correlation_id": None,
+                        "tool_info": None,
+                        "additional_context": None,
+                        "index": 0,
+                    }
+                ],
                 "plan": {"steps": []},
             }
         }
@@ -146,6 +170,7 @@ async def test_init_sets_attributes(outbox):
             "New message",
             [
                 {
+                    "index": 0,
                     "status": None,
                     "correlation_id": None,
                     "message_type": MessageTypeEnum.AGENT,
@@ -163,6 +188,7 @@ async def test_init_sets_attributes(outbox):
             [{"text": "Nested content", "type": "text"}],
             [
                 {
+                    "index": 0,
                     "status": None,
                     "correlation_id": None,
                     "message_type": MessageTypeEnum.AGENT,
@@ -229,6 +255,7 @@ async def test_init_sets_attributes(outbox):
                     "additional_context": None,
                 },
                 {
+                    "index": 1,
                     "status": None,
                     "correlation_id": None,
                     "message_type": MessageTypeEnum.AGENT,
@@ -267,6 +294,7 @@ async def test_init_sets_attributes(outbox):
                     "additional_context": None,
                 },
                 {
+                    "index": 1,
                     "status": None,
                     "correlation_id": None,
                     "message_type": MessageTypeEnum.AGENT,
@@ -284,6 +312,7 @@ async def test_init_sets_attributes(outbox):
             "",
             [
                 {
+                    "index": 0,
                     "status": None,
                     "correlation_id": None,
                     "message_type": MessageTypeEnum.AGENT,

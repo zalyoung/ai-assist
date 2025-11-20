@@ -43,6 +43,7 @@ class UILogWriterDeterministicStep(BaseUILogWriter[UILogEventsDeterministicStep]
     ) -> UiChatLog:
         return UiChatLog(
             message_type=MessageTypeEnum.TOOL,
+            index=None,
             content=self._format_message(tool, tool_call_args, tool_response),
             timestamp=datetime.now(timezone.utc).isoformat(),
             status=ToolStatus.SUCCESS,
@@ -64,6 +65,7 @@ class UILogWriterDeterministicStep(BaseUILogWriter[UILogEventsDeterministicStep]
             message_type=MessageTypeEnum.TOOL,
             message_sub_type=None,
             content=f"Tool {tool_name} execution failed: {error}",
+            index=None,
             timestamp=datetime.now(timezone.utc).isoformat(),
             status=ToolStatus.FAILURE,
             correlation_id=correlation_id,

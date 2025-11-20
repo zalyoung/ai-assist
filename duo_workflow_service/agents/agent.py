@@ -177,6 +177,7 @@ class Agent(BaseAgent):
                             correlation_id=None,
                             tool_info=None,
                             additional_context=None,
+                            index=None,
                         )
                     ],
                 }
