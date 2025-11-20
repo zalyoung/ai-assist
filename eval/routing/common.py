@@ -1,3 +1,5 @@
+import os
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -22,7 +24,7 @@ CHAT = ChatAnthropic(
 ls_client = Client()
 
 # Create cache directory
-memory = Memory(location="/tmp/eval/cache", verbose=0)
+memory = Memory(location=os.path.join(tempfile.gettempdir(), "eval/cache"), verbose=0)
 
 logger = get_logger("eval.routing.common")
 
