@@ -97,6 +97,7 @@ class PlannerComponent(BaseComponent):
             },
         )
 
+        # tgao k6 
         graph.add_node("planning", planner.run)
 
         tools_executor = ToolsExecutor(
@@ -116,6 +117,7 @@ class PlannerComponent(BaseComponent):
                 exit_node="plan_terminator",
             )
 
+        # tgao k8
         graph.add_node("update_plan", tools_executor.run)
         graph.add_node("planning_supervisor", plan_supervisor.run)
 

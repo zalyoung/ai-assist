@@ -77,7 +77,9 @@ class ToolsExecutor:
         self._workflow_type = workflow_type
         self._internal_event_client = internal_event_client
 
+    # tgao k2
     async def run(self, state: DuoWorkflowStateType):
+        self._logger.info("tgao k3 Invoking tool")
         last_message = state["conversation_history"][self._tools_agent_name][-1]
         tool_calls: list[ToolCall] = getattr(last_message, "tool_calls", [])
         state_updates = {}
@@ -135,6 +137,9 @@ class ToolsExecutor:
             else:
                 ui_chat_logs.extend(result.get("chat_logs", []))
 
+            # responses.append(self._process_response(...)) adds 
+            # a dict that merges the tool output into the conversation history, 
+            # so the next agent node sees the tool result.
             responses.append(self._process_response(tool_call, result["response"]))
 
             if result.get("status") == WorkflowStatusEnum.ERROR:
@@ -230,7 +235,40 @@ class ToolsExecutor:
                         " Try a simpler request or using a different tool."
                     )
 
+                for name in self._toolset:
+                    tooll = self._toolset[name]
+                    self._logger.info(
+                        "tgao k-1 tool_entry",
+                        workflow_id=self._workflow_id,
+                        agent=self._tools_agent_name,
+                        tool_name=name,
+                        cls=tooll.__class__.__name__,
+                        description=getattr(tooll, "description", ""),
+                    )
+
+
+                self._logger.info(
+                    "tgao k3 Invoking tool",
+                    workflow_id=self._workflow_id,
+                    agent=self._tools_agent_name,
+                    tool_name=tool_name,
+                    tool_args=tool_args,
+                )
+
                 tool_response = await tool.ainvoke(tool_call)
+                self._logger.info(
+                    "tgao k4 tool_response",
+                    workflow_id=self._workflow_id,
+                    agent=self._tools_agent_name,
+                    tool_name=tool_name,
+                    tool_message={
+                        "content": getattr(tool_response, "content", None),
+                        "name": getattr(tool_response, "name", None),
+                        "tool_call_id": getattr(tool_response, "tool_call_id", None),
+                        "type": tool_response.__class__.__name__,
+                        "raw": repr(tool_response),  # optional, can be large
+                    },
+                )
 
             self._track_internal_event(
                 event_name=EventEnum.WORKFLOW_TOOL_SUCCESS,

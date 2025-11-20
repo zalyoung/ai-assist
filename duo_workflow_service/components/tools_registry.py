@@ -191,6 +191,7 @@ class ToolsRegistry:
             project=project,
         )
 
+#  tgao configure
         return cls(
             enabled_tools=agent_privileges,
             preapproved_tools=preapproved_tools,
@@ -275,6 +276,7 @@ class ToolsRegistry:
         """
         return tool_name not in self._preapproved_tool_names
 
+#  tgao final tool sets
     def toolset(self, tool_names: list[str]) -> Toolset:
         """Create a Toolset instance representing complete collection of tools available to an agent.
 

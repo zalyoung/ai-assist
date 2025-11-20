@@ -166,6 +166,9 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
             ContainerApplication.internal_event.client
         ],
     ) -> AsyncIterator[contract_pb2.Action]:
+        # tgao 100
+        # tgao
+        print("tgao0 workflow_class: \n")
         user: CloudConnectorUser = current_user_context_var.get()
 
         # Fetch the start workflow call
@@ -173,6 +176,7 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
             aiter(request_iterator)
         )
 
+        # tgao -2 workflow_definition
         workflow_definition = start_workflow_request.startRequest.workflowDefinition
         unit_primitive = choose_unit_primitive(workflow_definition)
         legacy_unit_primitive = choose_legacy_unit_primitive(workflow_definition)
@@ -254,6 +258,10 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
         duo_workflow_metrics.count_agent_platform_receive_start_counter(
             flow_type=workflow_type
         )
+        # sss
+        container = ContainerApplication()
+        container.config.from_dict(Config().model_dump())
+        internal_event_client = container.internal_event.client()
         internal_event_client.track_event(
             event_name=EventEnum.RECEIVE_START_REQUEST.value,
             additional_properties=InternalEventAdditionalProperties(
@@ -291,15 +299,42 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
         if start_workflow_request.startRequest.mcpTools:
             mcp_tools = list(start_workflow_request.startRequest.mcpTools)
 
+        # tgao -2 flow config
         flow_config = start_workflow_request.startRequest.flowConfig
         flow_config_schema_version = (
             start_workflow_request.startRequest.flowConfigSchemaVersion or None
         )
+        log.info("tgao0 flow_config %s", flow_config)
+        log.info("tgao0 flow_config_schema_version %s", flow_config_schema_version)
+
+        from google.protobuf.struct_pb2 import Struct
+        # DEFAULT_FLOW_CONFIG = Struct()
+        # DEFAULT_FLOW_CONFIG.update(
+        #     {
+        #         "version": "experimental",
+        #         "environment": "platform",
+        #         "flow": {"entry_point": "agent"},
+        #         "components": [
+        #             {
+        #                 "name": "agent",
+        #                 "type": "AgentComponent",
+        #                 "prompt_id": "dap/default",
+        #                 "toolset": ["read_file", "gitlab_documentation_search"],
+        #             },
+        #         ],
+        #         "routers": [{"from": "agent", "to": "end"}],
+        #     }
+        # )
+        # flow_config = DEFAULT_FLOW_CONFIG
+        # flow_config_schema_version = "experimental"
 
         workflow_class: FlowFactory = resolve_workflow_class(
             workflow_definition, flow_config, flow_config_schema_version
         )
 
+        print("tgao0 workflow_class: \n")
+        print(workflow_class)
+        log.info("tgao0 workflow_class=%s", workflow_class)
         invocation_metadata = dict(context.invocation_metadata())
 
         workflow: AbstractWorkflow = workflow_class(
@@ -320,6 +355,7 @@ class DuoWorkflowService(contract_pb2_grpc.DuoWorkflowServicer):
             ),
         )
 
+        # tgao1 run workflow
         workflow_task = asyncio.create_task(workflow.run(goal))
 
         async def send_events() -> AsyncIterator[contract_pb2.Action]:
@@ -650,6 +686,7 @@ async def next_client_event(
     return event
 
 
+# tgao c0
 async def serve(port: int) -> None:
     """grpc.keepalive_time_ms: The period (in milliseconds) after which a keepalive ping is sent on the transport.
 
@@ -783,6 +820,7 @@ def setup_container(config: Config):
 def run(config: Config):
     self_hosted_mode = config.custom_models.enabled
 
+    # tgao setup container
     setup_container(config)
     setup_litellm(config)
     setup_cloud_connector()

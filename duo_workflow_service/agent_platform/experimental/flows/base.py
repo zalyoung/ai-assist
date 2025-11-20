@@ -54,7 +54,7 @@ class UserDecision(StrEnum):
     APPROVE = "approval"
     REJECT = "rejection"
 
-
+# tgao1 the duo chat workflow
 class Flow(AbstractWorkflow):
     _config: FlowConfig
     _flow_prompt_registry: InMemoryPromptRegistry | LocalPromptRegistry
@@ -96,6 +96,7 @@ class Flow(AbstractWorkflow):
             internal_event_client=internal_event_client,
             **kwargs,
         )
+        # tgao config
         self._config = config
 
         self._flow_prompt_registry = InMemoryPromptRegistry(prompt_registry)
@@ -109,6 +110,7 @@ class Flow(AbstractWorkflow):
 
     # pylint: enable=dangerous-default-value
 
+    # tgao init context
     def get_workflow_state(self, goal: str) -> FlowState:  # type: ignore[override]
         initial_ui_chat_log = UiChatLog(
             message_type=MessageTypeEnum.TOOL,
@@ -198,6 +200,7 @@ class Flow(AbstractWorkflow):
 
         return Command(resume=event)
 
+    # tgao get graph input
     async def get_graph_input(
         self, goal: str, status_event: str, checkpoint_tuple: Optional[CheckpointTuple]
     ) -> Any:
@@ -304,6 +307,7 @@ class Flow(AbstractWorkflow):
 
             router.attach(graph)
 
+    # tgao1 compile
     def _compile(
         self,
         goal: str,
@@ -315,6 +319,7 @@ class Flow(AbstractWorkflow):
                 "Can not compile flow: entry_point is not defined in the flow config."
             )
 
+        # tgao build the flow
         graph = StateGraph(FlowState)
         components = self._build_components(tools_registry, graph)
         self._build_routers(components, graph)

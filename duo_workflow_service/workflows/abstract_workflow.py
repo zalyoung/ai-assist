@@ -128,6 +128,7 @@ class AbstractWorkflow(ABC):
         )
         self._workflow_type = workflow_type
         self._additional_context = additional_context
+        # tgao convert to langchain tool class
         self._mcp_tools = convert_mcp_tools_to_langchain_tool_classes(
             mcp_tools=mcp_tools
         )
@@ -141,6 +142,7 @@ class AbstractWorkflow(ABC):
         self._session_url: Optional[str] = None
         self._last_gitlab_status: WorkflowStatusEventEnum | None = None
 
+    # tgao1 abstract run 
     async def run(self, goal: str) -> None:
         with duo_workflow_metrics.time_workflow(
             workflow_type=self._workflow_type.value
@@ -159,6 +161,7 @@ class AbstractWorkflow(ABC):
             with tracing_context(enabled=tracing_enabled):
                 try:
                     # pylint: disable=unexpected-keyword-arg
+                    # tgao1 start run 
                     await self._compile_and_run_graph(
                         goal=goal,
                         langsmith_extra={"metadata": tracing_metadata},
@@ -210,6 +213,7 @@ class AbstractWorkflow(ABC):
 
     @traceable
     async def _compile_and_run_graph(self, goal: str) -> None:
+        # tgao1
         graph_config: RunnableConfig = {
             "recursion_limit": self._recursion_limit(),
             "configurable": {"thread_id": self._workflow_id},
@@ -240,6 +244,7 @@ class AbstractWorkflow(ABC):
                 else None
             )
 
+            #  tgao -1 tool registry
             tools_registry = await ToolsRegistry.configure(
                 outbox=self._outbox,
                 workflow_config=self._workflow_config,
@@ -274,6 +279,7 @@ class AbstractWorkflow(ABC):
                 # Compile is CPU-bound process hence we're using a thread to avoid interrupting the gRPC server.
                 # See https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/issues/1468
                 # for more info.
+                #  tgao 1 create the langraph
                 compiled_graph = await asyncio.to_thread(
                     self._compile, goal, tools_registry, checkpointer
                 )
@@ -286,14 +292,19 @@ class AbstractWorkflow(ABC):
                     config=graph_config,
                     stream_mode=["values", "messages", "updates"],
                 ):
+                    # need to update the state here to include a error message
+                    # the current state is like 
+                    #  tgao xx3 [{'message_type': <MessageTypeEnum.TOOL: 'tool'>, 'message_sub_type': None, 'content': 'Starting workflow with goal: use semantic_code_search mcp tool to tell me where is tgao 6 printed', 'timestamp': '2025-11-10T22:04:32.496497+00:00', 'status': <ToolStatus.SUCCESS: 'success'>, 'correlation_id': None, 'tool_info': None, 'additional_context': None}, {'message_type': <MessageTypeEnum.AGENT: 'agent'>, 'message_sub_type': None, 'content': 'I\'ll help you find where "tgao 6" is printed using the semantic code search tool. Let me start by checking the current working directory and then use the semantic search.', 'timestamp': '2025-11-10T22:04:36.311367+00:00', 'status': <ToolStatus.SUCCESS: 'success'>, 'correlation_id': None, 'tool_info': None, 'additional_context': None}, {'message_type': <MessageTypeEnum.TOOL: 'tool'>, 'message_sub_type': 'list_dir', 'content': 'Using list_dir: directory=.', 'timestamp': '2025-11-10T22:04:36.567710+00:00', 'status': <ToolStatus.SUCCESS: 'success'>, 'correlation_id': None, 'tool_info': {'name': 'list_dir', 'args': {'directory': '.'}, 'tool_response': ToolMessage(content='.git/\n.gitlab/\nDOCUMENTATION.md\nMCP_TOOLS_INVENTORY.md\nREADME.md\nmcp.json\npython/\nruby/', name='list_dir', tool_call_id='toolu_vrtx_012oEkczdMu5j74ShsB8pyxN')}, 'additional_context': None}, {'message_type': <MessageTypeEnum.AGENT: 'agent'>, 'message_sub_type': None, 'content': 'Now let me use the semantic code search tool to find where "tgao 6" is printed:', 'timestamp': '2025-11-10T22:04:41.744136+00:00', 'status': <ToolStatus.SUCCESS: 'success'>, 'correlation_id': None, 'tool_info': None, 'additional_context': None}, {'message_type': <MessageTypeEnum.TOOL: 'tool'>, 'message_sub_type': 'mcp__GitLab-GDK__semantic_code_search', 'content': "Run MCP tool mcp__GitLab-GDK__semantic_code_search: {'project_id': '1000000', 'semantic_query': 'tgao 6 printed', 'limit': 20}", 'timestamp': '2025-11-10T22:04:43.260851+00:00', 'status': <ToolStatus.SUCCESS: 'success'>, 'correlation_id': None, 'tool_info': {'name': 'mcp__GitLab-GDK__semantic_code_search', 'args': {'project_id': '1000000', 'semantic_query': 'tgao 6 printed', 'limit': 20}, 'tool_response': ToolMessage(content='The tool cannot be executed: Error: Failed to execute tool semantic_code_search on server GitLab-GDK', name='mcp__GitLab-GDK__semantic_code_search', tool_call_id='toolu_vrtx_01MH6v1PEb234xF189PecZp9')}, 'additional_context': None}, {'message_type': <MessageTypeEnum.AGENT: 'agent'>, 'message_sub_type': None, 'content': 'Let me try a different approach and search for "tgao 6" using the grep tool to find where it\'s printed:', 'timestamp': '2025-11-10T22:04:45.998727+00:00', 'status': <ToolStatus.SUCCESS: 'success'>, 'correlation_id': None, 'tool_info': None, 'additional_context': None}, {'message_type': <MessageTypeEnum.TOOL: 'tool'>, 'message_sub_type': 'grep', 'content': "Search for 'tgao 6' in files in '.'", 'timestamp': '2025-11-10T22:04:46.252045+00:00', 'status': <ToolStatus.SUCCESS: 'success'>, 'correlation_id': None, 'tool_info': {'name': 'grep', 'args': {'pattern': 'tgao 6', 'search_directory': '.'}, 'tool_response': ToolMessage(content='python/server.py:# use sementic_code_search mcp tool to tell me where is tgao 6 printed\npython/server.py:    print(f"test tgao 6")\n', name='grep', tool_call_id='toolu_vrtx_01YNBvwmPNDq469f3NPgxQGX')}, 'additional_context': None}]
                     if type == "updates":
                         for step in state:
-                            self.log.info(f"step: {step}")
+                            self.log.info(f"tgao xx1: step: {step}")
                     else:
+                        self.log.info(f"tgao xx2:")
                         await checkpoint_notifier.send_event(
                             type=type, state=state, stream=self._stream
                         )
         except BaseException as e:
+            self.log.info(f"tgao xx1: {str(e)}")
             self.last_error = e
             if str(e) == AIO_CANCEL_STOP_WORKFLOW_REQUEST:
                 # when workflow is cancelled with AIO_CANCEL_STOP_WORKFLOW_REQUEST, a new checkpoint is not created and
