@@ -37,8 +37,13 @@ class Outbox:
         """Put an item into the outbox queue."""
 
         action.requestID = str(uuid4())
-        self._action_response[action.requestID] = result
-        self._legacy_action_response[action.requestID] = action.WhichOneof("action")
+        action_type = action.WhichOneof("action")
+
+        # Only track actions that expect responses
+        if action_type != "newCheckpoint":
+            self._action_response[action.requestID] = result
+            self._legacy_action_response[action.requestID] = action_type
+
         self._queue.put_nowait(action)
 
         return action.requestID
@@ -90,7 +95,11 @@ class Outbox:
                 request_id=event.actionResponse.requestID,
                 awaiting_request_ids=self.awaiting_request_ids(),
             )
-            self.legacy_set_action_response(event)
+            # Only use legacy matching if the request ID is empty (legacy clients don't send it)
+            # If a request ID is provided but not found, it's likely a response for an action
+            # that doesn't expect responses (e.g., newCheckpoint from legacy clients)
+            if not event.actionResponse.requestID:
+                self.legacy_set_action_response(event)
 
     def awaiting_request_ids(self) -> str:
         return ",".join(list(self._action_response.keys()))
@@ -123,7 +132,9 @@ class Outbox:
             ):
                 break
 
-            if action_type in ["newCheckpoint", "runHTTPRequest"]:
+            # newCheckpoint actions are no longer tracked in _legacy_action_response
+            # (filtered out in put_action), so we only need to check for runHTTPRequest
+            if action_type == "runHTTPRequest":
                 if not request_id_expecting_http_response:
                     request_id_expecting_http_response = request_id
             else:
