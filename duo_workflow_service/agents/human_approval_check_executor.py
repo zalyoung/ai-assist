@@ -68,6 +68,7 @@ class HumanApprovalCheckExecutor:
                         status=ToolStatus.SUCCESS,
                         tool_info=None,
                         additional_context=None,
+                        index=None,
                     )
                 )
             else:
@@ -81,6 +82,7 @@ class HumanApprovalCheckExecutor:
                         status=ToolStatus.SUCCESS,
                         tool_info=None,
                         additional_context=None,
+                        index=None,
                     )
                 )
 

@@ -66,6 +66,7 @@ class ChatAgent:
                         correlation_id=None,
                         tool_info=ToolInfo(name=call["name"], args=call["args"]),
                         additional_context=None,
+                        index=None,
                     )
                 )
 
@@ -160,6 +161,7 @@ class ChatAgent:
             correlation_id=None,
             tool_info=None,
             additional_context=None,
+            index=None,
         )
 
         return {
@@ -212,6 +214,7 @@ class ChatAgent:
             correlation_id=None,
             tool_info=None,
             additional_context=None,
+            index=None,
         )
 
         return {

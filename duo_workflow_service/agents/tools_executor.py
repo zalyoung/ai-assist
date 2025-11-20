@@ -183,6 +183,7 @@ class ToolsExecutor:
                     correlation_id=None,
                     tool_info=None,
                     additional_context=None,
+                    index=None,
                 )
             )
 
@@ -444,6 +445,7 @@ class ToolsExecutor:
                 else None
             ),
             additional_context=None,
+            index=None,
         )
 
     def get_tool_display_message(

@@ -40,7 +40,7 @@ class UserInterface:
         if type == "values" and isinstance(state, dict):
             self.status = state["status"]
             self.steps = state.get("plan", {}).get("steps", [])
-            self.ui_chat_log = deepcopy(state["ui_chat_log"])
+            self._init_ui_chat_log(state["ui_chat_log"])
 
             return await self._execute_action()
 
@@ -53,6 +53,18 @@ class UserInterface:
             has_content = self._append_chunk_to_ui_chat_log(message)
             if has_content:
                 return await self._execute_action()
+
+    def _init_ui_chat_log(self, ui_chat_log: list[UiChatLog]) -> None:
+        """Initialize UI chat log from state and assign indices to messages.
+
+        Args:
+            ui_chat_log: List of UI chat log messages from state.
+        """
+        self.ui_chat_log = deepcopy(ui_chat_log)
+
+        for i, message in enumerate(self.ui_chat_log):
+            if "index" not in message or message["index"] is None:
+                message["index"] = i
 
     async def _execute_action(self):
 
@@ -97,7 +109,9 @@ class UserInterface:
             or self.ui_chat_log[-1]["message_type"] != MessageTypeEnum.AGENT
             or self.ui_chat_log[-1]["status"]
         ):
+            message_index = len(self.ui_chat_log)
             last_message = UiChatLog(
+                index=message_index,
                 status=None,
                 correlation_id=None,
                 message_type=MessageTypeEnum.AGENT,
