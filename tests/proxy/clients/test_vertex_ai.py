@@ -28,7 +28,10 @@ async def test_valid_proxy_request_text_embedding(
     with patch("ai_gateway.proxy.clients.vertex_ai.access_token") as mock_access_token:
         response = await proxy_client.proxy(
             request_factory(
-                request_url="http://0.0.0.0:5052/v1/proxy/vertex-ai/v1/projects/PROJECT/locations/LOCATION/publishers/google/models/text-embedding-005:predict",
+                request_url=(
+                    "http://0.0.0.0:5052/v1/proxy/vertex-ai/v1/projects/PROJECT/"
+                    "locations/LOCATION/publishers/google/models/text-embedding-005:predict"
+                ),
                 request_body=json.dumps(request_params).encode("utf-8"),
                 request_headers={
                     "content-type": "application/json",
@@ -159,7 +162,6 @@ class TestVertexAITokenUsageExtraction:
     @pytest.mark.parametrize(
         "response_body,expected_input,expected_output,expected_total",
         [
-            # Complete response with both input and output tokens
             (
                 {
                     "predictions": [{"embeddings": {"values": [0.1, 0.2, 0.3]}}],
@@ -180,9 +182,7 @@ class TestVertexAITokenUsageExtraction:
                 20,
                 30,
             ),
-            # Missing metadata
             ({"predictions": [{"embeddings": {"values": [0.1, 0.2]}}]}, 0, 0, 0),
-            # Missing tokenMetadata
             (
                 {
                     "predictions": [{"embeddings": {"values": [0.1, 0.2]}}],
@@ -192,7 +192,6 @@ class TestVertexAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # Zero tokens
             (
                 {
                     "metadata": {
@@ -206,7 +205,6 @@ class TestVertexAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # Only input tokens
             (
                 {
                     "metadata": {
@@ -219,7 +217,6 @@ class TestVertexAITokenUsageExtraction:
                 0,
                 100,
             ),
-            # Only output tokens
             (
                 {
                     "metadata": {
@@ -232,7 +229,6 @@ class TestVertexAITokenUsageExtraction:
                 50,
                 50,
             ),
-            # Billable characters should be ignored
             (
                 {
                     "metadata": {
@@ -252,6 +248,15 @@ class TestVertexAITokenUsageExtraction:
                 20,
                 30,
             ),
+        ],
+        ids=[
+            "Complete response with both input and output tokens",
+            "Missing metadata",
+            "Missing tokenMetadata",
+            "Zero tokens",
+            "Only input tokens",
+            "Only output tokens",
+            "Billable characters should be ignored",
         ],
     )
     def test_extract_token_usage(

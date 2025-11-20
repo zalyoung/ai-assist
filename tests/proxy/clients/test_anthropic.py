@@ -141,7 +141,6 @@ class TestAnthropicTokenUsageExtraction:
             "expected_total,expected_cache_creation,expected_cache_read"
         ),
         [
-            # Complete response with all fields
             (
                 "/v1/messages",
                 {
@@ -157,9 +156,7 @@ class TestAnthropicTokenUsageExtraction:
                 0,
                 0,
             ),
-            # Missing usage field entirely
             ("/v1/messages", {"id": "msg_123", "type": "message"}, 0, 0, 0, 0, 0),
-            # Zero tokens
             (
                 "/v1/messages",
                 {"usage": {"input_tokens": 0, "output_tokens": 0}},
@@ -169,11 +166,8 @@ class TestAnthropicTokenUsageExtraction:
                 0,
                 0,
             ),
-            # Partial fields (only input_tokens)
             ("/v1/messages", {"usage": {"input_tokens": 50}}, 50, 0, 50, 0, 0),
-            # Only output_tokens
             ("/v1/messages", {"usage": {"output_tokens": 75}}, 0, 75, 75, 0, 0),
-            # Messages beta endpoint
             (
                 "/v1/messages?beta=true",
                 {
@@ -186,7 +180,6 @@ class TestAnthropicTokenUsageExtraction:
                 0,
                 0,
             ),
-            # With cache creation tokens
             (
                 "/v1/messages",
                 {
@@ -202,7 +195,6 @@ class TestAnthropicTokenUsageExtraction:
                 25,
                 0,
             ),
-            # With cache read tokens
             (
                 "/v1/messages",
                 {
@@ -218,7 +210,6 @@ class TestAnthropicTokenUsageExtraction:
                 0,
                 40,
             ),
-            # With both cache metrics
             (
                 "/v1/messages",
                 {
@@ -235,7 +226,6 @@ class TestAnthropicTokenUsageExtraction:
                 20,
                 30,
             ),
-            # Without cache metrics
             (
                 "/v1/messages",
                 {"usage": {"input_tokens": 100, "output_tokens": 50}},
@@ -245,7 +235,6 @@ class TestAnthropicTokenUsageExtraction:
                 0,
                 0,
             ),
-            # Count tokens endpoint response
             (
                 "/v1/messages/count_tokens?beta=true",
                 {"usage": {"input_tokens": 150}},
@@ -255,7 +244,6 @@ class TestAnthropicTokenUsageExtraction:
                 0,
                 0,
             ),
-            # Count tokens endpoint with cache metrics
             (
                 "/v1/messages/count_tokens?beta=true",
                 {
@@ -271,6 +259,20 @@ class TestAnthropicTokenUsageExtraction:
                 50,
                 30,
             ),
+        ],
+        ids=[
+            "Complete response with all fields",
+            "Missing usage field entirely",
+            "Zero tokens",
+            "Partial fields (only input_tokens)",
+            "Only output_tokens",
+            "Messages beta endpoint",
+            "With cache creation tokens",
+            "With cache read tokens",
+            "With both cache metrics",
+            "Without cache metrics",
+            "Count tokens endpoint response",
+            "Count tokens endpoint with cache metrics",
         ],
     )
     def test_extract_token_usage(

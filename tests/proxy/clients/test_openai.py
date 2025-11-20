@@ -154,7 +154,7 @@ async def test_missing_model_in_request(
     with pytest.raises(fastapi.HTTPException) as excinfo:
         await openai_client.proxy(
             request_factory(
-                request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
+                request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
                 request_body=json.dumps(request_params_no_model).encode("utf-8"),
                 request_headers=request_headers,
             )
@@ -180,7 +180,7 @@ async def test_unsupported_model(
     with pytest.raises(fastapi.HTTPException) as excinfo:
         await openai_client.proxy(
             request_factory(
-                request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
+                request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
                 request_body=json.dumps(request_params_unsupported).encode("utf-8"),
                 request_headers=request_headers,
             )
@@ -208,7 +208,7 @@ async def test_missing_api_key(
     with pytest.raises(fastapi.HTTPException) as excinfo:
         await openai_client_local.proxy(
             request_factory(
-                request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
+                request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
                 request_body=json.dumps(request_params).encode("utf-8"),
                 request_headers=request_headers,
             )
@@ -234,7 +234,7 @@ async def test_stream_flag_extraction(
 
     response = await openai_client.proxy(
         request_factory(
-            request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
+            request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
             request_body=json.dumps(stream_params).encode("utf-8"),
             request_headers=request_headers,
         )
@@ -251,7 +251,7 @@ async def test_stream_flag_extraction(
 
     response = await openai_client.proxy(
         request_factory(
-            request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
+            request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
             request_body=json.dumps(no_stream_params).encode("utf-8"),
             request_headers=request_headers,
         )
@@ -271,7 +271,7 @@ async def test_invalid_json_body(
     with pytest.raises(fastapi.HTTPException) as excinfo:
         await openai_client.proxy(
             request_factory(
-                request_url=("http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions"),
+                request_url="http://0.0.0.0:5052/v1/proxy/openai/v1/chat/completions",
                 request_body=b"invalid json",
                 request_headers=request_headers,
             )
@@ -295,7 +295,6 @@ class TestOpenAITokenUsageExtraction:
             "expected_total,expected_cache_read,expected_cache_creation"
         ),
         [
-            # Complete response with all fields
             (
                 "/v1/chat/completions",
                 {
@@ -313,7 +312,6 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # Missing total_tokens (auto-computed)
             (
                 "/v1/chat/completions",
                 {"usage": {"prompt_tokens": 15, "completion_tokens": 25}},
@@ -323,7 +321,6 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # Missing usage field entirely
             (
                 "/v1/chat/completions",
                 {"id": "chatcmpl-123", "object": "chat.completion"},
@@ -333,7 +330,6 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # Zero tokens
             (
                 "/v1/chat/completions",
                 {
@@ -349,7 +345,6 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # Partial fields (only prompt_tokens)
             (
                 "/v1/chat/completions",
                 {"usage": {"prompt_tokens": 100}},
@@ -359,7 +354,6 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # Completions endpoint
             (
                 "/v1/completions",
                 {
@@ -377,7 +371,6 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # Embeddings endpoint (no completion tokens)
             (
                 "/v1/embeddings",
                 {
@@ -391,7 +384,6 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # With cached tokens
             (
                 "/v1/chat/completions",
                 {
@@ -408,7 +400,6 @@ class TestOpenAITokenUsageExtraction:
                 30,
                 0,
             ),
-            # Without cached tokens
             (
                 "/v1/chat/completions",
                 {
@@ -424,7 +415,6 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # Empty prompt_tokens_details
             (
                 "/v1/chat/completions",
                 {
@@ -440,7 +430,6 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # Invalid prompt_tokens_details (ignored gracefully)
             (
                 "/v1/chat/completions",
                 {
@@ -456,7 +445,6 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
-            # With reasoning tokens (gpt-5 model)
             (
                 "/v1/chat/completions",
                 {
@@ -481,6 +469,20 @@ class TestOpenAITokenUsageExtraction:
                 0,
                 0,
             ),
+        ],
+        ids=[
+            "Complete response with all fields",
+            "Missing total_tokens (auto-computed)",
+            "Missing usage field entirely",
+            "Zero tokens",
+            "Partial fields (only prompt_tokens)",
+            "Completions endpoint",
+            "Embeddings endpoint (no completion tokens)",
+            "With cached tokens",
+            "Without cached tokens",
+            "Empty prompt_tokens_details",
+            "Invalid prompt_tokens_details (ignored gracefully)",
+            "With reasoning tokens (gpt-5 model)",
         ],
     )
     def test_extract_token_usage(

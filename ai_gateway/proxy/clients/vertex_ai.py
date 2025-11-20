@@ -41,7 +41,11 @@ class VertexAIProxyClient(BaseProxyClient):
         return VertexAIProxyClient.ALLOWED_HEADERS_TO_DOWNSTREAM
 
     def _allowed_upstream_models(self) -> list[str]:
-        """Return all allowed models including Google and Anthropic models."""
+        """Return all allowed models including Google and Anthropic models.
+
+        Note: The check for textmodels will be removed in the future.
+        See: https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/issues/906
+        """
         google_models = [el.value for el in KindVertexTextModel]
         anthropic_models = [
             el.value
@@ -64,7 +68,24 @@ class VertexAIProxyClient(BaseProxyClient):
     def _extract_token_usage(
         self, upstream_path: str, json_body: typing.Any
     ) -> TokenUsage:
-        """Extract token usage from Vertex AI response."""
+        """Extract token usage from Vertex AI response.
+
+        Example embedding response format:
+        {
+          "predictions": [
+            {
+              "embeddings": {
+                "statistics": {
+                  "truncated": false,
+                  "token_count": 6
+                },
+                "values": [ ... ]
+              }
+            }
+          ]
+        }
+        """
+        # pylint: disable=too-many-nested-blocks
         try:
             if not isinstance(json_body, dict):
                 raise ValueError("Response body must be a dictionary")
