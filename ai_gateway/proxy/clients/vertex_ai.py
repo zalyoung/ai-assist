@@ -72,17 +72,17 @@ class VertexAIProxyClient(BaseProxyClient):
 
         Example embedding response format:
         {
-          "predictions": [
-            {
-              "embeddings": {
-                "statistics": {
-                  "truncated": false,
-                  "token_count": 6
-                },
-                "values": [ ... ]
-              }
-            }
-          ]
+            "predictions": [
+                {
+                    "embeddings": {
+                        "statistics": {
+                            "truncated": false,
+                            "token_count": 6
+                        },
+                        "values": [ ... ]
+                    }
+                }
+            ]
         }
         """
         # pylint: disable=too-many-nested-blocks
